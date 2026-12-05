@@ -13,6 +13,10 @@ export function getStickPluralForm(number) {
   return pluralizeUk(number, "стік", "стіки", "стіків");
 }
 
+export function getUrgePluralForm(number) {
+  return pluralizeUk(number, "накат", "накати", "накатів");
+}
+
 export function getHourPluralForm(number) {
   return pluralizeUk(number, "година", "години", "годин");
 }
@@ -25,6 +29,18 @@ export function getDayPluralForm(number) {
   return pluralizeUk(number, "день", "дні", "днів");
 }
 
+export const TRIGGER_LABELS = {
+  stress: "Стрес / тривога",
+  work: "Робота / фокус",
+  coffee: "Кава / ранок",
+  meal: "Після їжі",
+  habit: "Автоматизм",
+};
+
+export function getTriggerLabel(key) {
+  return TRIGGER_LABELS[key] || TRIGGER_LABELS.habit;
+}
+
 export function formatHoursToReadable(totalHours) {
   const hoursInt = Math.max(0, Math.floor(Number(totalHours) || 0));
   if (hoursInt < 24) {
@@ -34,7 +50,7 @@ export function formatHoursToReadable(totalHours) {
   const remainingHours = hoursInt % 24;
   let result = `${days} ${getDayPluralForm(days)}`;
   if (remainingHours > 0) {
-    result += ` ${remainingHours} ${getHourPluralForm(remainingHours)}`;
+    result += ` ${remainingHours} год`;
   }
   return result;
 }
@@ -75,6 +91,23 @@ export function formatCountdownMs(ms) {
     return `${String(hours).padStart(2, "0")}:${mm}:${ss}`;
   }
   return `${mm}:${ss}`;
+}
+
+export function formatFreedomClockMs(ms) {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  const hh = String(hours).padStart(2, "0");
+  const mm = String(minutes).padStart(2, "0");
+  const ss = String(seconds).padStart(2, "0");
+
+  if (days > 0) {
+    return `${days}д ${hh}:${mm}:${ss}`;
+  }
+  return `${hh}:${mm}:${ss}`;
 }
 
 export function getCurrencySymbol(currency = "UAH") {

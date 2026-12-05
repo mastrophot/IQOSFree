@@ -1,32 +1,51 @@
-import { formatMoney, getCurrencySymbol, getStickPluralForm } from "./utils.js";
+import {
+  formatMoney,
+  getCurrencySymbol,
+  getStickPluralForm,
+  getUrgePluralForm,
+} from "./utils.js";
 
 let chartState = null;
 let resizeObserver = null;
 let activeCanvas = null;
 
-function buildBuckets(smokeHistory, period) {
+function buildBuckets(smokeHistory, urgeHistory, period, appStartDate) {
   const now = new Date();
   const labels = [];
   const fullLabels = [];
   const regularCounts = [];
   const emergencyCounts = [];
+  const urgeCounts = [];
+  const activeSlotFlags = [];
 
   if (period === "day") {
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const ranges = ["00–03", "03–06", "06–09", "09–12", "12–15", "15–18", "18–21", "21–24"];
+    const currentSlot = Math.min(7, Math.floor(now.getHours() / 3));
+
     for (let i = 0; i < 8; i++) {
       labels.push(ranges[i]);
       fullLabels.push(`${ranges[i]} год`);
       regularCounts.push(0);
       emergencyCounts.push(0);
+      urgeCounts.push(0);
+      activeSlotFlags.push(i <= currentSlot);
     }
 
     for (const s of smokeHistory) {
       if (s.timestamp >= todayStart) {
         const hour = new Date(s.timestamp).getHours();
         const idx = Math.min(7, Math.max(0, Math.floor(hour / 3)));
-        if (s.type === "emergency") emergencyCounts[idx]++;
+        if (s.type === "emergency" || s.type === "slip") emergencyCounts[idx]++;
         else regularCounts[idx]++;
+      }
+    }
+
+    for (const u of urgeHistory) {
+      if (u.timestamp >= todayStart) {
+        const hour = new Date(u.timestamp).getHours();
+        const idx = Math.min(7, Math.max(0, Math.floor(hour / 3)));
+        urgeCounts[idx]++;
       }
     }
   } else if (period === "week") {
@@ -41,18 +60,26 @@ function buildBuckets(smokeHistory, period) {
       const endOfDay = startOfDay + 86400000;
       let reg = 0;
       let em = 0;
+      let urg = 0;
 
       for (const s of smokeHistory) {
         if (s.timestamp >= startOfDay && s.timestamp < endOfDay) {
-          if (s.type === "emergency") em++;
+          if (s.type === "emergency" || s.type === "slip") em++;
           else reg++;
         }
       }
+      for (const u of urgeHistory) {
+        if (u.timestamp >= startOfDay && u.timestamp < endOfDay) {
+          urg++;
+        }
+      }
+
       regularCounts.push(reg);
       emergencyCounts.push(em);
+      urgeCounts.push(urg);
+      activeSlotFlags.push(endOfDay > (appStartDate || 0));
     }
   } else {
-    // Last 6 calendar months
     for (let i = 5; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const shortMonth = d.toLocaleDateString("uk-UA", { month: "short" }).replace(".", "");
@@ -64,23 +91,32 @@ function buildBuckets(smokeHistory, period) {
       const endOfMonth = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
       let reg = 0;
       let em = 0;
+      let urg = 0;
 
       for (const s of smokeHistory) {
         if (s.timestamp >= startOfMonth && s.timestamp < endOfMonth) {
-          if (s.type === "emergency") em++;
+          if (s.type === "emergency" || s.type === "slip") em++;
           else reg++;
         }
       }
+      for (const u of urgeHistory) {
+        if (u.timestamp >= startOfMonth && u.timestamp < endOfMonth) {
+          urg++;
+        }
+      }
+
       regularCounts.push(reg);
       emergencyCounts.push(em);
+      urgeCounts.push(urg);
+      activeSlotFlags.push(endOfMonth > (appStartDate || 0));
     }
   }
 
-  return { labels, fullLabels, regularCounts, emergencyCounts };
+  return { labels, fullLabels, regularCounts, emergencyCounts, urgeCounts, activeSlotFlags };
 }
 
 function niceCeiling(maxVal, mode = "sticks") {
-  const safeMax = Math.max(Number(maxVal) || 0, mode === "money" ? 1 : 4);
+  const safeMax = Math.max(Number(maxVal) || 0, mode === "money" ? 10 : 4);
   const rawStep = safeMax / 4;
 
   if (mode !== "money" && rawStep <= 1) {
@@ -88,7 +124,6 @@ function niceCeiling(maxVal, mode = "sticks") {
   }
 
   const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
-  const normalized = rawStep / magnitude;
   const candidates = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 
   for (const c of candidates) {
@@ -130,7 +165,7 @@ function paintChart() {
 
   const rect = parent.getBoundingClientRect();
   const width = Math.max(220, Math.floor(rect.width));
-  const height = Math.max(160, Math.floor(rect.height));
+  const height = Math.max(165, Math.floor(rect.height));
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
 
   if (activeCanvas.width !== Math.round(width * dpr) || activeCanvas.height !== Math.round(height * dpr)) {
@@ -145,10 +180,11 @@ function paintChart() {
   const {
     labels,
     fullLabels,
-    regularVals,
-    emergencyVals,
     regularCounts,
     emergencyCounts,
+    urgeCounts,
+    moneyVals,
+    isSavingsMoneyMode,
     period,
     mode,
     limitValue,
@@ -157,12 +193,19 @@ function paintChart() {
     hoverIndex,
   } = chartState;
 
-  const totals = regularVals.map((v, i) => v + emergencyVals[i]);
-  const rawMax = Math.max(...totals, period === "week" ? limitValue || 0 : 0, 1);
+  const smokeTotals = regularCounts.map((v, i) => v + emergencyCounts[i]);
+  let rawMax = 1;
+  if (mode === "money") {
+    rawMax = Math.max(...moneyVals.map((v) => Math.max(0, v)), !isSavingsMoneyMode && period === "week" ? limitValue || 0 : 0, 10);
+  } else if (mode === "urges") {
+    rawMax = Math.max(...urgeCounts, 4);
+  } else {
+    rawMax = Math.max(...smokeTotals, ...urgeCounts, period === "week" ? limitValue || 0 : 0, 4);
+  }
   const yMax = niceCeiling(rawMax * 1.12, mode);
 
   const isWide = width >= 520;
-  const axisFontSize = isWide ? 12.5 : 10.5;
+  const axisFontSize = isWide ? 12 : 10.5;
   const padLeft = mode === "money" ? (isWide ? 52 : 44) : (isWide ? 36 : 30);
   const padRight = isWide ? 14 : 10;
   const padTop = isWide ? 18 : 16;
@@ -173,7 +216,6 @@ function paintChart() {
   ctx.font = `500 ${axisFontSize}px Inter, system-ui, sans-serif`;
   ctx.textBaseline = "middle";
 
-  // Horizontal grid lines (4 steps)
   const steps = 4;
   for (let s = 0; s <= steps; s++) {
     const ratio = s / steps;
@@ -200,27 +242,20 @@ function paintChart() {
 
   const count = labels.length;
   const slotW = plotW / count;
-  const barW = Math.min(isWide ? 36 : 26, Math.max(10, Math.floor(slotW * 0.5)));
+  const barW = Math.min(isWide ? 34 : 24, Math.max(10, Math.floor(slotW * 0.5)));
   chartState.geometry = { padLeft, padTop, plotW, plotH, slotW };
 
-  // Hover column highlight
   if (hoverIndex !== null && hoverIndex >= 0 && hoverIndex < count) {
     const colX = padLeft + hoverIndex * slotW;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
+    ctx.fillStyle = "rgba(255, 255, 255, 0.045)";
     drawRoundedRect(ctx, colX + 3, padTop, slotW - 6, plotH, 7);
   }
 
-  const hasAnyData = totals.some((t) => t > 0);
+  let hasAnyData = false;
 
-  // Draw stacked bars
   for (let i = 0; i < count; i++) {
-    const regV = regularVals[i];
-    const emV = emergencyVals[i];
-    const totalV = regV + emV;
     const centerX = padLeft + i * slotW + slotW / 2;
-    const barX = Math.round(centerX - barW / 2);
 
-    // X-axis label
     ctx.fillStyle = hoverIndex === i ? "#f4f4f6" : "#82828c";
     ctx.font = hoverIndex === i
       ? `600 ${axisFontSize}px Inter, system-ui, sans-serif`
@@ -228,31 +263,74 @@ function paintChart() {
     ctx.textAlign = "center";
     ctx.fillText(labels[i], centerX, padTop + plotH + (isWide ? 18 : 14));
 
-    if (totalV <= 0) continue;
+    if (mode === "money") {
+      const val = Math.max(0, moneyVals[i]);
+      if (val <= 0) continue;
+      hasAnyData = true;
+      const h = Math.max(2, (val / yMax) * plotH);
+      const y = padTop + plotH - h;
+      const x = Math.round(centerX - barW / 2);
 
-    const regH = Math.max(0, (regV / yMax) * plotH);
-    const emH = Math.max(0, (emV / yMax) * plotH);
-    const overLimit = period === "week" && limitValue > 0 && totalV > limitValue + 1e-6;
+      if (isSavingsMoneyMode) {
+        ctx.fillStyle = "#10b981";
+      } else {
+        const over = period === "week" && limitValue > 0 && val > limitValue + 1e-6;
+        ctx.fillStyle = over ? "#ef4444" : "#f59e0b";
+      }
+      drawRoundedRect(ctx, x, y, barW, h, 5);
+    } else if (mode === "urges") {
+      const uVal = urgeCounts[i];
+      if (uVal <= 0) continue;
+      hasAnyData = true;
+      const h = Math.max(2, (uVal / yMax) * plotH);
+      const y = padTop + plotH - h;
+      const x = Math.round(centerX - barW / 2);
+      ctx.fillStyle = "#06b6d4";
+      drawRoundedRect(ctx, x, y, barW, h, 5);
+    } else {
+      // Paired sticks + defeated urges view
+      const regV = regularCounts[i];
+      const emV = emergencyCounts[i];
+      const totalSmoke = regV + emV;
+      const uVal = urgeCounts[i];
 
-    if (regH > 0) {
-      const regY = padTop + plotH - regH;
-      ctx.fillStyle = overLimit ? "#f59e0b" : "#10b981";
-      drawRoundedRect(ctx, barX, regY, barW, regH, emH > 0 ? 3 : 5);
-    }
+      if (totalSmoke <= 0 && uVal <= 0) continue;
+      hasAnyData = true;
 
-    if (emH > 0) {
-      const emY = padTop + plotH - regH - emH;
-      ctx.fillStyle = "#ef4444";
-      drawRoundedRect(ctx, barX, emY, barW, Math.max(2, emH), 5);
+      const bothPresent = totalSmoke > 0 && uVal > 0;
+      const subBarW = bothPresent ? Math.max(6, Math.floor((barW - 3) / 2)) : Math.max(10, Math.floor(barW * 0.78));
+
+      if (totalSmoke > 0) {
+        const smokeX = bothPresent ? Math.round(centerX - subBarW - 1.5) : Math.round(centerX - subBarW / 2);
+        const regH = Math.max(0, (regV / yMax) * plotH);
+        const emH = Math.max(0, (emV / yMax) * plotH);
+        const overLimit = period === "week" && limitValue > 0 && totalSmoke > limitValue + 1e-6;
+
+        if (regH > 0) {
+          ctx.fillStyle = overLimit ? "#f59e0b" : "#a1a1aa";
+          drawRoundedRect(ctx, smokeX, padTop + plotH - regH, subBarW, regH, emH > 0 ? 3 : 5);
+        }
+        if (emH > 0) {
+          ctx.fillStyle = "#ef4444";
+          drawRoundedRect(ctx, smokeX, padTop + plotH - regH - emH, subBarW, Math.max(2, emH), 5);
+        }
+      }
+
+      if (uVal > 0) {
+        const urgeX = bothPresent ? Math.round(centerX + 1.5) : Math.round(centerX - subBarW / 2);
+        const uH = Math.max(3, (uVal / yMax) * plotH);
+        ctx.fillStyle = "#06b6d4";
+        drawRoundedRect(ctx, urgeX, padTop + plotH - uH, subBarW, uH, 5);
+      }
     }
   }
 
-  // Daily Goal dashed line on week view
-  if (period === "week" && limitValue > 0 && limitValue <= yMax) {
+  // Daily Goal dashed line on week view in prep phase
+  if (period === "week" && !isSavingsMoneyMode && mode !== "urges" && limitValue > 0 && limitValue <= yMax) {
     const limitY = Math.round(padTop + plotH - (limitValue / yMax) * plotH) + 0.5;
     ctx.save();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.65)";
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.65)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padLeft, limitY);
@@ -262,7 +340,7 @@ function paintChart() {
 
     const limitLabel =
       mode === "money"
-        ? `Ліміт ${Number(limitValue.toFixed(1))} ${getCurrencySymbol(currency)}`
+        ? `Ліміт ${Number(limitValue.toFixed(0))} ${getCurrencySymbol(currency)}`
         : `Ліміт ${limitValue}`;
     const limFont = isWide ? 11 : 9.5;
     ctx.font = `600 ${limFont}px Inter, system-ui, sans-serif`;
@@ -270,9 +348,9 @@ function paintChart() {
     const pillH = isWide ? 18 : 14;
     const pillX = padLeft + plotW - textW - 2;
     const pillY = Math.max(padTop + 1, limitY - pillH - 2);
-    ctx.fillStyle = "rgba(9, 12, 18, 0.9)";
+    ctx.fillStyle = "rgba(9, 12, 18, 0.92)";
     drawRoundedRect(ctx, pillX, pillY, textW, pillH, 5);
-    ctx.fillStyle = "#38bdf8";
+    ctx.fillStyle = "#fcd34d";
     ctx.textAlign = "left";
     ctx.fillText(limitLabel, pillX + (isWide ? 6 : 4), pillY + pillH / 2);
   }
@@ -280,26 +358,39 @@ function paintChart() {
   if (!hasAnyData) {
     ctx.fillStyle = "#71717a";
     ctx.font = isWide
-      ? "500 14px Inter, system-ui, sans-serif"
+      ? "500 13.5px Inter, system-ui, sans-serif"
       : "500 11.5px Inter, system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Записів за обраний період немає", padLeft + plotW / 2, padTop + plotH / 2);
+    const emptyMsg =
+      mode === "urges"
+        ? "Натискайте SOS або «Відбив накат», щоб фіксувати перемоги"
+        : "Чистий графік · 0 викурених стіків за період";
+    ctx.fillText(emptyMsg, padLeft + plotW / 2, padTop + plotH / 2);
   }
 
-  // Interactive tooltip on hover / tap
   if (hoverIndex !== null && hoverIndex >= 0 && hoverIndex < count) {
     const regSticks = regularCounts[hoverIndex];
     const emSticks = emergencyCounts[hoverIndex];
     const sumSticks = regSticks + emSticks;
-    const sumMoney = sumSticks * pricePerStick;
+    const uWins = urgeCounts[hoverIndex];
+    const totalEvents = sumSticks + uWins;
+    const resistPct = totalEvents > 0 ? Math.round((uWins / totalEvents) * 100) : 100;
 
     const titleLine = fullLabels[hoverIndex];
-    const detailLine = `${sumSticks} ${getStickPluralForm(sumSticks)} · ${formatMoney(sumMoney, currency)}`;
-    const subLine = emSticks > 0 ? `За графіком: ${regSticks} · Поза: ${emSticks}` : `Усі за графіком (${regSticks})`;
+    let detailLine = "";
+    if (mode === "money" && isSavingsMoneyMode) {
+      detailLine = `Збережено: ${formatMoney(Math.max(0, moneyVals[hoverIndex]), currency, true)}`;
+    } else {
+      detailLine = `${sumSticks} ${getStickPluralForm(sumSticks)} · Відбито: ${uWins} ${getUrgePluralForm(uWins)}`;
+    }
+    const subLine =
+      totalEvents > 0
+        ? `Стійкість: ${resistPct}% · Витрати: ${formatMoney(sumSticks * pricePerStick, currency)}`
+        : "Чисте вікно · жодного зриву";
 
-    const fTitle = isWide ? 12 : 10;
-    const fDetail = isWide ? 13.5 : 11;
-    const fSub = isWide ? 11.5 : 9.5;
+    const fTitle = isWide ? 11.5 : 10;
+    const fDetail = isWide ? 13 : 11;
+    const fSub = isWide ? 11 : 9.5;
 
     ctx.font = `600 ${fTitle}px Inter, system-ui, sans-serif`;
     const w1 = ctx.measureText(titleLine).width;
@@ -315,7 +406,7 @@ function paintChart() {
     const boxX = Math.max(padLeft + 2, Math.min(width - padRight - boxW - 2, anchorX - boxW / 2));
     const boxY = padTop + 4;
 
-    ctx.fillStyle = "rgba(12, 14, 19, 0.96)";
+    ctx.fillStyle = "rgba(10, 13, 19, 0.96)";
     drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 9);
     ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
     ctx.lineWidth = 1;
@@ -330,7 +421,7 @@ function paintChart() {
     ctx.font = `700 ${fDetail}px Inter, system-ui, sans-serif`;
     ctx.fillText(detailLine, boxX + padX, boxY + (isWide ? 32.5 : 26.5));
 
-    ctx.fillStyle = emSticks > 0 ? "#fca5a5" : "#6ee7b7";
+    ctx.fillStyle = emSticks > 0 ? "#fca5a5" : "#67e8f9";
     ctx.font = `500 ${fSub}px Inter, system-ui, sans-serif`;
     ctx.fillText(subLine, boxX + padX, boxY + (isWide ? 49.5 : 40));
   }
@@ -379,28 +470,56 @@ function bindCanvasEvents(canvasEl) {
   }
 }
 
-export function renderSmokeChart(canvasEl, smokeHistory, period = "day", mode = "sticks", settings = {}) {
+export function renderSmokeChart(
+  canvasEl,
+  smokeHistory,
+  urgeHistory,
+  period = "day",
+  mode = "sticks",
+  settings = {},
+  phase = "prep",
+  effectiveDailyLimit = 10,
+  appStartDate = 0
+) {
   if (!canvasEl) return;
   bindCanvasEvents(canvasEl);
 
-  const { labels, fullLabels, regularCounts, emergencyCounts } = buildBuckets(smokeHistory || [], period);
+  const { labels, fullLabels, regularCounts, emergencyCounts, urgeCounts, activeSlotFlags } = buildBuckets(
+    smokeHistory || [],
+    urgeHistory || [],
+    period,
+    appStartDate
+  );
+
   const packSize = Number(settings.packSize) > 0 ? Number(settings.packSize) : 20;
-  const packPrice = Number(settings.packPrice) >= 0 ? Number(settings.packPrice) : 130;
+  const packPrice = Number(settings.packPrice) >= 0 ? Number(settings.packPrice) : 135;
+  const oldHabit = Number(settings.oldHabit) >= 0 ? Number(settings.oldHabit) : 20;
   const currency = settings.currency || "UAH";
-  const desiredDaily = Number(settings.desiredDailySticks) >= 0 ? Number(settings.desiredDailySticks) : 10;
   const pricePerStick = packPrice / packSize;
 
-  const regularVals = mode === "money" ? regularCounts.map((c) => c * pricePerStick) : regularCounts;
-  const emergencyVals = mode === "money" ? emergencyCounts.map((c) => c * pricePerStick) : emergencyCounts;
-  const limitValue = mode === "money" ? desiredDaily * pricePerStick : desiredDaily;
+  const isSavingsMoneyMode = mode === "money" && phase === "quit";
+  const moneyVals = regularCounts.map((reg, idx) => {
+    const smoked = reg + emergencyCounts[idx];
+    if (!isSavingsMoneyMode) {
+      return smoked * pricePerStick;
+    }
+    if (!activeSlotFlags[idx]) return 0;
+    let baselineSticks = oldHabit;
+    if (period === "day") baselineSticks = oldHabit / 8;
+    else if (period === "all") baselineSticks = oldHabit * 30;
+    return Math.max(0, (baselineSticks - smoked) * pricePerStick);
+  });
+
+  const limitValue = mode === "money" ? effectiveDailyLimit * pricePerStick : effectiveDailyLimit;
 
   chartState = {
     labels,
     fullLabels,
-    regularVals,
-    emergencyVals,
     regularCounts,
     emergencyCounts,
+    urgeCounts,
+    moneyVals,
+    isSavingsMoneyMode,
     period,
     mode,
     limitValue,

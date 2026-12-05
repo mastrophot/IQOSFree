@@ -1,7 +1,7 @@
 {
-  "name": "IQOSFree — Контроль нікотину",
+  "name": "IQOSFree v5 — Протокол відмови від IQOS",
   "short_name": "IQOSFree",
-  "description": "Автономний трекер відмови від стіків та контролю інтервалів із локальною аналітикою.",
+  "description": "Двофазний клінічний трекер відмови від стіків без медикаментів: інтервали, SOS-дихання та 14-денне відновлення.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -24,16 +24,32 @@
   ],
   "shortcuts": [
     {
-      "name": "Перетерпіти тягу (SOS)",
+      "name": "Дихання · SOS 60с",
       "short_name": "SOS 60с",
+      "description": "Миттєво відкрити дихальне коло для гасіння накату",
       "url": "./?action=sos",
-      "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }]
+      "icons": [{ "src": "assets/icons/shortcut-sos.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Зафіксувати стік",
+      "name": "Відбив накат (+1)",
+      "short_name": "Відбив +1",
+      "description": "Зафіксувати перемогу над хвилею тяги без стіка",
+      "url": "./?action=urge_win",
+      "icons": [{ "src": "assets/icons/shortcut-win.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Старт 0 стіків (Фаза 2)",
+      "short_name": "Повний стоп",
+      "description": "Перейти у режим повної відмови від стіків",
+      "url": "./?action=quit_now",
+      "icons": [{ "src": "assets/icons/shortcut-quit.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Стік / Стоп-кран",
       "short_name": "Стік",
+      "description": "Зафіксувати стік за графіком або увімкнути стоп-кран",
       "url": "./?action=smoke",
-      "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192" }]
+      "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

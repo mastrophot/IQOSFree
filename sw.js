@@ -1,15 +1,18 @@
-const CACHE_NAME = "iqosfree-v4.0.6";
+const CACHE_NAME = "iqosfree-v5.0.0";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
-  "./style.css?v=10",
+  "./style.css?v=12",
   "./manifest.json",
-  "./js/app.js?v=8",
+  "./js/app.js?v=12",
   "./js/utils.js",
-  "./js/charts.js?v=8",
+  "./js/charts.js?v=12",
   "./assets/bg-forest.webp",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
+  "./assets/icons/shortcut-sos.png",
+  "./assets/icons/shortcut-win.png",
+  "./assets/icons/shortcut-quit.png",
   "./assets/tree_1.webp",
   "./assets/tree_2.webp",
   "./assets/tree_3.webp",
@@ -91,14 +94,26 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-self.addEventListener("widgetclick", (event) => {
-  if (event.action === "sos") {
-    event.waitUntil(self.clients.openWindow("./?action=sos"));
-  } else if (event.action === "smoke") {
-    event.waitUntil(self.clients.openWindow("./?action=smoke"));
-  } else if (event.action === "emergency") {
-    event.waitUntil(self.clients.openWindow("./?action=emergency"));
-  } else {
-    event.waitUntil(self.clients.openWindow("./"));
-  }
+self.addEventListener("notificationclick", (event) => {
+  const action = event.action || "";
+  event.notification.close();
+
+  const targetUrl =
+    action === "sos"
+      ? "./?action=sos"
+      : action === "urge_win"
+        ? "./?action=urge_win"
+        : "./";
+
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ("focus" in client) {
+          client.navigate(targetUrl);
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(targetUrl);
+    })
+  );
 });
