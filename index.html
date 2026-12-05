@@ -16,9 +16,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
-      content="IQOSFree v5 — клінічний двофазний трекер повної відмови від стіків без медикаментів."
+      content="IQOSFree — науково обґрунтований сервіс свідомої відмови від стіків без медикаментів та реєстрацій."
     />
-    <title>IQOSFree v5 — Протокол відмови від IQOS</title>
+    <title>IQOSFree — Свідома відмова від стіків</title>
 
     <link
       rel="icon"
@@ -34,41 +34,39 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=12" />
-    <script type="module" src="js/app.js?v=12"></script>
+    <link rel="stylesheet" href="style.css?v=14" />
+    <script type="module" src="js/app.js?v=14"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
 
     <main id="appShell" class="app-shell">
-      <!-- Primary Column: Phase Control, OLED Bio-Stage & Tactical Actions -->
-      <section class="col-primary" aria-label="Керування протоколом">
+      <!-- Primary Column: Step Guide, Bio-Stage & Clean Controls -->
+      <section class="col-primary" aria-label="Стан та дії">
         <div class="chassis-card">
           <header class="top-bar">
             <div class="brand-group">
               <div class="brand-row">
                 <h1 class="brand-title">IQOSFree</h1>
-                <span class="version-pill">v5.0</span>
+                <span class="version-pill">v5.1</span>
               </div>
-              <div class="status-row">
+              <button type="button" id="storageStatusBtn" class="status-row status-btn" title="Відкрити сейф даних">
                 <span class="status-dot" aria-hidden="true"></span>
-                <span id="storageStatusText">Автономне сховище · 100% офлайн</span>
-              </div>
+                <span id="storageStatusText">Потрійний сейф · Автозбереження</span>
+              </button>
             </div>
 
             <div class="header-actions">
               <button
                 type="button"
-                id="openWidgetModalBtn"
+                id="openVaultModalBtn"
                 class="icon-btn icon-btn-accent"
-                aria-label="Віджети для Android"
-                title="Віджети для Android"
+                aria-label="Сейф даних та екран телефона"
+                title="Збереження прогресу та екран Android"
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
-                  <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
-                  <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
-                  <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                  <polyline points="9 12 11 14 15 10"></polyline>
                 </svg>
               </button>
 
@@ -81,31 +79,24 @@
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="3"></circle>
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06-.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
                 </svg>
               </button>
             </div>
           </header>
 
-          <!-- Two-Phase Clinical Protocol Switcher -->
-          <div class="protocol-deck">
-            <div class="phase-switch" role="tablist" aria-label="Фаза відмови">
-              <button type="button" id="phasePrepBtn" class="phase-tab active">
-                Фаза 1 · Таймер (5 дн)
-              </button>
-              <button type="button" id="phaseQuitBtn" class="phase-tab">
-                Фаза 2 · Повний стоп
-              </button>
+          <!-- Clean Step Guide Banner -->
+          <div class="step-guide-card">
+            <div class="step-guide-copy">
+              <span id="stepTitleText" class="step-guide-title">Крок 1 з 2 · День 1/5 (пауза 90 хв)</span>
+              <span id="stepSubText" class="step-guide-sub">Заборона на IQOS у ліжку й за комп'ютером</span>
             </div>
-
-            <div class="protocol-banner">
-              <span id="protocolBannerText" class="protocol-banner-text">
-                Дні 1–2 · Пауза 90 хв · Жодного стіка в ліжку й за ноутбуком
-              </span>
-              <button type="button" id="launchQuitCta" class="protocol-cta-btn">
-                Старт 0 стіків →
-              </button>
-            </div>
+            <button type="button" id="launchQuitCta" class="step-cta-btn">
+              До 0 стіків →
+            </button>
+            <button type="button" id="switchPhaseLinkBtn" class="step-link-btn hidden" title="Повернути режим таймера">
+              Таймер
+            </button>
           </div>
 
           <!-- Pure OLED Bio-Core Stage -->
@@ -122,7 +113,7 @@
                 src="assets/tree_1.webp"
                 width="200"
                 height="200"
-                alt="Дерево стану організму"
+                alt="Дерево відновлення організму"
               />
             </div>
 
@@ -131,28 +122,16 @@
               <span id="healthValue" class="meta-pill hp-good">Здоров'я: 100%</span>
             </div>
             <span id="nextMilestoneCaption" class="milestone-caption">
-              Витримуйте паузи до наступної стадії
+              Дотримуйтесь таймера пауз і тренуйте SOS
             </span>
 
             <div class="timer-readout">
               <span id="timer" class="timer-value is-open">00:00</span>
-              <span id="statusMessage" class="timer-caption">Пауза між стіками виконана</span>
+              <span id="statusMessage" class="timer-caption">Готово до старту · Дійте за планом</span>
             </div>
           </div>
 
-          <!-- Context Trigger Selector -->
-          <div class="trigger-bar" aria-label="Контекст тяги">
-            <span class="trigger-bar-label">Тригер зараз:</span>
-            <div class="trigger-chips-scroll">
-              <button type="button" class="trigger-chip" data-trigger="stress">Стрес / тривога</button>
-              <button type="button" class="trigger-chip" data-trigger="work">Робота</button>
-              <button type="button" class="trigger-chip" data-trigger="coffee">Кава</button>
-              <button type="button" class="trigger-chip" data-trigger="meal">Після їжі</button>
-              <button type="button" class="trigger-chip" data-trigger="habit">Автоматизм</button>
-            </div>
-          </div>
-
-          <!-- Goal-Aligned Action Deck -->
+          <!-- Uncluttered Action Deck -->
           <div class="action-deck">
             <div class="positive-actions-row">
               <button type="button" id="sosButton" class="btn-sos">
@@ -161,76 +140,76 @@
                   <path d="M12.59 19.41A2 2 0 1 0 14 16H2"></path>
                   <path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2"></path>
                 </svg>
-                <span>Дихання · SOS</span>
+                <span>Накат тяги · SOS</span>
               </button>
 
               <button type="button" id="urgeWinButton" class="btn-urge-win">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="20 6 9 17 4 12"></polyline>
                 </svg>
-                <span>Відбив накат +1</span>
+                <span>Відбив сам +1</span>
               </button>
             </div>
 
             <!-- Phase 1 Controls -->
             <div id="prepSmokeRow" class="smoke-controls-row">
               <button type="button" id="smokeButton" class="btn-smoke-regular">
-                <span class="btn-main-label" id="smokeButtonLabel">Зафіксувати за графіком</span>
-                <span class="btn-sub-label" id="smokeButtonSub">−6% HP · Скидає таймер паузи</span>
+                <span class="btn-main-label" id="smokeButtonLabel">Стік за таймером</span>
+                <span class="btn-sub-label">За графіком пауз</span>
               </button>
 
               <button type="button" id="emergencySmokeButton" class="btn-smoke-emergency">
-                <span class="btn-main-label">Поза графіком</span>
-                <span class="btn-sub-label">−12% HP · Зрив інтервалу</span>
+                <span class="btn-main-label">Поза таймером</span>
+                <span class="btn-sub-label">Достроковий стік</span>
               </button>
             </div>
 
-            <!-- Phase 2 Friction-Protected Slip Control -->
+            <!-- Phase 2 Guarded Slip Control -->
             <div id="quitSlipRow" class="quit-slip-row hidden">
               <button type="button" id="quitSlipButton" class="btn-slip-guarded">
-                Зафіксувати зрив (захист від імпульсу)
+                Сталася осічка (увімкнути стоп-кран)
               </button>
             </div>
           </div>
         </div>
 
-        <!-- KPI Telemetry Grid -->
+        <!-- 4 Clean KPI Cards -->
         <div class="kpi-grid">
           <div class="kpi-cell">
             <span class="kpi-label">Час без нікотину</span>
-            <span id="smokeFreeStreak" class="kpi-value val-cyan">Очікує старту</span>
+            <span id="smokeFreeStreak" class="kpi-value val-cyan">Старт попереду</span>
             <span class="kpi-sub">Рекорд: <strong id="longestSmokeFreeStreak">0 годин</strong></span>
           </div>
 
           <div class="kpi-cell">
             <span class="kpi-label">Відбито накатів</span>
             <span id="urgesDefeatedValue" class="kpi-value val-good">0 сьогодні · 0 всього</span>
-            <span id="resilienceSub" class="kpi-sub">Індекс стійкості: 100%</span>
+            <span id="resilienceSub" class="kpi-sub">Натискайте SOS при тязі</span>
           </div>
 
           <div class="kpi-cell">
-            <span class="kpi-label">Сьогодні стіків</span>
+            <span id="smokedTodayLabel" class="kpi-label">Сьогодні стіків</span>
             <span id="smokedTodayValue" class="kpi-value val-good">0 стіків</span>
-            <span id="smokedTodayPlanned" class="kpi-sub">Ліміт дня 1/5: 12 шт</span>
+            <span id="smokedTodayPlanned" class="kpi-sub">План на день: до 12 шт</span>
           </div>
 
           <div class="kpi-cell">
             <span id="financialBalanceLabel" class="kpi-label">Збережено сьогодні</span>
             <span id="financialBalanceValue" class="kpi-value val-good">+0.00 ₴</span>
-            <span id="allTimeSavingsSub" class="kpi-sub">Усього збережено: +0.00 ₴</span>
+            <span id="allTimeSavingsSub" class="kpi-sub">За весь час: +0.00 ₴</span>
           </div>
         </div>
       </section>
 
-      <!-- Secondary Column: 6-Stage Clinical Detox & Analytics -->
-      <section class="col-secondary" aria-label="Нейрофізіологія та аналітика">
+      <!-- Secondary Column: Evidence-Based Neuro-Recovery & Analytics -->
+      <section class="col-secondary" aria-label="Фізіологія відновлення та статистика">
         <div class="chassis-card">
           <div class="section-head">
             <h2 class="section-title">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
               </svg>
-              Відновлення організму (14 діб)
+              Біологічне відновлення (до 6 тижнів)
             </h2>
             <span id="detoxOriginBadge" class="mini-status-pill">Очікує відліку</span>
           </div>
@@ -238,7 +217,7 @@
           <div class="detox-list">
             <div>
               <div class="detox-item-top">
-                <span class="detox-label">20 хв · Нормалізація пульсу, тиску й судин</span>
+                <span class="detox-label">20 хв · Вирівнювання пульсу, тиску й тонусу судин</span>
                 <span id="detoxVal-20m" class="detox-pct">0%</span>
               </div>
               <div class="detox-track"><div id="detoxBar-20m" class="detox-fill"></div></div>
@@ -246,7 +225,7 @@
 
             <div>
               <div class="detox-item-top">
-                <span class="detox-label">8 год · Падіння концентрації нікотину вдвічі</span>
+                <span class="detox-label">8 год · Падіння нікотину в крові на 93%, кисень у нормі</span>
                 <span id="detoxVal-8h" class="detox-pct">0%</span>
               </div>
               <div class="detox-track"><div id="detoxBar-8h" class="detox-fill"></div></div>
@@ -254,15 +233,7 @@
 
             <div>
               <div class="detox-item-top">
-                <span class="detox-label">24 год · Очищення бронхів від аерозолю стіків</span>
-                <span id="detoxVal-24h" class="detox-pct">0%</span>
-              </div>
-              <div class="detox-track"><div id="detoxBar-24h" class="detox-fill"></div></div>
-            </div>
-
-            <div>
-              <div class="detox-item-top">
-                <span class="detox-label">72 год · Повний вихід нікотину та кінець піку ломки</span>
+                <span class="detox-label">72 год · Кров 100% без нікотину, пік ломки пройдено</span>
                 <span id="detoxVal-72h" class="detox-pct">0%</span>
               </div>
               <div class="detox-track"><div id="detoxBar-72h" class="detox-fill"></div></div>
@@ -270,18 +241,26 @@
 
             <div>
               <div class="detox-item-top">
-                <span class="detox-label">7 діб · Виведення котиніну та вирівнювання сну</span>
-                <span id="detoxVal-7d" class="detox-pct">0%</span>
+                <span class="detox-label">5 діб · Повне виведення метаболіту котиніну з тканин</span>
+                <span id="detoxVal-5d" class="detox-pct">0%</span>
               </div>
-              <div class="detox-track"><div id="detoxBar-7d" class="detox-fill"></div></div>
+              <div class="detox-track"><div id="detoxBar-5d" class="detox-fill"></div></div>
             </div>
 
             <div>
               <div class="detox-item-top">
-                <span class="detox-label">14 діб · Повернення рецепторів мозку до норми</span>
-                <span id="detoxVal-14d" class="detox-pct">0%</span>
+                <span class="detox-label">21 доба · Згасання побутових умовних рефлексів</span>
+                <span id="detoxVal-21d" class="detox-pct">0%</span>
               </div>
-              <div class="detox-track"><div id="detoxBar-14d" class="detox-fill"></div></div>
+              <div class="detox-track"><div id="detoxBar-21d" class="detox-fill"></div></div>
+            </div>
+
+            <div>
+              <div class="detox-item-top">
+                <span class="detox-label">6 тижнів · Нормалізація нікотинових рецепторів мозку</span>
+                <span id="detoxVal-42d" class="detox-pct">0%</span>
+              </div>
+              <div class="detox-track"><div id="detoxBar-42d" class="detox-fill"></div></div>
             </div>
           </div>
         </div>
@@ -294,7 +273,7 @@
                 <line x1="12" y1="20" x2="12" y2="4"></line>
                 <line x1="6" y1="20" x2="6" y2="14"></line>
               </svg>
-              Динаміка, воля та тригери
+              Графік стійкості та тригерів
             </h2>
 
             <div class="segmented-controls">
@@ -325,12 +304,12 @@
           <div id="insightsSection" class="insights-box">
             <div class="insights-dual-row">
               <div class="insight-pill-card">
-                <span id="insightsTitle" class="insights-label">Пікове вікно (30 дн)</span>
-                <span id="peakHourValue" class="insights-peak">Немає даних</span>
+                <span id="insightsTitle" class="insights-label">Пікове вікно тяги</span>
+                <span id="peakHourValue" class="insights-peak">Збираємо дані</span>
               </div>
               <div class="insight-pill-card">
-                <span class="insights-label">Головний тригер №1</span>
-                <span id="topTriggerValue" class="insights-peak text-amber">Визначається...</span>
+                <span class="insights-label">Головний тригер</span>
+                <span id="topTriggerValue" class="insights-peak text-amber">Збираємо дані</span>
               </div>
             </div>
             <div id="activityHeatmap" class="heatmap-strip"></div>
@@ -340,40 +319,110 @@
       </section>
     </main>
 
+    <!-- First-Time Intuitive Onboarding Wizard -->
+    <dialog id="onboardingModal" class="modal-sheet" aria-labelledby="onboardTitle">
+      <div class="onboard-header">
+        <span class="version-pill">Науковий протокол SGR + ACT</span>
+        <h2 id="onboardTitle" class="modal-title onboard-title">Налаштуйте свій старт за 15 секунд</h2>
+        <p class="onboard-lead">
+          Без реєстрацій та серверів. Увесь прогрес зберігається приватно у потрійному сховищі вашого телефона.
+        </p>
+      </div>
+
+      <div class="onboard-section">
+        <span class="onboard-step-label">1. Як починаємо?</span>
+        <div class="onboard-mode-grid">
+          <button type="button" id="onboardModePrep" class="onboard-mode-card active">
+            <span class="mode-card-title">Плавно за 5 днів → Стоп</span>
+            <span class="mode-card-desc">Розширюємо паузи за таймером (90→120→180 хв), щоб зламати рефлекси до повного нуля.</span>
+          </button>
+
+          <button type="button" id="onboardModeQuit" class="onboard-mode-card">
+            <span class="mode-card-title">0 стіків прямо зараз</span>
+            <span class="mode-card-desc">Фінальний стік уже позаду — вмикаємо секундомір свободи та відновлення мозку.</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="onboard-section">
+        <span class="onboard-step-label">2. Звична норма для розрахунку економії</span>
+        <div class="onboard-inputs-row">
+          <label class="compact-field">
+            <span>Стіків на день</span>
+            <input type="number" id="onboardOldHabit" min="1" step="1" value="20" class="setting-input" />
+          </label>
+          <label class="compact-field">
+            <span>Ціна пачки</span>
+            <input type="number" id="onboardPackPrice" min="0" step="1" value="135" class="setting-input" />
+          </label>
+          <label class="compact-field compact-field-sm">
+            <span>Валюта</span>
+            <select id="onboardCurrency" class="setting-select">
+              <option value="UAH">₴</option>
+              <option value="USD">$</option>
+              <option value="EUR">€</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="onboard-section">
+        <span class="onboard-step-label">3. Головна причина кинути (покажемо під час тяги)</span>
+        <div class="reason-presets-row">
+          <button type="button" class="reason-preset active" data-reason="Чиста голова, здорові судини і свобода від девайса">Здоров'я й судини</button>
+          <button type="button" class="reason-preset" data-reason="Зіскочити з повідка IQOS і не шукати стіки в тривогу">Свобода від повідка</button>
+          <button type="button" class="reason-preset" data-reason="Більше енергії, спокійний сон і 4 000+ ₴/міс у кишені">Енергія та гроші</button>
+        </div>
+        <input
+          type="text"
+          id="onboardReasonInput"
+          maxlength="90"
+          class="reason-text-input"
+          value="Чиста голова, здорові судини і свобода від девайса"
+          placeholder="Або впишіть власну причину..."
+        />
+      </div>
+
+      <button type="button" id="onboardStartBtn" class="btn-primary-save">
+        Запустити мій план
+      </button>
+    </dialog>
+
     <!-- Quit Phase Launch Modal -->
     <dialog id="quitLaunchModal" class="modal-sheet confirm-sheet" aria-labelledby="quitLaunchTitle">
-      <h3 id="quitLaunchTitle" class="modal-title">Старт Фази 2 · Повна відмова</h3>
+      <h3 id="quitLaunchTitle" class="modal-title">Перехід до Повної відмови</h3>
       <p class="confirm-desc">
-        У режимі 0 стіків штрафний борг підготовки обнуляється, відкриваються Стадії 3–5 дерева, а пристрій і пачки потрібно фізично винести з дому.
+        Підготовчий етап завершено: відкриваються всі 5 стадій дерева до 6 тижнів нейроадаптації. Фізично приберіть девайс і пачки з дому сьогодні.
       </p>
       <div class="stack-actions">
         <button type="button" id="quitKeepStreakBtn" class="btn-primary-save hidden">
-          <span class="btn-main-label">Продовжити поточну паузу</span>
-          <span id="quitKeepStreakSub" class="btn-sub-dark">Зберегти вже накопичені години чистоти</span>
+          <span class="btn-main-label">Зберегти поточну паузу</span>
+          <span id="quitKeepStreakSub" class="btn-sub-dark">Продовжити вже накопичені години без нікотину</span>
         </button>
 
         <button type="button" id="quitFreshNowBtn" class="btn-sos">
-          <span>Фінальний стік був щойно · Старт з 00:00</span>
+          <span>Останній стік був щойно · Старт з 00:00</span>
         </button>
 
         <button type="button" id="quitCancelBtn" class="btn-utility">
-          Залишитись у Фазі 1
+          Ще залишитись на таймері
         </button>
       </div>
     </dialog>
 
-    <!-- Friction Shield Modal (Anti-Impulse Guard in Phase 2) -->
+    <!-- ACT Friction Shield Modal -->
     <dialog id="slipShieldModal" class="modal-sheet confirm-sheet" aria-labelledby="slipShieldTitle">
-      <h3 id="slipShieldTitle" class="modal-title text-amber">Стоп-кран перед зривом</h3>
+      <h3 id="slipShieldTitle" class="modal-title text-amber">Стоп-кран перед осічкою</h3>
+      <p id="slipAnchorQuote" class="anchor-quote-box">Ваш якір: «Свобода від девайса»</p>
       <p id="slipShieldStreakText" class="confirm-desc">
-        Біохімічна хвиля гострої тяги триває лише 60–180 секунд.
+        Гостра хвиля тяги живе лише 60–90 секунд і спадає сама, навіть якщо нічого не курити.
       </p>
       <div class="stack-actions">
         <button type="button" id="slipRescueSosBtn" class="btn-sos">
-          <span>Врятувати серію · Запустити SOS 60с</span>
+          <span>Перечекати хвилю · Ввімкнути SOS (60с)</span>
         </button>
         <button type="button" id="slipConfirmBtn" class="btn-danger-outline">
-          Стік уже викурено · Зафіксувати зрив
+          Стік уже викурено · Записати осічку
         </button>
         <button type="button" id="slipCancelBtn" class="btn-utility">
           Закрити
@@ -381,11 +430,11 @@
       </div>
     </dialog>
 
-    <!-- Android Widgets Hub Modal -->
-    <dialog id="widgetModal" class="modal-sheet" aria-labelledby="widgetModalTitle">
+    <!-- Data Vault & Android Screen Modal -->
+    <dialog id="vaultModal" class="modal-sheet" aria-labelledby="vaultModalTitle">
       <div class="modal-head">
-        <h2 id="widgetModalTitle" class="modal-title">Віджети для Android</h2>
-        <button type="button" id="closeWidgetModalBtn" class="icon-btn" aria-label="Закрити">
+        <h2 id="vaultModalTitle" class="modal-title">Сейф прогресу та Екран</h2>
+        <button type="button" id="closeVaultModalBtn" class="icon-btn" aria-label="Закрити">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -396,46 +445,47 @@
       <div class="widget-cards-stack">
         <div class="widget-option-card">
           <div class="widget-card-top">
-            <span class="widget-card-title">1. Нативний віджет екрана 4×2 (APK)</span>
-            <span id="nativeBridgeStatusBadge" class="meta-pill">Рекомендовано</span>
+            <span class="widget-card-title">1. Захист даних на 40+ днів</span>
+            <span id="persistProtectionBadge" class="meta-pill hp-good">3 контури активні</span>
           </div>
           <p class="widget-card-desc">
-            Оскільки Chrome на Android не рендерить віджети домашнього екрана зі звичайних сайтів, ми зібрали легкий офлайн-APK із рідним OLED-віджетом 4×2: живий секундомір без нікотину, прогрес детоксу та кнопки <strong>SOS 60с</strong> і <strong>Відбив +1</strong> прямо на робочому столі.
+            Прогрес синхронно дублюється у <strong>IndexedDB</strong>, <strong>localStorage</strong> та ізольований кеш-сейф. Для 100% страховки при зміні телефона раз на тиждень кидайте 1-секундний бекап собі у «Збережене» в Telegram.
           </p>
-          <a
-            id="downloadApkLink"
-            href="https://github.com/mastrophot/IQOSFree/releases/latest/download/IQOSFree-Widget.apk"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="btn-primary-save link-btn"
-          >
-            Завантажити IQOSFree-Widget.apk
-          </a>
+          <div class="backup-grid">
+            <button type="button" id="shareCloudBackupBtn" class="btn-primary-save btn-no-margin">
+              У Telegram / Файл
+            </button>
+            <button type="button" id="copyRecoveryCodeBtn" class="btn-utility">
+              Скопіювати код
+            </button>
+          </div>
+
+          <div class="restore-code-row">
+            <input
+              type="text"
+              id="pasteRecoveryInput"
+              class="reason-text-input"
+              placeholder="Вставте код IQOS5:... для відновлення"
+            />
+            <button type="button" id="restoreFromCodeBtn" class="btn-utility">
+              Відновити
+            </button>
+          </div>
         </div>
 
         <div class="widget-option-card">
           <div class="widget-card-top">
-            <span class="widget-card-title">2. Живий віджет у шторці й на замку</span>
-            <span class="meta-pill">Без APK · У браузері</span>
+            <span class="widget-card-title">2. Кнопки та статус на екрані Android</span>
+            <span class="meta-pill">Без сторонніх APK</span>
           </div>
           <p class="widget-card-desc">
-            Закріплює тиху статус-панель із поточним чистим часом, здоров'ям дерева й збереженими гривнями прямо на екрані блокування Android.
+            Додайте сайт на головний екран через Chrome — це вмикає вічний захист пам'яті в ОС і дозволяє затиснути іконку пальцем, щоб витягнути кнопки <strong>SOS 60с</strong> та <strong>Відбив +1</strong> прямо на робочий стіл.
           </p>
-          <button type="button" id="liveNotifToggleBtn" class="btn-utility btn-full">
-            Увімкнути живий статус у шторці Android
+          <button type="button" id="installPwaFromVaultBtn" class="btn-utility btn-full">
+            Додати іконку та ярлики на головний екран
           </button>
-        </div>
-
-        <div class="widget-option-card">
-          <div class="widget-card-top">
-            <span class="widget-card-title">3. Міні-кнопки 1×1 через PWA</span>
-            <span class="meta-pill">Chrome Android</span>
-          </div>
-          <p class="widget-card-desc">
-            Встановіть PWA на головний екран, затисніть іконку <strong>IQOSFree</strong> пальцем на 1 секунду й перетягніть ярлики <strong>SOS 60с</strong> та <strong>Відбив +1</strong> на робочий стіл як окремі кнопки.
-          </p>
-          <button type="button" id="installPwaFromHubBtn" class="btn-utility btn-full">
-            Встановити PWA на головний екран
+          <button type="button" id="liveNotifToggleBtn" class="btn-utility btn-full">
+            Увімкнути живий статус на екрані блокування
           </button>
         </div>
       </div>
@@ -444,7 +494,7 @@
     <!-- Settings Modal -->
     <dialog id="settingsModal" class="modal-sheet" aria-labelledby="settingsTitle">
       <div class="modal-head">
-        <h2 id="settingsTitle" class="modal-title">Налаштування протоколу</h2>
+        <h2 id="settingsTitle" class="modal-title">Налаштування</h2>
         <button type="button" id="closeSettingsButton" class="icon-btn" aria-label="Закрити налаштування">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -454,6 +504,11 @@
       </div>
 
       <div class="settings-list">
+        <div class="setting-col-box">
+          <label for="personalReasonSetting" class="setting-label">Ваш якір мотивації (показується при тязі)</label>
+          <input type="text" id="personalReasonSetting" maxlength="90" class="reason-text-input" />
+        </div>
+
         <div class="setting-row">
           <div class="setting-meta">
             <label for="currencySelect" class="setting-label">Валюта обліку</label>
@@ -489,8 +544,8 @@
 
         <div class="setting-row">
           <div class="setting-meta">
-            <label for="autoStepProtocolToggle" class="setting-label">Авто-протокол Фази 1</label>
-            <span class="setting-hint">Крок пауз: 90 → 120 → 180 хв за 5 днів</span>
+            <label for="autoStepProtocolToggle" class="setting-label">Авто-розширення пауз (5 днів)</label>
+            <span class="setting-hint">Крок SGR: 90 → 120 → 180 хв</span>
           </div>
           <input type="checkbox" id="autoStepProtocolToggle" class="setting-checkbox" checked />
         </div>
@@ -516,24 +571,28 @@
       </button>
 
       <div class="maintenance-block">
-        <span class="maintenance-title">Резервна копія та обслуговування</span>
+        <span class="maintenance-title">Керування маршрутом та файлами</span>
+
+        <button type="button" id="reopenWizardBtn" class="btn-utility">
+          Змінити режим старту (Майстер плану)
+        </button>
 
         <div class="backup-grid">
           <button type="button" id="exportBackupButton" class="btn-utility">
-            Експорт (.json)
+            Завантажити (.json)
           </button>
           <button type="button" id="importBackupButton" class="btn-utility">
-            Імпорт (.json)
+            Імпорт файлу (.json)
           </button>
         </div>
         <input type="file" id="importBackupInput" accept="application/json,.json" class="hidden" />
 
         <button type="button" id="hardRefreshButton" class="btn-utility">
-          Оновити офлайн-кеш застосунку
+          Оновити версію сайту (прогрес збережеться)
         </button>
 
         <button type="button" id="resetDataButton" class="btn-danger-outline">
-          Скинути всю історію та статистику
+          Скинути всю історію з пристрою
         </button>
       </div>
     </dialog>
@@ -548,16 +607,16 @@
       </div>
     </dialog>
 
-    <!-- Fullscreen OLED Urge Surfing Modal (60s / 180s + Physical Grounding) -->
+    <!-- Fullscreen OLED Urge Surfing Modal (ACT Acceptance + HRV 0.1Hz Breathing) -->
     <dialog id="breatheModal" class="breathe-dialog" aria-labelledby="breatheHeading">
       <div class="breathe-inner">
         <div class="breathe-dur-switch" role="group" aria-label="Тривалість дихання">
-          <button type="button" id="breatheDur60" class="seg-btn active">60 с · Стандарт</button>
-          <button type="button" id="breatheDur180" class="seg-btn">180 с · Сильний накат / тривога</button>
+          <button type="button" id="breatheDur60" class="seg-btn active">60 с · Звичайна хвиля</button>
+          <button type="button" id="breatheDur180" class="seg-btn">3 хв · Гострий стрес / тривога</button>
         </div>
 
-        <h3 id="breatheHeading" class="breathe-heading">Перетерпи хвилю тяги</h3>
-        <p class="breathe-sub">Резонансний ритм 6 циклів/хв гасить кортизоловий спалах</p>
+        <h3 id="breatheHeading" class="breathe-heading">Спостерігай хвилю тяги</h3>
+        <p id="breatheAnchorText" class="breathe-anchor">«Чиста голова, здорові судини і свобода від девайса»</p>
 
         <div class="breathe-stage">
           <div class="breathe-ring-guide" aria-hidden="true"></div>
@@ -568,40 +627,49 @@
 
         <div id="breatheTimer" class="breathe-countdown">60</div>
 
-        <div class="grounding-row" aria-label="Фізичне перебиття імпульсу">
-          <button type="button" class="grounding-chip">Склянка води</button>
+        <div class="grounding-row" aria-label="Швидкі фізичні дії">
+          <button type="button" class="grounding-chip">Холодна вода</button>
           <button type="button" class="grounding-chip">20 присідань</button>
           <button type="button" class="grounding-chip">М'ята / жуйка</button>
         </div>
 
         <div class="breathe-actions">
           <button type="button" id="finishBreatheWinBtn" class="btn-primary-save">
-            Тяга відступила · Зарахувати перемогу (+1)
+            Тяга спала · Записати перемогу (+1)
           </button>
           <button type="button" id="closeBreatheBtn" class="btn-utility btn-full">
-            Закрити без запису
+            Закрити
           </button>
         </div>
       </div>
     </dialog>
 
-    <!-- Undo Toast -->
-    <div id="undoNotification" class="floating-toast toast-elevated" role="status" aria-live="polite">
-      <div class="toast-info">
-        <span id="undoToastTitle" class="toast-title">Зафіксовано</span>
-        <span id="undoTimerText" class="toast-sub">Скасувати можна ще 60 с</span>
+    <!-- Undo + Non-Intrusive Trigger Tag Toast -->
+    <div id="undoNotification" class="floating-toast toast-with-triggers" role="status" aria-live="polite">
+      <div class="toast-top-line">
+        <div class="toast-info">
+          <span id="undoToastTitle" class="toast-title">Зафіксовано</span>
+          <span id="undoTimerText" class="toast-sub">Вкажіть тригер або скасуйте</span>
+        </div>
+        <button type="button" id="undoActionBtn" class="toast-btn">Скасувати</button>
       </div>
-      <button type="button" id="undoActionBtn" class="toast-btn">Скасувати</button>
+      <div class="toast-triggers-row">
+        <button type="button" class="toast-trig-btn" data-trigger="stress">Стрес</button>
+        <button type="button" class="toast-trig-btn" data-trigger="work">Робота</button>
+        <button type="button" class="toast-trig-btn" data-trigger="coffee">Кава</button>
+        <button type="button" class="toast-trig-btn" data-trigger="meal">Їжа</button>
+        <button type="button" class="toast-trig-btn" data-trigger="habit">Звичка</button>
+      </div>
     </div>
 
     <!-- PWA Install Banner -->
     <div id="pwaInstallBanner" class="floating-toast" role="region" aria-label="Встановлення застосунку">
       <div class="toast-info">
-        <span class="toast-title">Встановити IQOSFree + ярлики</span>
-        <span class="toast-sub">Офлайн-запуск та швидкі кнопки на екрані</span>
+        <span class="toast-title">Додати IQOSFree на екран</span>
+        <span class="toast-sub">Вічний захист прогресу та ярлики SOS</span>
       </div>
       <div class="toast-actions">
-        <button type="button" id="pwaInstallBtn" class="toast-btn">Встановити</button>
+        <button type="button" id="pwaInstallBtn" class="toast-btn">Додати</button>
         <button type="button" id="pwaDismissBtn" class="toast-dismiss-btn" aria-label="Приховати банер" title="Не показувати">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>

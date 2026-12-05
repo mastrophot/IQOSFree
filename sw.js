@@ -1,12 +1,15 @@
-const CACHE_NAME = "iqosfree-v5.0.0";
+const CACHE_NAME = "iqosfree-v5.1.0";
+const USER_VAULT_CACHE = "iqosfree-user-vault-preserve";
+
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
-  "./style.css?v=12",
+  "./style.css?v=14",
   "./manifest.json",
-  "./js/app.js?v=12",
+  "./js/app.js?v=14",
+  "./js/storage.js?v=14",
   "./js/utils.js",
-  "./js/charts.js?v=12",
+  "./js/charts.js?v=14",
   "./assets/bg-forest.webp",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
@@ -39,7 +42,11 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((cacheNames) =>
         Promise.all(
-          cacheNames.map((name) => (name !== CACHE_NAME ? caches.delete(name) : Promise.resolve()))
+          cacheNames.map((name) =>
+            name !== CACHE_NAME && name !== USER_VAULT_CACHE
+              ? caches.delete(name)
+              : Promise.resolve()
+          )
         )
       )
       .then(() => self.clients.claim())
@@ -51,6 +58,7 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith("__iqosfree_vault_state__.json")) return;
 
   const isDocumentOrScript =
     event.request.mode === "navigate" ||

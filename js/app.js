@@ -1,6 +1,5 @@
 import {
   getStickPluralForm,
-  getUrgePluralForm,
   getTriggerLabel,
   formatHoursToReadable,
   formatMinutesToReadable,
@@ -8,40 +7,42 @@ import {
   formatFreedomClockMs,
   formatMoney,
 } from "./utils.js";
-import { renderSmokeChart } from "./charts.js?v=12";
+import { renderSmokeChart } from "./charts.js?v=14";
+import {
+  loadFastSyncState,
+  reconcileAsyncVaults,
+  saveToAllVaults,
+  wipeAllVaults,
+  requestPersistentStorageProtection,
+  encodeRecoveryString,
+  decodeRecoveryInput,
+} from "./storage.js?v=14";
 
-// --- Bio-Core 5.0 Clinical Constants ---
+// --- Bio-Core 5.1 Evidence-Based Clinical Constants ---
+// Grounded in SGR (Cinciripini), ACT (Bricker JAMA Intern Med), HRV 0.1Hz (Lehrer), SPECT nAChR (Cosgrove)
 const REGEN_PER_HOUR = 6;
 const DAMAGE_REGULAR = 6;
 const DAMAGE_EMERGENCY = 12;
-const DAMAGE_SLIP = 30;
+const DAMAGE_SLIP = 28;
 const URGE_HP_BONUS = 4;
 const URGE_BONUS_COOLDOWN_MS = 15 * 60 * 1000;
 
 const PREP_DAYS_TOTAL = 5;
-const QUIT_GOAL_DAYS = 14;
-const QUIT_GOAL_MS = QUIT_GOAL_DAYS * 86400000;
-const ARC_CIRCUMFERENCE = 2 * Math.PI * 102; // r=102 on 220x220 viewBox
-
-const STORAGE_KEY = "iqosfree_data_v5";
-const BACKUP_KEY = "iqosfree_data_v5_backup";
-const LEGACY_V4_KEY = "iqosfree_data_v4";
-const LEGACY_V4_BACKUP = "iqosfree_data_v4_backup";
-const LEGACY_KEYS = [
-  "iqosfree_data_1:53877466841:web:cde808b8a76596b19740c8",
-  "iqosfree_data_quit-smoking-app-default",
-];
+const RECEPTOR_NORM_DAYS = 42; // 6 weeks SPECT/PET beta2*-nAChR normalization onset (Cosgrove et al.)
+const RECEPTOR_NORM_MS = RECEPTOR_NORM_DAYS * 86400000;
+const ARC_CIRCUMFERENCE = 2 * Math.PI * 102;
 
 export const DETOX_STAGES = [
   { id: "20m", ms: 20 * 60 * 1000 },
   { id: "8h", ms: 8 * 60 * 60 * 1000 },
-  { id: "24h", ms: 24 * 60 * 60 * 1000 },
   { id: "72h", ms: 72 * 60 * 60 * 1000 },
-  { id: "7d", ms: 7 * 24 * 60 * 60 * 1000 },
-  { id: "14d", ms: 14 * 24 * 60 * 60 * 1000 },
+  { id: "5d", ms: 5 * 24 * 60 * 60 * 1000 },
+  { id: "21d", ms: 21 * 24 * 60 * 60 * 1000 },
+  { id: "42d", ms: 42 * 24 * 60 * 60 * 1000 },
 ];
 
 const VALID_TRIGGERS = ["stress", "work", "coffee", "meal", "habit"];
+const DEFAULT_REASON = "Чиста голова, здорові судини і свобода від девайса";
 
 function detectSmartDefaultTrigger() {
   const h = new Date().getHours();
@@ -56,10 +57,12 @@ function getDefaultAppData() {
   const startOfToday = new Date(now);
   startOfToday.setHours(0, 0, 0, 0);
   return {
+    onboarded: false,
     phase: "prep",
     prepStartDate: startOfToday.getTime(),
     quitStartTime: null,
     lastSmokeTime: null,
+    personalReason: DEFAULT_REASON,
     smokeHistory: [],
     urgeHistory: [],
     settings: {
@@ -68,11 +71,12 @@ function getDefaultAppData() {
       packSize: 20,
       oldHabit: 20,
       smokeIntervalMinutes: 90,
-      desiredDailySticks: 10,
+      desiredDailySticks: 12,
       autoStepProtocol: true,
       liveNotificationWidget: false,
     },
     longestSmokeFreeStreakHours: 0,
+    lastExternalBackupAt: 0,
     appStartDate: startOfToday.getTime(),
     settingsUpdatedAt: now,
     updatedAt: now,
@@ -111,7 +115,7 @@ function sanitizeUrgeHistory(rawUrges) {
     if (!Number.isFinite(ts) || ts <= 0) continue;
     if (seen.has(ts)) continue;
     seen.add(ts);
-    const source = item && ["sos60", "sos180", "manual", "widget"].includes(item.source) ? item.source : "manual";
+    const source = item && ["sos60", "sos180", "manual", "shortcut"].includes(item.source) ? item.source : "manual";
     const trigger = item && VALID_TRIGGERS.includes(item.trigger) ? item.trigger : "habit";
     cleaned.push({ timestamp: ts, source, trigger });
   }
@@ -192,13 +196,22 @@ function sanitizeAppData(raw) {
     quitStartTime = Number.isFinite(quitStartTime) && quitStartTime > 0 ? quitStartTime : null;
   }
 
+  const hasPriorActivity = history.length > 0 || urges.length > 0 || phase === "quit";
+  const onboarded = Boolean(raw.onboarded || hasPriorActivity);
+
+  const rawReason = typeof raw.personalReason === "string" ? raw.personalReason.trim().slice(0, 90) : "";
+  const personalReason = rawReason || DEFAULT_REASON;
+
   const longestSmokeFreeStreakHours = Math.max(0, Math.floor(Number(raw.longestSmokeFreeStreakHours) || 0));
+  const lastExternalBackupAt = Math.max(0, Number(raw.lastExternalBackupAt) || 0);
 
   return {
+    onboarded,
     phase,
     prepStartDate,
     quitStartTime,
     lastSmokeTime,
+    personalReason,
     smokeHistory: history,
     urgeHistory: urges,
     settings: {
@@ -212,64 +225,14 @@ function sanitizeAppData(raw) {
       liveNotificationWidget,
     },
     longestSmokeFreeStreakHours,
+    lastExternalBackupAt,
     appStartDate,
     settingsUpdatedAt: Number(raw.settingsUpdatedAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now(),
   };
 }
 
-function readJsonKey(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function loadInitialState() {
-  const current = readJsonKey(STORAGE_KEY);
-  if (current) return sanitizeAppData(current);
-
-  const v4 = readJsonKey(LEGACY_V4_KEY) || readJsonKey(LEGACY_V4_BACKUP);
-  if (v4) {
-    const migrated = sanitizeAppData(v4);
-    persistState(migrated);
-    return migrated;
-  }
-
-  for (const legacyKey of LEGACY_KEYS) {
-    const legacy = readJsonKey(legacyKey) || readJsonKey(`${legacyKey}_backup`);
-    if (legacy) {
-      const migrated = sanitizeAppData(legacy);
-      persistState(migrated);
-      return migrated;
-    }
-  }
-
-  const backup = readJsonKey(BACKUP_KEY);
-  if (backup) return sanitizeAppData(backup);
-
-  return getDefaultAppData();
-}
-
-function persistState(state, bumpTimestamp = true) {
-  if (!state) return;
-  if (bumpTimestamp) state.updatedAt = Date.now();
-  try {
-    const serialized = JSON.stringify(state);
-    localStorage.setItem(STORAGE_KEY, serialized);
-    if (state.smokeHistory.length > 0 || state.urgeHistory.length > 0 || state.phase === "quit") {
-      localStorage.setItem(BACKUP_KEY, serialized);
-    }
-  } catch (err) {
-    console.error("[Storage] Save failed:", err);
-  }
-  syncNativeAndroidWidget(state);
-  maybeUpdateLiveNotificationWidget(state);
-}
-
-// --- Protocol Schedule Helpers (5-Day Step-Down + 14-Day Quit) ---
+// --- SGR 5-Day Step-Down Schedule (Cinciripini Protocol) ---
 function getPrepStepMeta(state, now) {
   const prepDay = Math.max(1, Math.floor(Math.max(0, now - state.prepStartDate) / 86400000) + 1);
   const oldH = Math.max(4, state.settings.oldHabit || 20);
@@ -279,7 +242,8 @@ function getPrepStepMeta(state, now) {
       prepDay,
       intervalMinutes: state.settings.smokeIntervalMinutes,
       dailyLimit: state.settings.desiredDailySticks,
-      ruleHint: `Ручний інтервал ${state.settings.smokeIntervalMinutes} хв · Тільки поза робочим місцем`,
+      stepTitle: `Крок 1 з 2 · Ручний таймер (${state.settings.smokeIntervalMinutes} хв)`,
+      stepSub: "Куріть лише за таймером і поза робочим столом",
       readyForQuit: prepDay > PREP_DAYS_TOTAL,
     };
   }
@@ -289,7 +253,8 @@ function getPrepStepMeta(state, now) {
       prepDay,
       intervalMinutes: 90,
       dailyLimit: Math.max(4, Math.ceil(oldH * 0.6)),
-      ruleHint: "Дні 1–2 · Пауза 90 хв · Жодного стіка в ліжку й за ноутбуком",
+      stepTitle: `Крок 1 з 2 · День ${prepDay}/5 (пауза 90 хв)`,
+      stepSub: "Заборона на IQOS у ліжку й за комп'ютером — тільки за таймером",
       readyForQuit: false,
     };
   }
@@ -298,7 +263,8 @@ function getPrepStepMeta(state, now) {
       prepDay,
       intervalMinutes: 120,
       dailyLimit: Math.max(3, Math.ceil(oldH * 0.4)),
-      ruleHint: "Дні 3–4 · Пауза 120 хв · Відриваємо стік від кави та робочих пауз",
+      stepTitle: `Крок 1 з 2 · День ${prepDay}/5 (пауза 120 хв)`,
+      stepSub: "Відриваємо стік від кави, їжі та робочих перерв",
       readyForQuit: false,
     };
   }
@@ -306,10 +272,14 @@ function getPrepStepMeta(state, now) {
     prepDay,
     intervalMinutes: 180,
     dailyLimit: Math.max(2, Math.ceil(oldH * 0.25)),
-    ruleHint:
+    stepTitle:
       prepDay === 5
-        ? "День 5/5 · Фінальна пауза 180 хв · Завтра перехід у 0 стіків"
-        : "Підготовку завершено · Час увімкнути Фазу 2 (Повна відмова)",
+        ? "Крок 1 з 2 · День 5/5 (фінальна пауза 180 хв)"
+        : "Підготовку завершено · Час прибрати девайс",
+    stepSub:
+      prepDay === 5
+        ? "Сьогодні останній день зі стіками — завтра повний стоп"
+        : "Натисніть «До 0 стіків», щоб запустити повне відновлення",
     readyForQuit: prepDay > PREP_DAYS_TOTAL,
   };
 }
@@ -324,10 +294,10 @@ function getCleanOriginTime(state) {
   return state.lastSmokeTime || null;
 }
 
-// --- Bio-Core 5.0 Health & Tree Evolution ---
+// --- Bio-Core 5.1 Health & 42-Day Neuro-Evolution ---
 function calculateBioCore(state, now) {
   const windowCutoff = now - 7 * 86400000;
-  let events = [];
+  const events = [];
 
   for (const s of state.smokeHistory) {
     if (s.timestamp >= windowCutoff) {
@@ -372,16 +342,15 @@ function calculateBioCore(state, now) {
   const cleanMs = cleanOrigin ? Math.max(0, now - cleanOrigin) : 0;
 
   if (state.phase === "prep") {
-    // In Phase 1, tree grows up to Stage 2 based on clean intervals & defeated urges in last 72h
     const prepScoreHours = cleanMs / 3600000 + Math.min(12, state.urgeHistory.length * 1.5);
     if (prepScoreHours >= 12) {
       const pct = Math.min(100, Math.round(((prepScoreHours - 12) / 24) * 100));
       return {
         health: Math.round(health),
         stage: 2,
-        title: "Саджанець (макс. Фази 1)",
+        title: "Саджанець",
         arcPct: pct,
-        nextMilestoneText: "Увімкніть Фазу 2 для Стадій 3–5",
+        nextMilestoneText: "Стадії 3–5 відкриються після переходу на 0 стіків",
         cleanMs,
       };
     }
@@ -389,180 +358,84 @@ function calculateBioCore(state, now) {
     return {
       health: Math.round(health),
       stage: 1,
-      title: "Паросток · Злам рефлексів",
+      title: "Паросток",
       arcPct: pct,
-      nextMilestoneText: "Витримуйте паузи до Саджанця",
+      nextMilestoneText: "Дотримуйтесь таймера пауз і тренуйте SOS",
       cleanMs,
     };
   }
 
-  // Phase 2: Full Quit — direct biological progression over 14 days (336h)
+  // Phase 2: Scientifically aligned 5 stages across 0 -> 3d -> 7d -> 21d -> 42d (6 weeks SPECT receptor recovery)
   const cleanHours = cleanMs / 3600000;
-  if (cleanHours >= 336) {
+  const h3d = 72;
+  const h7d = 168;
+  const h21d = 504;
+  const h42d = 1008;
+
+  if (cleanHours >= h42d) {
     return {
       health: Math.round(health),
       stage: 5,
       title: "Міфічний дуб · Свобода",
       arcPct: 100,
-      nextMilestoneText: "Рецептори відновлено до норми некурця",
+      nextMilestoneText: "Щільність нікотинових рецепторів мозку в нормі некурця",
       cleanMs,
     };
   }
-  if (cleanHours >= 168) {
-    const pct = Math.min(99, Math.floor(((cleanHours - 168) / 168) * 100));
+  if (cleanHours >= h21d) {
+    const pct = Math.min(99, Math.floor(((cleanHours - h21d) / (h42d - h21d)) * 100));
     return {
       health: Math.round(health),
       stage: 4,
       title: "Могутнє дерево",
       arcPct: pct,
-      nextMilestoneText: `До Міфічного дуба: ${formatHoursToReadable(Math.ceil(336 - cleanHours))}`,
+      nextMilestoneText: `Рефлекси згасли · До повної норми рецепторів (42 дн): ${formatHoursToReadable(Math.ceil(h42d - cleanHours))}`,
       cleanMs,
     };
   }
-  if (cleanHours >= 72) {
-    const pct = Math.min(99, Math.floor(((cleanHours - 72) / 96) * 100));
+  if (cleanHours >= h7d) {
+    const pct = Math.min(99, Math.floor(((cleanHours - h7d) / (h21d - h7d)) * 100));
     return {
       health: Math.round(health),
       stage: 3,
       title: "Молоде дерево",
       arcPct: pct,
-      nextMilestoneText: `Пік ломки позаду · До Стадії 4: ${formatHoursToReadable(Math.ceil(168 - cleanHours))}`,
+      nextMilestoneText: `Котинін виведено · До зламу автоматизмів (21 дн): ${formatHoursToReadable(Math.ceil(h21d - cleanHours))}`,
       cleanMs,
     };
   }
-  if (cleanHours >= 24) {
-    const pct = Math.min(99, Math.floor(((cleanHours - 24) / 48) * 100));
+  if (cleanHours >= h3d) {
+    const pct = Math.min(99, Math.floor(((cleanHours - h3d) / (h7d - h3d)) * 100));
     return {
       health: Math.round(health),
       stage: 2,
-      title: "Саджанець · Вивід нікотину",
+      title: "Саджанець",
       arcPct: pct,
-      nextMilestoneText: `До кінця фіз. піку (72 год): ${formatHoursToReadable(Math.ceil(72 - cleanHours))}`,
+      nextMilestoneText: `Кров чиста від нікотину · Проходимо тижневий пік рецепторів (${formatHoursToReadable(Math.ceil(h7d - cleanHours))})`,
       cleanMs,
     };
   }
 
-  const pct = Math.min(99, Math.floor((cleanHours / 24) * 100));
+  const pct = Math.min(99, Math.floor((cleanHours / h3d) * 100));
   return {
     health: Math.round(health),
     stage: 1,
-    title: "Паросток · Перша доба",
+    title: "Паросток",
     arcPct: pct,
-    nextMilestoneText: `До Саджанця (24 год): ${formatHoursToReadable(Math.max(1, Math.ceil(24 - cleanHours)))}`,
+    nextMilestoneText: `До повного виходу нікотину з крові (72 год): ${formatHoursToReadable(Math.max(1, Math.ceil(h3d - cleanHours)))}`,
     cleanMs,
   };
 }
 
-// --- Native Android APK Bridge + Live Notification Widget ---
-function buildWidgetSummary(state, now = Date.now()) {
-  const bio = calculateBioCore(state, now);
-  const prepMeta = getPrepStepMeta(state, now);
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
-  const todayTs = startOfToday.getTime();
-
-  let smokedToday = 0;
-  for (let i = state.smokeHistory.length - 1; i >= 0; i--) {
-    if (state.smokeHistory[i].timestamp >= todayTs) smokedToday++;
-    else break;
-  }
-
-  let urgesToday = 0;
-  for (let i = state.urgeHistory.length - 1; i >= 0; i--) {
-    if (state.urgeHistory[i].timestamp >= todayTs) urgesToday++;
-    else break;
-  }
-
-  const { currency, packPrice, packSize, oldHabit } = state.settings;
-  const pricePerStick = packSize > 0 ? packPrice / packSize : 0;
-  const daysActive = Math.max(1, (now - state.appStartDate) / 86400000);
-  const savedTotal = Math.max(0, (daysActive * oldHabit - state.smokeHistory.length) * pricePerStick);
-
-  const cleanOrigin = getCleanOriginTime(state);
-  const intervalMinutes = state.phase === "quit" ? 0 : prepMeta.intervalMinutes;
-  const nextWindowTs =
-    state.phase === "prep" && state.lastSmokeTime
-      ? state.lastSmokeTime + intervalMinutes * 60000
-      : 0;
-
-  return {
-    phase: state.phase,
-    cleanOriginTs: cleanOrigin || now,
-    nextWindowTs,
-    stage: bio.stage,
-    stageTitle: bio.title,
-    health: bio.health,
-    arcPct: bio.arcPct,
-    smokedToday,
-    dailyLimit: state.phase === "quit" ? 0 : prepMeta.dailyLimit,
-    urgesToday,
-    urgesTotal: state.urgeHistory.length,
-    savedFormatted: formatMoney(savedTotal, currency, true),
-    cleanReadable: formatMinutesToReadable(Math.floor(bio.cleanMs / 60000)),
-    updatedAt: now,
-  };
-}
-
-function syncNativeAndroidWidget(state) {
-  try {
-    if (window.AndroidWidgetBridge && typeof window.AndroidWidgetBridge.syncState === "function") {
-      const payload = buildWidgetSummary(state, Date.now());
-      window.AndroidWidgetBridge.syncState(JSON.stringify(payload));
-    }
-  } catch (err) {
-    console.warn("[AndroidBridge] Sync skipped:", err);
-  }
-}
-
-let lastNotificationPushTs = 0;
-
-async function maybeUpdateLiveNotificationWidget(state, force = false) {
-  if (!state.settings.liveNotificationWidget) return;
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
-  if (!("serviceWorker" in navigator)) return;
-
-  const now = Date.now();
-  if (!force && now - lastNotificationPushTs < 45000) return;
-  lastNotificationPushTs = now;
-
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    const summary = buildWidgetSummary(state, now);
-    const title =
-      summary.phase === "quit"
-        ? `Без IQOS: ${summary.cleanReadable} · Стадія ${summary.stage}/5`
-        : `Фаза 1 · Сьогодні: ${summary.smokedToday}/${summary.dailyLimit} · Відбито: ${summary.urgesToday}`;
-    const body = `Здоров'я ${summary.health}% · Відбито атак: ${summary.urgesTotal} · Збережено ${summary.savedFormatted}`;
-
-    await reg.showNotification(title, {
-      body,
-      tag: "iqosfree-live-widget",
-      renotify: false,
-      silent: true,
-      icon: "./assets/icons/icon-192.png",
-      badge: "./assets/icons/icon-192.png",
-      data: { url: "./" },
-    });
-  } catch (err) {
-    console.warn("[LiveWidget] Notification skipped:", err);
-  }
-}
-
-async function closeLiveNotificationWidget() {
-  if (!("serviceWorker" in navigator)) return;
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    const list = await reg.getNotifications({ tag: "iqosfree-live-widget" });
-    for (const n of list) n.close();
-  } catch {}
-}
-
 // --- Runtime State ---
-let appData = loadInitialState();
-let selectedTrigger = detectSmartDefaultTrigger();
+const initialLoad = loadFastSyncState(sanitizeAppData);
+let appData = initialLoad.state;
+let isStoragePersisted = false;
+
 let currentChartPeriod = "day";
 let currentChartMode = "sticks";
 let breatheDurationSec = 60;
+let onboardingSelectedMode = "prep";
 
 let tickIntervalId = null;
 let undoTimeoutId = null;
@@ -576,22 +449,82 @@ let lastUndoKind = null; // "smoke" | "urge"
 let lastRenderedStage = -1;
 let lastRenderedHealth = -1;
 let lastRenderedArcPct = -1;
+let lastNotificationPushTs = 0;
 
 const dom = {};
 
-function cacheDom() {
-  dom.storageStatusText = document.getElementById("storageStatusText");
-  dom.openWidgetModalBtn = document.getElementById("openWidgetModalBtn");
-  dom.openSettingsButton = document.getElementById("openSettingsButton");
-  dom.closeSettingsButton = document.getElementById("closeSettingsButton");
-  dom.saveSettingsButton = document.getElementById("saveSettingsButton");
-  dom.settingsModal = document.getElementById("settingsModal");
+function persistState(state, bumpTimestamp = true) {
+  saveToAllVaults(state, bumpTimestamp);
+  maybeUpdateLiveNotificationWidget(state);
+}
 
-  // Phase bar
-  dom.phasePrepBtn = document.getElementById("phasePrepBtn");
-  dom.phaseQuitBtn = document.getElementById("phaseQuitBtn");
-  dom.protocolBannerText = document.getElementById("protocolBannerText");
+async function maybeUpdateLiveNotificationWidget(state, force = false) {
+  if (!state.settings.liveNotificationWidget) return;
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  if (!("serviceWorker" in navigator)) return;
+
+  const now = Date.now();
+  if (!force && now - lastNotificationPushTs < 45000) return;
+  lastNotificationPushTs = now;
+
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const bio = calculateBioCore(state, now);
+    const prepMeta = getPrepStepMeta(state, now);
+    const startOfToday = new Date(now);
+    startOfToday.setHours(0, 0, 0, 0);
+    const todayTs = startOfToday.getTime();
+
+    let smokedToday = 0;
+    for (let i = state.smokeHistory.length - 1; i >= 0; i--) {
+      if (state.smokeHistory[i].timestamp >= todayTs) smokedToday++;
+      else break;
+    }
+
+    const { currency, packPrice, packSize, oldHabit } = state.settings;
+    const pricePerStick = packSize > 0 ? packPrice / packSize : 0;
+    const daysActive = Math.max(1, (now - state.appStartDate) / 86400000);
+    const savedTotal = Math.max(0, (daysActive * oldHabit - state.smokeHistory.length) * pricePerStick);
+    const cleanReadable = formatMinutesToReadable(Math.floor(bio.cleanMs / 60000));
+
+    const title =
+      state.phase === "quit"
+        ? `Без IQOS: ${cleanReadable} · Стадія ${bio.stage}/5`
+        : `Сьогодні: ${smokedToday}/${prepMeta.dailyLimit} · Пауза ${prepMeta.intervalMinutes} хв`;
+    const body = `Здоров'я ${bio.health}% · Відбито накатів: ${state.urgeHistory.length} · Збережено ${formatMoney(savedTotal, currency, true)}`;
+
+    await reg.showNotification(title, {
+      body,
+      tag: "iqosfree-live-widget",
+      renotify: false,
+      silent: true,
+      icon: "./assets/icons/icon-192.png",
+      badge: "./assets/icons/icon-192.png",
+      data: { url: "./" },
+    });
+  } catch {}
+}
+
+async function closeLiveNotificationWidget() {
+  if (!("serviceWorker" in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const list = await reg.getNotifications({ tag: "iqosfree-live-widget" });
+    for (const n of list) n.close();
+  } catch {}
+}
+
+function cacheDom() {
+  dom.storageStatusBtn = document.getElementById("storageStatusBtn");
+  dom.storageStatusText = document.getElementById("storageStatusText");
+  dom.openVaultModalBtn = document.getElementById("openVaultModalBtn");
+  dom.openSettingsButton = document.getElementById("openSettingsButton");
+
+  // Clean Step Guide Bar
+  dom.stepTitleText = document.getElementById("stepTitleText");
+  dom.stepSubText = document.getElementById("stepSubText");
   dom.launchQuitCta = document.getElementById("launchQuitCta");
+  dom.switchPhaseLinkBtn = document.getElementById("switchPhaseLinkBtn");
 
   // Tree & Hero
   dom.treeContainer = document.getElementById("treeContainer");
@@ -602,19 +535,16 @@ function cacheDom() {
   dom.growthStage = document.getElementById("growthStage");
   dom.healthValue = document.getElementById("healthValue");
   dom.nextMilestoneCaption = document.getElementById("nextMilestoneCaption");
-
   dom.timer = document.getElementById("timer");
   dom.statusMessage = document.getElementById("statusMessage");
 
-  // Trigger selector & Action deck
-  dom.triggerChips = document.querySelectorAll(".trigger-chip");
+  // Actions
   dom.sosButton = document.getElementById("sosButton");
   dom.urgeWinButton = document.getElementById("urgeWinButton");
   dom.prepSmokeRow = document.getElementById("prepSmokeRow");
   dom.quitSlipRow = document.getElementById("quitSlipRow");
   dom.smokeButton = document.getElementById("smokeButton");
   dom.smokeButtonLabel = document.getElementById("smokeButtonLabel");
-  dom.smokeButtonSub = document.getElementById("smokeButtonSub");
   dom.emergencySmokeButton = document.getElementById("emergencySmokeButton");
   dom.quitSlipButton = document.getElementById("quitSlipButton");
 
@@ -623,6 +553,7 @@ function cacheDom() {
   dom.longestSmokeFreeStreak = document.getElementById("longestSmokeFreeStreak");
   dom.urgesDefeatedValue = document.getElementById("urgesDefeatedValue");
   dom.resilienceSub = document.getElementById("resilienceSub");
+  dom.smokedTodayLabel = document.getElementById("smokedTodayLabel");
   dom.smokedTodayValue = document.getElementById("smokedTodayValue");
   dom.smokedTodayPlanned = document.getElementById("smokedTodayPlanned");
   dom.financialBalanceLabel = document.getElementById("financialBalanceLabel");
@@ -644,14 +575,54 @@ function cacheDom() {
   dom.totalUrgesAllTime = document.getElementById("totalUrgesAllTime");
   dom.avgSmokesPerDay = document.getElementById("avgSmokesPerDay");
   dom.smokeChart = document.getElementById("smokeChart");
-
   dom.insightsTitle = document.getElementById("insightsTitle");
   dom.peakHourValue = document.getElementById("peakHourValue");
   dom.topTriggerValue = document.getElementById("topTriggerValue");
   dom.activityHeatmap = document.getElementById("activityHeatmap");
   dom.heatmapLabels = document.getElementById("heatmapLabels");
 
-  // Settings inputs
+  // Onboarding Wizard Modal
+  dom.onboardingModal = document.getElementById("onboardingModal");
+  dom.onboardModePrep = document.getElementById("onboardModePrep");
+  dom.onboardModeQuit = document.getElementById("onboardModeQuit");
+  dom.onboardOldHabit = document.getElementById("onboardOldHabit");
+  dom.onboardPackPrice = document.getElementById("onboardPackPrice");
+  dom.onboardCurrency = document.getElementById("onboardCurrency");
+  dom.onboardReasonInput = document.getElementById("onboardReasonInput");
+  dom.reasonPresets = document.querySelectorAll(".reason-preset");
+  dom.onboardStartBtn = document.getElementById("onboardStartBtn");
+
+  // Quit Phase Launch Modal
+  dom.quitLaunchModal = document.getElementById("quitLaunchModal");
+  dom.quitKeepStreakBtn = document.getElementById("quitKeepStreakBtn");
+  dom.quitKeepStreakSub = document.getElementById("quitKeepStreakSub");
+  dom.quitFreshNowBtn = document.getElementById("quitFreshNowBtn");
+  dom.quitCancelBtn = document.getElementById("quitCancelBtn");
+
+  // Slip Friction Shield Modal (ACT + AVE Protection)
+  dom.slipShieldModal = document.getElementById("slipShieldModal");
+  dom.slipAnchorQuote = document.getElementById("slipAnchorQuote");
+  dom.slipShieldStreakText = document.getElementById("slipShieldStreakText");
+  dom.slipRescueSosBtn = document.getElementById("slipRescueSosBtn");
+  dom.slipConfirmBtn = document.getElementById("slipConfirmBtn");
+  dom.slipCancelBtn = document.getElementById("slipCancelBtn");
+
+  // Data Vault & Android Screen Modal
+  dom.vaultModal = document.getElementById("vaultModal");
+  dom.closeVaultModalBtn = document.getElementById("closeVaultModalBtn");
+  dom.persistProtectionBadge = document.getElementById("persistProtectionBadge");
+  dom.shareCloudBackupBtn = document.getElementById("shareCloudBackupBtn");
+  dom.copyRecoveryCodeBtn = document.getElementById("copyRecoveryCodeBtn");
+  dom.pasteRecoveryInput = document.getElementById("pasteRecoveryInput");
+  dom.restoreFromCodeBtn = document.getElementById("restoreFromCodeBtn");
+  dom.installPwaFromVaultBtn = document.getElementById("installPwaFromVaultBtn");
+  dom.liveNotifToggleBtn = document.getElementById("liveNotifToggleBtn");
+
+  // Settings Modal
+  dom.settingsModal = document.getElementById("settingsModal");
+  dom.closeSettingsButton = document.getElementById("closeSettingsButton");
+  dom.saveSettingsButton = document.getElementById("saveSettingsButton");
+  dom.personalReasonSetting = document.getElementById("personalReasonSetting");
   dom.currencySelect = document.getElementById("currencySelect");
   dom.packPrice = document.getElementById("packPrice");
   dom.packSize = document.getElementById("packSize");
@@ -661,34 +632,12 @@ function cacheDom() {
   dom.desiredDailySticks = document.getElementById("desiredDailySticks");
   dom.desiredDailySticksMoney = document.getElementById("desiredDailySticksMoney");
   dom.smokeIntervalMinutes = document.getElementById("smokeIntervalMinutes");
-
+  dom.reopenWizardBtn = document.getElementById("reopenWizardBtn");
   dom.exportBackupButton = document.getElementById("exportBackupButton");
   dom.importBackupButton = document.getElementById("importBackupButton");
   dom.importBackupInput = document.getElementById("importBackupInput");
   dom.hardRefreshButton = document.getElementById("hardRefreshButton");
   dom.resetDataButton = document.getElementById("resetDataButton");
-
-  // Quit Phase Launch Modal
-  dom.quitLaunchModal = document.getElementById("quitLaunchModal");
-  dom.quitKeepStreakBtn = document.getElementById("quitKeepStreakBtn");
-  dom.quitKeepStreakSub = document.getElementById("quitKeepStreakSub");
-  dom.quitFreshNowBtn = document.getElementById("quitFreshNowBtn");
-  dom.quitCancelBtn = document.getElementById("quitCancelBtn");
-
-  // Slip Friction Shield Modal
-  dom.slipShieldModal = document.getElementById("slipShieldModal");
-  dom.slipShieldStreakText = document.getElementById("slipShieldStreakText");
-  dom.slipRescueSosBtn = document.getElementById("slipRescueSosBtn");
-  dom.slipConfirmBtn = document.getElementById("slipConfirmBtn");
-  dom.slipCancelBtn = document.getElementById("slipCancelBtn");
-
-  // Android Widget Hub Modal
-  dom.widgetModal = document.getElementById("widgetModal");
-  dom.closeWidgetModalBtn = document.getElementById("closeWidgetModalBtn");
-  dom.nativeBridgeStatusBadge = document.getElementById("nativeBridgeStatusBadge");
-  dom.downloadApkLink = document.getElementById("downloadApkLink");
-  dom.liveNotifToggleBtn = document.getElementById("liveNotifToggleBtn");
-  dom.installPwaFromHubBtn = document.getElementById("installPwaFromHubBtn");
 
   // Confirm Dialog
   dom.confirmModal = document.getElementById("confirmModal");
@@ -701,6 +650,7 @@ function cacheDom() {
   dom.breatheModal = document.getElementById("breatheModal");
   dom.breatheDur60 = document.getElementById("breatheDur60");
   dom.breatheDur180 = document.getElementById("breatheDur180");
+  dom.breatheAnchorText = document.getElementById("breatheAnchorText");
   dom.breatheCircle = document.getElementById("breatheCircle");
   dom.breatheText = document.getElementById("breatheText");
   dom.breatheTimer = document.getElementById("breatheTimer");
@@ -708,23 +658,24 @@ function cacheDom() {
   dom.finishBreatheWinBtn = document.getElementById("finishBreatheWinBtn");
   dom.closeBreatheBtn = document.getElementById("closeBreatheBtn");
 
-  // Toasts
+  // Undo + Optional Quick Trigger Tag Toast
   dom.undoNotification = document.getElementById("undoNotification");
   dom.undoToastTitle = document.getElementById("undoToastTitle");
   dom.undoTimerText = document.getElementById("undoTimerText");
+  dom.toastTriggerBtns = document.querySelectorAll(".toast-trig-btn");
   dom.undoActionBtn = document.getElementById("undoActionBtn");
 
+  // Banners & Status Toast
   dom.pwaInstallBanner = document.getElementById("pwaInstallBanner");
   dom.pwaInstallBtn = document.getElementById("pwaInstallBtn");
   dom.pwaDismissBtn = document.getElementById("pwaDismissBtn");
-
   dom.statusToast = document.getElementById("statusToast");
   dom.statusToastTitle = document.getElementById("statusToastTitle");
   dom.statusToastSub = document.getElementById("statusToastSub");
   dom.statusToastAction = document.getElementById("statusToastAction");
 }
 
-// --- Lightweight 1 Hz Realtime Tick ---
+// --- 1 Hz Realtime Tick ---
 function tickRealtimeUI() {
   const now = Date.now();
   const bio = calculateBioCore(appData, now);
@@ -735,11 +686,11 @@ function tickRealtimeUI() {
     dom.timer.textContent = formatFreedomClockMs(bio.cleanMs);
     dom.timer.classList.remove("is-locked", "is-open");
     dom.timer.classList.add("is-freedom");
-    const goalPct = Math.min(100, Math.floor((bio.cleanMs / QUIT_GOAL_MS) * 100));
+    const normPct = Math.min(100, Math.floor((bio.cleanMs / RECEPTOR_NORM_MS) * 100));
     dom.statusMessage.textContent =
-      goalPct >= 100
-        ? "14-денну нейроадаптацію рецепторів завершено"
-        : `Чистий час без нікотину · Прогрес 14 діб: ${goalPct}%`;
+      normPct >= 100
+        ? "Рецептори відновлено до рівня некурця"
+        : `Чистий час без нікотину · Нейроадаптація: ${normPct}%`;
   } else {
     dom.timer.classList.remove("is-freedom");
     const intervalMs = prepMeta.intervalMinutes * 60 * 1000;
@@ -751,9 +702,9 @@ function tickRealtimeUI() {
       dom.timer.textContent = formatted;
       dom.timer.classList.add("is-locked");
       dom.timer.classList.remove("is-open");
-      dom.statusMessage.textContent = `Пауза Фази 1 (${prepMeta.intervalMinutes} хв) · Вікно закрите`;
+      dom.statusMessage.textContent = `Пауза за планом (${prepMeta.intervalMinutes} хв) · Вікно закрите`;
       dom.smokeButton.disabled = true;
-      dom.smokeButtonLabel.textContent = `Закрито · ${formatted}`;
+      dom.smokeButtonLabel.textContent = `Пауза ще ${formatted}`;
     } else {
       const pauseDuration = appData.lastSmokeTime ? now - appData.lastSmokeTime : 0;
       dom.timer.textContent = pauseDuration > 0 ? formatCountdownMs(pauseDuration) : "00:00";
@@ -761,14 +712,13 @@ function tickRealtimeUI() {
       dom.timer.classList.add("is-open");
       dom.statusMessage.textContent =
         pauseDuration > 0
-          ? "Інтервал витримано · Спробуйте SOS замість стіка"
-          : "Зафіксуйте стік або почніть Повну відмову";
+          ? "Пауза витримана · Спробуйте SOS замість стіка"
+          : "Готово до старту · Дійте за планом";
       dom.smokeButton.disabled = false;
-      dom.smokeButtonLabel.textContent = "Зафіксувати за графіком";
+      dom.smokeButtonLabel.textContent = "Стік за таймером";
     }
   }
 
-  // Streak & Record
   const streakMinutes = Math.floor(bio.cleanMs / 60000);
   const streakHours = Math.floor(streakMinutes / 60);
 
@@ -777,10 +727,9 @@ function tickRealtimeUI() {
     persistState(appData, false);
   }
 
-  dom.smokeFreeStreak.textContent = cleanOrigin ? formatMinutesToReadable(streakMinutes) : "Очікує старту";
+  dom.smokeFreeStreak.textContent = cleanOrigin ? formatMinutesToReadable(streakMinutes) : "Старт попереду";
   dom.longestSmokeFreeStreak.textContent = formatHoursToReadable(appData.longestSmokeFreeStreakHours);
 
-  // 6 Clinical Detox Progress Bars (Honest 0% when not started yet)
   if (!cleanOrigin) {
     dom.detoxOriginBadge.textContent = "Очікує відліку";
     for (const item of dom.detoxEls) {
@@ -792,7 +741,7 @@ function tickRealtimeUI() {
       }
     }
   } else {
-    dom.detoxOriginBadge.textContent = appData.phase === "quit" ? "Фаза 2 · Активно" : "Від останнього стіка";
+    dom.detoxOriginBadge.textContent = appData.phase === "quit" ? "Повна відмова" : "Від останнього стіка";
     for (const item of dom.detoxEls) {
       const pct = Math.min(100, Math.floor((bio.cleanMs / item.ms) * 100));
       const pctText = `${pct}%`;
@@ -805,7 +754,6 @@ function tickRealtimeUI() {
     }
   }
 
-  // Tree Image, Stage & Circular Progress Ring
   if (
     bio.stage !== lastRenderedStage ||
     bio.health !== lastRenderedHealth ||
@@ -849,25 +797,20 @@ function renderFullDashboard() {
   const prepMeta = getPrepStepMeta(appData, now);
   const isQuit = appData.phase === "quit";
 
-  // Phase Switcher UI
-  dom.phasePrepBtn.classList.toggle("active", !isQuit);
-  dom.phaseQuitBtn.classList.toggle("active", isQuit);
+  // Clean Step Guide Bar
   dom.prepSmokeRow.classList.toggle("hidden", isQuit);
   dom.quitSlipRow.classList.toggle("hidden", !isQuit);
   dom.launchQuitCta.classList.toggle("hidden", isQuit);
+  dom.switchPhaseLinkBtn.classList.toggle("hidden", !isQuit);
 
   if (isQuit) {
-    dom.protocolBannerText.textContent =
-      "Режим 0 стіків активний · Кожен імпульс перехоплюйте кнопкою SOS або «Відбив накат»";
+    dom.stepTitleText.textContent = "Крок 2 з 2 · Повна відмова (0 стіків)";
+    dom.stepSubText.textContent = `Ваш якір: «${appData.personalReason}»`;
   } else {
-    dom.protocolBannerText.textContent = prepMeta.ruleHint;
+    dom.stepTitleText.textContent = prepMeta.stepTitle;
+    dom.stepSubText.textContent = prepMeta.stepSub;
     dom.launchQuitCta.classList.toggle("is-pulsing", prepMeta.readyForQuit);
   }
-
-  // Trigger chips state
-  dom.triggerChips.forEach((chip) => {
-    chip.classList.toggle("active", chip.dataset.trigger === selectedTrigger);
-  });
 
   tickRealtimeUI();
 
@@ -891,7 +834,6 @@ function renderFullDashboard() {
     else break;
   }
 
-  // KPI 2: Defeated Urges & Resilience %
   const totalUrges = appData.urgeHistory.length;
   const totalSmokes = appData.smokeHistory.length;
   const todayDecisions = smokedTodayCount + urgesTodayCount;
@@ -901,18 +843,36 @@ function renderFullDashboard() {
   dom.urgesDefeatedValue.textContent = `${urgesTodayCount} сьогодні · ${totalUrges} всього`;
   dom.resilienceSub.textContent =
     todayDecisions > 0
-      ? `Індекс стійкості сьогодні: ${todayResiliencePct}%`
-      : "Тисніть SOS або «Відбив накат» при тязі";
+      ? `Стійкість сьогодні: ${todayResiliencePct}%`
+      : "Натискайте SOS при кожній хвилі тяги";
 
-  // KPI 3: Today Sticks vs Limit
-  dom.smokedTodayValue.textContent = `${smokedTodayCount} ${getStickPluralForm(smokedTodayCount)}`;
-  dom.smokedTodayValue.classList.toggle("val-bad", smokedTodayCount > effectiveDailyLimit);
-  dom.smokedTodayValue.classList.toggle("val-good", smokedTodayCount <= effectiveDailyLimit);
-  dom.smokedTodayPlanned.textContent = isQuit
-    ? "Ціль Фази 2: 0 стіків на добу"
-    : `Ліміт дня ${Math.min(prepMeta.prepDay, PREP_DAYS_TOTAL)}/${PREP_DAYS_TOTAL}: ${effectiveDailyLimit} шт`;
+  // AVE Protection: in Quit mode, also show % of completely smoke-free days!
+  const totalDaysTracked = Math.max(1, Math.ceil((now - appData.appStartDate) / 86400000));
+  if (isQuit) {
+    const quitOriginDay = appData.quitStartTime || appData.appStartDate;
+    const daysSinceQuitMode = Math.max(1, Math.ceil((now - quitOriginDay) / 86400000));
+    const slipDaysSet = new Set();
+    for (const s of appData.smokeHistory) {
+      if (s.timestamp >= quitOriginDay) {
+        const d = new Date(s.timestamp);
+        slipDaysSet.add(`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`);
+      }
+    }
+    const cleanDaysCount = Math.max(0, daysSinceQuitMode - slipDaysSet.size);
+    dom.smokedTodayLabel.textContent = "Чистих днів";
+    dom.smokedTodayValue.textContent = `${cleanDaysCount} з ${daysSinceQuitMode}`;
+    dom.smokedTodayValue.classList.toggle("val-good", smokedTodayCount === 0);
+    dom.smokedTodayValue.classList.toggle("val-bad", smokedTodayCount > 0);
+    dom.smokedTodayPlanned.textContent =
+      smokedTodayCount === 0 ? "Сьогодні: 0 стіків" : `Осічок сьогодні: ${smokedTodayCount}`;
+  } else {
+    dom.smokedTodayLabel.textContent = "Сьогодні стіків";
+    dom.smokedTodayValue.textContent = `${smokedTodayCount} ${getStickPluralForm(smokedTodayCount)}`;
+    dom.smokedTodayValue.classList.toggle("val-bad", smokedTodayCount > effectiveDailyLimit);
+    dom.smokedTodayValue.classList.toggle("val-good", smokedTodayCount <= effectiveDailyLimit);
+    dom.smokedTodayPlanned.textContent = `План на день: до ${effectiveDailyLimit} шт`;
+  }
 
-  // KPI 4: Savings & Daily Financial Effect
   const savedTodayVsOld = (oldHabit - smokedTodayCount) * pricePerStick;
   const daysActive = Math.max(1, (now - appData.appStartDate) / 86400000);
   const expectedOldHabitSticks = daysActive * oldHabit;
@@ -922,19 +882,15 @@ function renderFullDashboard() {
   dom.financialBalanceValue.textContent = formatMoney(savedTodayVsOld, currency, true);
   dom.financialBalanceValue.classList.toggle("val-good", savedTodayVsOld >= 0);
   dom.financialBalanceValue.classList.toggle("val-bad", savedTodayVsOld < 0);
-  dom.allTimeSavingsSub.textContent = `Усього збережено: ${formatMoney(savedTotalMoney, currency, true)}`;
+  dom.allTimeSavingsSub.textContent = `За весь час: ${formatMoney(savedTotalMoney, currency, true)}`;
 
-  // Global Analytics Summary
   dom.totalSmokesAllTime.textContent = String(totalSmokes);
   dom.totalUrgesAllTime.textContent = String(totalUrges);
-  dom.avgSmokesPerDay.textContent = (totalSmokes / daysActive).toFixed(1);
+  dom.avgSmokesPerDay.textContent = (totalSmokes / Math.max(1, totalDaysTracked)).toFixed(1);
 
-  const isNativeApk = Boolean(window.AndroidWidgetBridge);
-  dom.storageStatusText.textContent = isNativeApk
-    ? "Android APK · Віджет синхронізовано"
-    : appData.settings.liveNotificationWidget
-      ? "PWA офлайн · Живий статус активний"
-      : "Автономне сховище · 100% офлайн";
+  dom.storageStatusText.textContent = isStoragePersisted
+    ? "Потрійний сейф · Вічне зберігання"
+    : "Потрійний сейф · Автозбереження";
 
   renderSmokeChart(
     dom.smokeChart,
@@ -953,14 +909,13 @@ function renderFullDashboard() {
 function renderInsightsAndTriggers(now) {
   let buckets = [];
   let axisLabels = [];
-  let peakText = "Немає даних";
+  let peakText = "Збираємо дані";
 
   const combinedEvents = [
     ...appData.smokeHistory.map((s) => ({ timestamp: s.timestamp, trigger: s.trigger })),
     ...appData.urgeHistory.map((u) => ({ timestamp: u.timestamp, trigger: u.trigger })),
   ];
 
-  // Top Trigger Calculation (last 30 days)
   const triggerCounts = {};
   const cutoff30d = now - 30 * 86400000;
   let triggerTotal = 0;
@@ -984,11 +939,11 @@ function renderInsightsAndTriggers(now) {
     const pct = Math.round((topVal / triggerTotal) * 100);
     dom.topTriggerValue.textContent = `${getTriggerLabel(topKey)} (${pct}%)`;
   } else {
-    dom.topTriggerValue.textContent = "Визначається...";
+    dom.topTriggerValue.textContent = "Збираємо дані";
   }
 
   if (currentChartPeriod === "day") {
-    dom.insightsTitle.textContent = "Пікове вікно тяги (30 дн)";
+    dom.insightsTitle.textContent = "Пікове вікно тяги";
     buckets = new Array(24).fill(0);
     axisLabels = ["00:00", "06:00", "12:00", "18:00", "23:59"];
 
@@ -1011,7 +966,7 @@ function renderInsightsAndTriggers(now) {
       peakText = `${String(bestHour).padStart(2, "0")}:00–${String(bestHour + 3).padStart(2, "0")}:00`;
     }
   } else if (currentChartPeriod === "week") {
-    dom.insightsTitle.textContent = "Піковий день тижня";
+    dom.insightsTitle.textContent = "Найважчий день";
     const rawDays = new Array(7).fill(0);
     const cutoff90d = now - 90 * 86400000;
     for (const ev of combinedEvents) {
@@ -1065,7 +1020,7 @@ function renderInsightsAndTriggers(now) {
   dom.heatmapLabels.replaceChildren(labelFrag);
 }
 
-// --- Actions: Defeat Urge, Smoke, Phase Transition & Friction Shield ---
+// --- Core User Actions ---
 function triggerLeafFall(count, colorVar = "var(--emerald)") {
   for (let i = 0; i < count; i++) {
     const leaf = document.createElement("div");
@@ -1089,17 +1044,19 @@ function handleUrgeDefeated(source = "manual") {
   }
 
   const now = Date.now();
+  const autoTrigger = detectSmartDefaultTrigger();
+  appData.onboarded = true;
   appData.urgeHistory.push({
     timestamp: now,
     source,
-    trigger: selectedTrigger,
+    trigger: autoTrigger,
   });
 
   lastRenderedHealth = -1;
   lastRenderedArcPct = -1;
   persistState(appData, true);
   renderFullDashboard();
-  showUndoToast("urge", "Накат відбито · Перемогу записано");
+  showUndoAndTriggerToast("urge", "Накат відбито (+1)", autoTrigger);
 }
 
 function handleSmoke(type = "regular") {
@@ -1119,14 +1076,13 @@ function handleSmoke(type = "regular") {
   }, 900);
 
   const now = Date.now();
+  const autoTrigger = detectSmartDefaultTrigger();
+  appData.onboarded = true;
   appData.lastSmokeTime = now;
-  if (appData.phase === "quit") {
-    appData.quitStartTime = now;
-  }
   appData.smokeHistory.push({
     timestamp: now,
     type,
-    trigger: selectedTrigger,
+    trigger: autoTrigger,
   });
 
   lastRenderedHealth = -1;
@@ -1134,17 +1090,25 @@ function handleSmoke(type = "regular") {
   lastRenderedArcPct = -1;
   persistState(appData, true);
   renderFullDashboard();
-  showUndoToast("smoke", type === "slip" ? "Зрив зафіксовано · Відлік перезапущено" : "Стік зафіксовано");
+  showUndoAndTriggerToast(
+    "smoke",
+    type === "slip" ? "Осічку записано · Не беріть другий стік!" : "Стік зафіксовано",
+    autoTrigger
+  );
 }
 
-function showUndoToast(kind, titleText) {
+function showUndoAndTriggerToast(kind, titleText, activeTrig) {
   clearTimeout(undoTimeoutId);
   clearInterval(undoIntervalId);
   lastUndoKind = kind;
 
-  let secondsLeft = 60;
+  dom.toastTriggerBtns.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.trigger === activeTrig);
+  });
+
+  let secondsLeft = 45;
   dom.undoToastTitle.textContent = titleText;
-  dom.undoTimerText.textContent = `Скасувати можна ще ${secondsLeft} с`;
+  dom.undoTimerText.textContent = `Вкажіть тригер або скасуйте (${secondsLeft} с)`;
   dom.undoNotification.classList.add("is-visible");
 
   undoIntervalId = setInterval(() => {
@@ -1152,11 +1116,27 @@ function showUndoToast(kind, titleText) {
     if (secondsLeft <= 0) {
       hideUndoToast();
     } else {
-      dom.undoTimerText.textContent = `Скасувати можна ще ${secondsLeft} с`;
+      dom.undoTimerText.textContent = `Вкажіть тригер або скасуйте (${secondsLeft} с)`;
     }
   }, 1000);
 
-  undoTimeoutId = setTimeout(hideUndoToast, 60000);
+  undoTimeoutId = setTimeout(hideUndoToast, 45000);
+}
+
+function updateLastEventTrigger(newTrigger) {
+  if (!VALID_TRIGGERS.includes(newTrigger)) return;
+  if (lastUndoKind === "urge" && appData.urgeHistory.length > 0) {
+    appData.urgeHistory[appData.urgeHistory.length - 1].trigger = newTrigger;
+  } else if (lastUndoKind === "smoke" && appData.smokeHistory.length > 0) {
+    appData.smokeHistory[appData.smokeHistory.length - 1].trigger = newTrigger;
+  } else {
+    return;
+  }
+  dom.toastTriggerBtns.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.trigger === newTrigger);
+  });
+  persistState(appData, true);
+  renderInsightsAndTriggers(Date.now());
 }
 
 function hideUndoToast() {
@@ -1174,7 +1154,7 @@ function handleUndoAction() {
     lastRenderedHealth = -1;
     persistState(appData, true);
     renderFullDashboard();
-    showStatusToast("Запис скасовано", "Останню відмітку накату прибрано");
+    showStatusToast("Скасовано", "Останню відмітку накату прибрано");
     return;
   }
 
@@ -1183,10 +1163,9 @@ function handleUndoAction() {
   appData.lastSmokeTime =
     appData.smokeHistory.length > 0
       ? appData.smokeHistory[appData.smokeHistory.length - 1].timestamp
-      : null;
-  if (appData.phase === "quit" && appData.lastSmokeTime) {
-    appData.quitStartTime = appData.lastSmokeTime;
-  }
+      : appData.phase === "quit"
+        ? appData.quitStartTime
+        : null;
 
   hideUndoToast();
   lastRenderedStage = -1;
@@ -1194,10 +1173,71 @@ function handleUndoAction() {
   lastRenderedArcPct = -1;
   persistState(appData, true);
   renderFullDashboard();
-  showStatusToast("Останній стік скасовано", "Історію та стан дерева відновлено");
+  showStatusToast("Останній запис скасовано", "Прогрес та здоров'я відновлено");
 }
 
-// --- Phase Switching & Friction Shield Modals ---
+// --- Onboarding Wizard ---
+function openOnboardingWizard() {
+  onboardingSelectedMode = appData.phase === "quit" ? "quit" : "prep";
+  dom.onboardModePrep.classList.toggle("active", onboardingSelectedMode === "prep");
+  dom.onboardModeQuit.classList.toggle("active", onboardingSelectedMode === "quit");
+  dom.onboardOldHabit.value = appData.settings.oldHabit || 20;
+  dom.onboardPackPrice.value = appData.settings.packPrice || 135;
+  dom.onboardCurrency.value = appData.settings.currency || "UAH";
+  dom.onboardReasonInput.value = appData.personalReason || DEFAULT_REASON;
+  dom.onboardingModal.showModal();
+}
+
+function completeOnboarding() {
+  const now = Date.now();
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+
+  const oldHabit = Math.max(1, Math.round(Number(dom.onboardOldHabit.value) || 20));
+  const packPrice = Math.max(0, Number(dom.onboardPackPrice.value) || 135);
+  const currency = ["UAH", "USD", "EUR"].includes(dom.onboardCurrency.value)
+    ? dom.onboardCurrency.value
+    : "UAH";
+  const reason = dom.onboardReasonInput.value.trim().slice(0, 90) || DEFAULT_REASON;
+
+  appData.onboarded = true;
+  appData.personalReason = reason;
+  appData.settings.oldHabit = oldHabit;
+  appData.settings.packPrice = packPrice;
+  appData.settings.currency = currency;
+
+  if (onboardingSelectedMode === "quit") {
+    appData.phase = "quit";
+    if (!appData.quitStartTime) {
+      appData.quitStartTime = appData.lastSmokeTime || now;
+    }
+    if (!appData.lastSmokeTime) {
+      appData.lastSmokeTime = now;
+    }
+  } else {
+    appData.phase = "prep";
+    if (appData.smokeHistory.length === 0) {
+      appData.prepStartDate = startOfToday.getTime();
+    }
+  }
+
+  if (dom.onboardingModal.open) dom.onboardingModal.close();
+  lastRenderedStage = -1;
+  lastRenderedHealth = -1;
+  lastRenderedArcPct = -1;
+  persistState(appData, true);
+  requestPersistentStorageProtection().then((res) => {
+    isStoragePersisted = res.persisted;
+    renderFullDashboard();
+  });
+  renderFullDashboard();
+  showStatusToast(
+    onboardingSelectedMode === "quit" ? "Режим 0 стіків запущено" : "5-денний план стартував",
+    "Прогрес автоматично захищено у потрійному сейфі"
+  );
+}
+
+// --- Phase Transition & ACT Friction Shield ---
 function openQuitLaunchModal() {
   if (appData.phase === "quit") return;
 
@@ -1205,7 +1245,7 @@ function openQuitLaunchModal() {
   if (appData.lastSmokeTime && now - appData.lastSmokeTime > 60000) {
     const mins = Math.floor((now - appData.lastSmokeTime) / 60000);
     dom.quitKeepStreakBtn.classList.remove("hidden");
-    dom.quitKeepStreakSub.textContent = `Зберегти поточні ${formatMinutesToReadable(mins)} чистоти`;
+    dom.quitKeepStreakSub.textContent = `Зберегти вже витримані ${formatMinutesToReadable(mins)}`;
   } else {
     dom.quitKeepStreakBtn.classList.add("hidden");
   }
@@ -1215,6 +1255,7 @@ function openQuitLaunchModal() {
 
 function activateQuitPhase(mode = "fresh") {
   const now = Date.now();
+  appData.onboarded = true;
   appData.phase = "quit";
 
   if (mode === "keep" && appData.lastSmokeTime) {
@@ -1230,34 +1271,36 @@ function activateQuitPhase(mode = "fresh") {
   lastRenderedArcPct = -1;
   persistState(appData, true);
   renderFullDashboard();
-  showStatusToast(
-    "Фазу 2 (Повна відмова) активовано",
-    "Ціль — 0 стіків та 14 діб відновлення рецепторів"
-  );
+  showStatusToast("Повну відмову увімкнено", "Приберіть тримач і пачки з дому прямо зараз");
 }
 
-function switchBackToPrepPhase() {
-  if (appData.phase === "prep") return;
+async function handleSwitchBackToPrep() {
+  const ok = await askConfirm(
+    "Повернутися до Крок 1 (Таймер)?",
+    "Уся історія, рекорди та збережені кошти залишаться недоторканими.",
+    "Так, увімкнути таймер"
+  );
+  if (!ok) return;
   appData.phase = "prep";
   lastRenderedStage = -1;
   lastRenderedArcPct = -1;
   persistState(appData, true);
   renderFullDashboard();
-  showStatusToast("Увімкнено Фазу 1", "Режим підготовки за таймером інтервалів");
 }
 
 function openSlipShieldModal() {
   const now = Date.now();
   const cleanOrigin = getCleanOriginTime(appData);
   const mins = cleanOrigin ? Math.floor(Math.max(0, now - cleanOrigin) / 60000) : 0;
+  dom.slipAnchorQuote.textContent = `Ваш якір: «${appData.personalReason}»`;
   dom.slipShieldStreakText.textContent =
     mins > 0
-      ? `Ви вже витримали ${formatMinutesToReadable(mins)} без нікотину. Біохімічний пік накату спадає за 60–180 секунд.`
-      : "Гостра хвиля тяги триває лише 60–180 секунд. Спробуйте перехопити її диханням.";
+      ? `Позаду вже ${formatMinutesToReadable(mins)} чистого часу. Пік нікотинового імпульсу спадає за 60–90 секунд — спостерігайте хвилю і дайте їй пройти.`
+      : "Гостра хвиля тяги триває 60–90 секунд. Ввімкніть дихання і дайте імпульсу згаснути.";
   dom.slipShieldModal.showModal();
 }
 
-// --- Phase-Locked Urge Surfing Breathing (60s / 180s + Haptics) ---
+// --- HRV 0.1Hz Resonance Breathing (5s Inhale / 5s Exhale) ---
 function setBreathingDuration(seconds) {
   breatheDurationSec = seconds === 180 ? 180 : 60;
   dom.breatheDur60.classList.toggle("active", breatheDurationSec === 60);
@@ -1308,6 +1351,7 @@ function startBreathing() {
   cancelAnimationFrame(breatheRafId);
   breatheStartMs = performance.now();
   lastBreathPhase = "";
+  dom.breatheAnchorText.textContent = `«${appData.personalReason}»`;
   dom.breatheTimer.textContent = String(breatheDurationSec);
   dom.breatheText.textContent = "Вдих · 5с";
   dom.breatheCircle.style.transform = "scale(1)";
@@ -1328,27 +1372,119 @@ function stopBreathing() {
   }
 }
 
-// --- Android Widget Hub Modal ---
-function openWidgetHubModal() {
-  const isNativeApk = Boolean(window.AndroidWidgetBridge);
-  if (isNativeApk) {
-    dom.nativeBridgeStatusBadge.textContent = "APK встановлено · Віджет 4×2 готовий";
-    dom.nativeBridgeStatusBadge.className = "meta-pill hp-good";
-    dom.downloadApkLink.textContent = "Оновити APK з GitHub Releases";
+// --- Data Vault & Android Screen Modal ---
+async function openVaultModal() {
+  const res = await requestPersistentStorageProtection();
+  isStoragePersisted = res.persisted;
+
+  if (isStoragePersisted) {
+    dom.persistProtectionBadge.textContent = "Захищено ОС · Вічне зберігання";
+    dom.persistProtectionBadge.className = "meta-pill hp-good";
   } else {
-    dom.nativeBridgeStatusBadge.textContent = "Ви у браузері / PWA";
-    dom.nativeBridgeStatusBadge.className = "meta-pill";
+    dom.persistProtectionBadge.textContent = "3 контури активні · Додайте на екран";
+    dom.persistProtectionBadge.className = "meta-pill hp-warn";
   }
 
   updateLiveNotifButtonUI();
-  dom.widgetModal.showModal();
+  dom.pasteRecoveryInput.value = "";
+  dom.vaultModal.showModal();
+}
+
+async function handleShareCloudBackup() {
+  const dateTag = new Date().toISOString().slice(0, 10);
+  const code = encodeRecoveryString(appData);
+  const payloadObj = {
+    schema: "iqosfree-v5",
+    exportedAt: new Date().toISOString(),
+    recoveryCode: code,
+    data: appData,
+  };
+  const jsonBlob = new Blob([JSON.stringify(payloadObj, null, 2)], { type: "application/json" });
+  const file = new File([jsonBlob], `iqosfree-backup-${dateTag}.json`, { type: "application/json" });
+
+  appData.lastExternalBackupAt = Date.now();
+  persistState(appData, false);
+
+  if (navigator.share) {
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: `IQOSFree · Бекап (${dateTag})`,
+          text: `Резервна копія прогресу IQOSFree (${dateTag})`,
+          files: [file],
+        });
+        showStatusToast("Бекап відправлено", "Зберігайте його у вибраному Telegram або на диску");
+        return;
+      }
+      await navigator.share({
+        title: `IQOSFree · Код відновлення (${dateTag})`,
+        text: code,
+      });
+      showStatusToast("Код відправлено", "Вставте його у цьому вікні для миттєвого відновлення");
+      return;
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+    }
+  }
+
+  handleExportBackup();
+}
+
+async function handleCopyRecoveryCode() {
+  const code = encodeRecoveryString(appData);
+  appData.lastExternalBackupAt = Date.now();
+  persistState(appData, false);
+
+  try {
+    await navigator.clipboard.writeText(code);
+    showStatusToast("Код скопійовано у буфер", "Перешліть його собі у «Збережене» в Telegram");
+  } catch {
+    dom.pasteRecoveryInput.value = code;
+    dom.pasteRecoveryInput.select();
+    showStatusToast("Скопіюйте код із поля", "Автокопіювання обмежене браузером");
+  }
+}
+
+async function handleRestoreFromCode() {
+  const raw = dom.pasteRecoveryInput.value.trim();
+  if (!raw) {
+    showStatusToast("Поле порожнє", "Вставте код IQOS5:... або JSON резервної копії");
+    return;
+  }
+
+  try {
+    const parsed = decodeRecoveryInput(raw);
+    const candidate = parsed && parsed.data && typeof parsed.data === "object" ? parsed.data : parsed;
+    if (!candidate || (!Array.isArray(candidate.smokeHistory) && !candidate.settings)) {
+      showStatusToast("Невірний код", "Рядок не містить даних IQOSFree");
+      return;
+    }
+    const sanitized = sanitizeAppData({ ...candidate, onboarded: true });
+    const ok = await askConfirm(
+      "Відновити прогрес із коду?",
+      `Записів стіків: ${sanitized.smokeHistory.length}, відбитих накатів: ${sanitized.urgeHistory.length}.`,
+      "Відновити"
+    );
+    if (!ok) return;
+
+    appData = sanitized;
+    lastRenderedStage = -1;
+    lastRenderedHealth = -1;
+    lastRenderedArcPct = -1;
+    await saveToAllVaults(appData, true);
+    dom.vaultModal.close();
+    renderFullDashboard();
+    showStatusToast("Прогрес успішно відновлено", "Усі 3 контури сховища синхронізовано");
+  } catch {
+    showStatusToast("Помилка розпізнавання коду", "Перевірте, чи код скопійовано повністю");
+  }
 }
 
 function updateLiveNotifButtonUI() {
   const enabled = Boolean(appData.settings.liveNotificationWidget);
   dom.liveNotifToggleBtn.textContent = enabled
-    ? "Живий статус у шторці: УВІМКНЕНО"
-    : "Увімкнути живий статус у шторці Android";
+    ? "Статус на екрані блокування: УВІМКНЕНО"
+    : "Увімкнути живий статус на екрані блокування";
   dom.liveNotifToggleBtn.classList.toggle("is-active", enabled);
 }
 
@@ -1359,18 +1495,18 @@ async function handleToggleLiveNotificationWidget() {
     persistState(appData, true);
     updateLiveNotifButtonUI();
     renderFullDashboard();
-    showStatusToast("Живий статус вимкнено", "Сповіщення у шторці прибрано");
+    showStatusToast("Живий статус вимкнено", "Панель зі шторки прибрано");
     return;
   }
 
   if (!("Notification" in window)) {
-    showStatusToast("Браузер не підтримує сповіщення", "Скористайтесь APK-віджетом для робочого столу");
+    showStatusToast("Сповіщення недоступні", "Встановіть сайт на головний екран через Chrome");
     return;
   }
 
   const perm = await Notification.requestPermission();
   if (perm !== "granted") {
-    showStatusToast("Дозвіл на сповіщення відхилено", "Дозвольте сповіщення у налаштуваннях браузера");
+    showStatusToast("Немає дозволу на сповіщення", "Дозвольте сповіщення у налаштуваннях браузера");
     return;
   }
 
@@ -1379,7 +1515,7 @@ async function handleToggleLiveNotificationWidget() {
   await maybeUpdateLiveNotificationWidget(appData, true);
   updateLiveNotifButtonUI();
   renderFullDashboard();
-  showStatusToast("Живий віджет у шторці активний", "Статус відображається на екрані блокування Android");
+  showStatusToast("Панель активна", "Прогрес видно на екрані блокування Android");
 }
 
 // --- Accessible Native Dialog Helpers ---
@@ -1437,7 +1573,7 @@ function showStatusToast(title, sub = "", actionLabel = "", onAction = null, dur
   }
 }
 
-// --- Settings & Backup Management ---
+// --- Settings & File Export ---
 function updateSettingsMoneyPreviews() {
   const currency = dom.currencySelect.value || "UAH";
   const packPrice = Math.max(0, Number(dom.packPrice.value) || 0);
@@ -1456,6 +1592,7 @@ function updateSettingsMoneyPreviews() {
 
 function populateSettingsForm() {
   const s = appData.settings;
+  dom.personalReasonSetting.value = appData.personalReason || DEFAULT_REASON;
   dom.currencySelect.value = s.currency || "UAH";
   dom.packPrice.value = s.packPrice;
   dom.packSize.value = s.packSize;
@@ -1480,6 +1617,8 @@ function closeSettingsModal() {
 }
 
 function handleSaveSettings() {
+  appData.onboarded = true;
+  appData.personalReason = dom.personalReasonSetting.value.trim().slice(0, 90) || DEFAULT_REASON;
   appData.settings = {
     ...appData.settings,
     currency: ["UAH", "USD", "EUR"].includes(dom.currencySelect.value) ? dom.currencySelect.value : "UAH",
@@ -1495,13 +1634,17 @@ function handleSaveSettings() {
   persistState(appData, true);
   closeSettingsModal();
   renderFullDashboard();
-  showStatusToast("Параметри збережено", "Клінічний протокол та фінанси оновлено");
+  showStatusToast("Збережено", "Налаштування плану та якір оновлено");
 }
 
 function handleExportBackup() {
+  appData.lastExternalBackupAt = Date.now();
+  persistState(appData, false);
+
   const payload = {
     schema: "iqosfree-v5",
     exportedAt: new Date().toISOString(),
+    recoveryCode: encodeRecoveryString(appData),
     data: appData,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -1514,7 +1657,7 @@ function handleExportBackup() {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
-  showStatusToast("Резервну копію збережено", `Файл iqosfree-backup-${dateTag}.json завантажено`);
+  showStatusToast("Файл бекапу завантажено", `iqosfree-backup-${dateTag}.json`);
 }
 
 async function handleImportFile(event) {
@@ -1524,17 +1667,17 @@ async function handleImportFile(event) {
 
   try {
     const text = await file.text();
-    const parsed = JSON.parse(text);
+    const parsed = decodeRecoveryInput(text);
     const candidate = parsed && parsed.data && typeof parsed.data === "object" ? parsed.data : parsed;
     if (!candidate || (!Array.isArray(candidate.smokeHistory) && !candidate.settings)) {
-      showStatusToast("Некоректний файл", "JSON не містить структури IQOSFree");
+      showStatusToast("Некоректний файл", "JSON не містить даних IQOSFree");
       return;
     }
 
-    const sanitized = sanitizeAppData(candidate);
+    const sanitized = sanitizeAppData({ ...candidate, onboarded: true });
     const ok = await askConfirm(
       "Відновити резервну копію?",
-      `Знайдено стіків: ${sanitized.smokeHistory.length}, відбитих атак: ${sanitized.urgeHistory.length}. Поточні дані буде замінено.`,
+      `Стіків: ${sanitized.smokeHistory.length}, відбитих накатів: ${sanitized.urgeHistory.length}. Поточні дані буде замінено.`,
       "Відновити"
     );
     if (!ok) return;
@@ -1543,62 +1686,59 @@ async function handleImportFile(event) {
     lastRenderedStage = -1;
     lastRenderedHealth = -1;
     lastRenderedArcPct = -1;
-    persistState(appData, true);
+    await saveToAllVaults(appData, true);
     closeSettingsModal();
     renderFullDashboard();
     showStatusToast("Дані відновлено", `Стіків: ${appData.smokeHistory.length} · Відбито: ${appData.urgeHistory.length}`);
   } catch {
-    showStatusToast("Помилка читання JSON", "Перевірте цілісність файлу резервної копії");
+    showStatusToast("Помилка читання файлу", "Перевірте цілісність JSON резервної копії");
   }
 }
 
 async function handleHardRefresh() {
   const ok = await askConfirm(
-    "Оновити кеш застосунку?",
-    "Історія, рекорди та фаза збережуться, оновиться лише офлайн-кеш файлів.",
-    "Оновити кеш"
+    "Оновити код застосунку?",
+    "Ваш прогрес захищено в окремому сейфі й збережеться на 100%.",
+    "Оновити"
   );
   if (!ok) return;
 
+  await saveToAllVaults(appData, false);
   if ("serviceWorker" in navigator) {
     const regs = await navigator.serviceWorker.getRegistrations();
     for (const reg of regs) await reg.unregister();
   }
   if ("caches" in window) {
     const keys = await caches.keys();
-    for (const key of keys) await caches.delete(key);
+    for (const key of keys) {
+      if (key !== "iqosfree-user-vault-preserve") {
+        await caches.delete(key);
+      }
+    }
   }
   window.location.reload();
 }
 
 async function handleResetData() {
   const ok = await askConfirm(
-    "Скинути всю історію?",
-    "Усі записи стіків, відбитих накатів та рекорди буде видалено з цього пристрою.",
+    "Скинути весь прогрес?",
+    "Усі записи стіків, відбитих накатів та рекорди буде видалено з усіх 3 контурів пам'яті.",
     "Видалити все"
   );
   if (!ok) return;
 
-  localStorage.removeItem(BACKUP_KEY);
-  localStorage.removeItem(LEGACY_V4_KEY);
-  localStorage.removeItem(LEGACY_V4_BACKUP);
-  for (const legacyKey of LEGACY_KEYS) {
-    localStorage.removeItem(legacyKey);
-    localStorage.removeItem(`${legacyKey}_backup`);
-  }
-
+  await wipeAllVaults();
   appData = getDefaultAppData();
   lastRenderedStage = -1;
   lastRenderedHealth = -1;
   lastRenderedArcPct = -1;
   hideUndoToast();
-  persistState(appData, true);
   closeSettingsModal();
   renderFullDashboard();
-  showStatusToast("Історію очищено", "Протокол розпочато з чистого аркуша");
+  openOnboardingWizard();
 }
 
-// --- Timer Lifecycle (0% CPU in Hidden Tabs) ---
+// --- Timer Lifecycle ---
 function startRealtimeTicker() {
   if (tickIntervalId !== null) return;
   tickIntervalId = setInterval(tickRealtimeUI, 1000);
@@ -1612,14 +1752,14 @@ function stopRealtimeTicker() {
 }
 
 // --- PWA Install & Service Worker ---
-const PWA_DISMISSED_KEY = "iqosfree_pwa_dismissed_v2";
+const PWA_DISMISSED_KEY = "iqosfree_pwa_dismissed_v3";
 let deferredInstallPrompt = null;
 
 function setupPwaAndServiceWorker() {
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;
-    if (localStorage.getItem(PWA_DISMISSED_KEY) !== "1") {
+    if (appData.onboarded && localStorage.getItem(PWA_DISMISSED_KEY) !== "1") {
       dom.pwaInstallBanner.classList.add("is-visible");
     }
   });
@@ -1628,7 +1768,7 @@ function setupPwaAndServiceWorker() {
     if (!deferredInstallPrompt) {
       showStatusToast(
         "Як додати на екран Android",
-        "Відкрийте меню Chrome (⋮) → «Додати на головний екран» / «Встановити додаток»"
+        "Натисніть меню Chrome (⋮) → «Додати на головний екран» / «Встановити додаток»"
       );
       return;
     }
@@ -1636,12 +1776,13 @@ function setupPwaAndServiceWorker() {
     await deferredInstallPrompt.userChoice;
     deferredInstallPrompt = null;
     dom.pwaInstallBanner.classList.remove("is-visible");
+    const res = await requestPersistentStorageProtection();
+    isStoragePersisted = res.persisted;
+    renderFullDashboard();
   };
 
   dom.pwaInstallBtn.addEventListener("click", triggerPwaInstall);
-  if (dom.installPwaFromHubBtn) {
-    dom.installPwaFromHubBtn.addEventListener("click", triggerPwaInstall);
-  }
+  dom.installPwaFromVaultBtn.addEventListener("click", triggerPwaInstall);
 
   if (dom.pwaDismissBtn) {
     dom.pwaDismissBtn.addEventListener("click", () => {
@@ -1652,9 +1793,7 @@ function setupPwaAndServiceWorker() {
     });
   }
 
-  // Skip Service Worker inside Android WebView AssetLoader if not needed, or register safely on https
   if (!("serviceWorker" in navigator)) return;
-  if (window.location.hostname === "appassets.androidplatform.net") return;
 
   window.addEventListener("load", () => {
     navigator.serviceWorker
@@ -1666,8 +1805,8 @@ function setupPwaAndServiceWorker() {
           worker.addEventListener("statechange", () => {
             if (worker.state === "installed" && navigator.serviceWorker.controller) {
               showStatusToast(
-                "Доступне оновлення IQOSFree v5",
-                "Натисніть, щоб оновити протокол та віджети",
+                "Доступне оновлення IQOSFree",
+                "Натисніть, щоб застосувати нову версію без втрати даних",
                 "Оновити",
                 () => {
                   worker.postMessage({ type: "SKIP_WAITING" });
@@ -1683,95 +1822,67 @@ function setupPwaAndServiceWorker() {
   });
 }
 
-// --- Consume Pending Actions from Native Android Home Screen Widget ---
-window.consumeNativeWidgetActions = function (pendingUrgeWins = 0, launchAction = "") {
-  const count = Math.max(0, Math.floor(Number(pendingUrgeWins) || 0));
-  if (count > 0) {
-    const now = Date.now();
-    for (let i = 0; i < count; i++) {
-      appData.urgeHistory.push({
-        timestamp: now - (count - 1 - i) * 1000,
-        source: "widget",
-        trigger: detectSmartDefaultTrigger(),
-      });
-    }
-    lastRenderedHealth = -1;
-    persistState(appData, true);
-    renderFullDashboard();
-    showStatusToast("Синхронізовано з віджетом", `Зараховано відбитих накатів: +${count}`);
-  }
-
-  if (launchAction === "sos") {
-    startBreathing();
-  } else if (launchAction === "urge_win" && count === 0) {
-    handleUrgeDefeated("widget");
-  }
-};
-
-function ingestNativeWidgetPendingOnBoot() {
-  try {
-    if (window.AndroidWidgetBridge && typeof window.AndroidWidgetBridge.consumePendingUrges === "function") {
-      const pending = Number(window.AndroidWidgetBridge.consumePendingUrges()) || 0;
-      if (pending > 0) {
-        window.consumeNativeWidgetActions(pending, "");
-      }
-    }
-  } catch (err) {
-    console.warn("[AndroidBridge] Boot ingest skipped:", err);
-  }
-}
-
-// --- Handle Manifest Shortcut & Widget Deep Links ---
+// --- Handle Manifest Shortcut Deep Links ---
 function handleShortcutDeepLink() {
   const params = new URLSearchParams(window.location.search);
   const action = params.get("action");
-  if (!action) return;
+  if (!action) return false;
 
   window.history.replaceState({}, document.title, window.location.pathname);
   if (action === "sos") {
     startBreathing();
-  } else if (action === "urge_win") {
-    handleUrgeDefeated("widget");
-  } else if (action === "quit_now") {
+    return true;
+  }
+  if (action === "urge_win") {
+    handleUrgeDefeated("shortcut");
+    return true;
+  }
+  if (action === "quit_now") {
     if (appData.phase !== "quit") openQuitLaunchModal();
-  } else if (action === "smoke") {
+    return true;
+  }
+  if (action === "smoke") {
     if (appData.phase === "quit") {
       openSlipShieldModal();
     } else if (!dom.smokeButton.disabled) {
       handleSmoke("regular");
     } else {
-      showStatusToast("Вікно за графіком закрите", "Скористайтесь SOS 60с або кнопкою поза графіком");
+      showStatusToast("Пауза ще триває", "Ввімкніть SOS 60с або зачекайте відкриття вікна");
     }
+    return true;
   }
+  return false;
 }
 
 // --- Bootstrap ---
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   cacheDom();
 
-  // Phase controls
-  dom.phasePrepBtn.addEventListener("click", () => {
-    if (appData.phase === "quit") switchBackToPrepPhase();
+  // Onboarding events
+  dom.onboardModePrep.addEventListener("click", () => {
+    onboardingSelectedMode = "prep";
+    dom.onboardModePrep.classList.add("active");
+    dom.onboardModeQuit.classList.remove("active");
   });
-  dom.phaseQuitBtn.addEventListener("click", () => {
-    if (appData.phase !== "quit") openQuitLaunchModal();
+  dom.onboardModeQuit.addEventListener("click", () => {
+    onboardingSelectedMode = "quit";
+    dom.onboardModeQuit.classList.add("active");
+    dom.onboardModePrep.classList.remove("active");
   });
-  dom.launchQuitCta.addEventListener("click", openQuitLaunchModal);
+  dom.reasonPresets.forEach((chip) => {
+    chip.addEventListener("click", () => {
+      dom.onboardReasonInput.value = chip.dataset.reason || DEFAULT_REASON;
+      dom.reasonPresets.forEach((c) => c.classList.toggle("active", c === chip));
+    });
+  });
+  dom.onboardStartBtn.addEventListener("click", completeOnboarding);
 
+  // Step Guide & Phase Transition
+  dom.launchQuitCta.addEventListener("click", openQuitLaunchModal);
+  dom.switchPhaseLinkBtn.addEventListener("click", handleSwitchBackToPrep);
   dom.quitKeepStreakBtn.addEventListener("click", () => activateQuitPhase("keep"));
   dom.quitFreshNowBtn.addEventListener("click", () => activateQuitPhase("fresh"));
   dom.quitCancelBtn.addEventListener("click", () => dom.quitLaunchModal.close());
-
-  // Trigger chips
-  dom.triggerChips.forEach((chip) => {
-    chip.addEventListener("click", () => {
-      const trig = chip.dataset.trigger;
-      if (VALID_TRIGGERS.includes(trig)) {
-        selectedTrigger = trig;
-        dom.triggerChips.forEach((c) => c.classList.toggle("active", c === chip));
-      }
-    });
-  });
 
   // Primary Actions
   dom.sosButton.addEventListener("click", startBreathing);
@@ -1780,6 +1891,10 @@ document.addEventListener("DOMContentLoaded", () => {
   dom.emergencySmokeButton.addEventListener("click", () => handleSmoke("emergency"));
   dom.quitSlipButton.addEventListener("click", openSlipShieldModal);
   dom.undoActionBtn.addEventListener("click", handleUndoAction);
+
+  dom.toastTriggerBtns.forEach((btn) => {
+    btn.addEventListener("click", () => updateLastEventTrigger(btn.dataset.trigger));
+  });
 
   // Slip Shield Actions
   dom.slipRescueSosBtn.addEventListener("click", () => {
@@ -1792,7 +1907,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   dom.slipCancelBtn.addEventListener("click", () => dom.slipShieldModal.close());
 
-  // Breathing Dialog Controls
+  // Breathing Dialog
   dom.breatheDur60.addEventListener("click", () => setBreathingDuration(60));
   dom.breatheDur180.addEventListener("click", () => setBreathingDuration(180));
   dom.groundingChips.forEach((chip) => {
@@ -1805,12 +1920,16 @@ document.addEventListener("DOMContentLoaded", () => {
   dom.closeBreatheBtn.addEventListener("click", stopBreathing);
   dom.breatheModal.addEventListener("close", stopBreathing);
 
-  // Widget Hub Modal
-  dom.openWidgetModalBtn.addEventListener("click", openWidgetHubModal);
-  dom.closeWidgetModalBtn.addEventListener("click", () => dom.widgetModal.close());
-  dom.widgetModal.addEventListener("click", (e) => {
-    if (e.target === dom.widgetModal) dom.widgetModal.close();
+  // Vault & Android Screen Modal
+  dom.openVaultModalBtn.addEventListener("click", openVaultModal);
+  dom.storageStatusBtn.addEventListener("click", openVaultModal);
+  dom.closeVaultModalBtn.addEventListener("click", () => dom.vaultModal.close());
+  dom.vaultModal.addEventListener("click", (e) => {
+    if (e.target === dom.vaultModal) dom.vaultModal.close();
   });
+  dom.shareCloudBackupBtn.addEventListener("click", handleShareCloudBackup);
+  dom.copyRecoveryCodeBtn.addEventListener("click", handleCopyRecoveryCode);
+  dom.restoreFromCodeBtn.addEventListener("click", handleRestoreFromCode);
   dom.liveNotifToggleBtn.addEventListener("click", handleToggleLiveNotificationWidget);
 
   // Settings Modal
@@ -1821,6 +1940,10 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   dom.settingsModal.addEventListener("click", (e) => {
     if (e.target === dom.settingsModal) closeSettingsModal();
+  });
+  dom.reopenWizardBtn.addEventListener("click", () => {
+    closeSettingsModal();
+    openOnboardingWizard();
   });
 
   dom.saveSettingsButton.addEventListener("click", handleSaveSettings);
@@ -1858,16 +1981,32 @@ document.addEventListener("DOMContentLoaded", () => {
     if (document.hidden) {
       stopRealtimeTicker();
     } else {
-      ingestNativeWidgetPendingOnBoot();
       renderFullDashboard();
       startRealtimeTicker();
     }
   });
 
-  ingestNativeWidgetPendingOnBoot();
   renderFullDashboard();
   startRealtimeTicker();
-  syncNativeAndroidWidget(appData);
   setupPwaAndServiceWorker();
-  handleShortcutDeepLink();
+
+  // Reconcile IndexedDB + Cache Storage vaults & request Persistent Storage protection
+  const [recovered, persistStatus] = await Promise.all([
+    reconcileAsyncVaults(appData, sanitizeAppData),
+    requestPersistentStorageProtection(),
+  ]);
+  isStoragePersisted = persistStatus.persisted;
+
+  if (recovered) {
+    appData = recovered;
+    lastRenderedStage = -1;
+    lastRenderedHealth = -1;
+    lastRenderedArcPct = -1;
+  }
+  renderFullDashboard();
+
+  const deepLinked = handleShortcutDeepLink();
+  if (!deepLinked && !appData.onboarded) {
+    openOnboardingWizard();
+  }
 });
