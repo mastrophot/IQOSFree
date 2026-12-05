@@ -30,35 +30,7 @@
       "url": "./?action=smoke",
       "icons": [
         {
-          "src": "assets/icons/shortcut-smoke.png?v=3",
-          "sizes": "192x192",
-          "type": "image/png",
-          "purpose": "any"
-        }
-      ]
-    },
-    {
-      "name": "Статистика пауз",
-      "short_name": "Паузи",
-      "description": "Переглянути динаміку середніх пауз та дисципліну за графіком",
-      "url": "./?action=stats",
-      "icons": [
-        {
-          "src": "assets/icons/shortcut-stats.png?v=3",
-          "sizes": "192x192",
-          "type": "image/png",
-          "purpose": "any"
-        }
-      ]
-    },
-    {
-      "name": "Сейф бекапу",
-      "short_name": "Сейф даних",
-      "description": "Зберегти або відновити прогрес із потрійного сейфа",
-      "url": "./?action=vault",
-      "icons": [
-        {
-          "src": "assets/icons/shortcut-win.png?v=3",
+          "src": "assets/icons/shortcut-smoke.png?v=4",
           "sizes": "192x192",
           "type": "image/png",
           "purpose": "any"
