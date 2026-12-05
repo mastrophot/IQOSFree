@@ -1089,10 +1089,11 @@ dialog::backdrop {
   gap: 8px;
 }
 
-.onboard-sleep-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+.sub-selector-note {
+  font-size: 0.68rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  margin-top: 2px;
 }
 
 .sub-selector-box {
@@ -1606,18 +1607,12 @@ dialog::backdrop {
 
 .toast-triggers-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.toast-triggers-row::-webkit-scrollbar {
-  display: none;
 }
 
 .toast-trig-btn {
-  flex: 1;
-  padding: 5px 7px;
+  padding: 5px 8px;
   border-radius: 8px;
   font-size: 0.66rem;
   font-weight: 600;

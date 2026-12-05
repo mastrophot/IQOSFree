@@ -34,8 +34,8 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=15" />
-    <script type="module" src="js/app.js?v=15"></script>
+    <link rel="stylesheet" href="style.css?v=16" />
+    <script type="module" src="js/app.js?v=16"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -48,7 +48,7 @@
             <div class="brand-group">
               <div class="brand-row">
                 <h1 class="brand-title">IQOSFree</h1>
-                <span class="version-pill">v5.2</span>
+                <span class="version-pill">v5.3</span>
               </div>
               <button type="button" id="storageStatusBtn" class="status-row status-btn" title="Відкрити сейф даних">
                 <span class="status-dot" aria-hidden="true"></span>
@@ -217,7 +217,7 @@
           <div class="detox-list">
             <div>
               <div class="detox-item-top">
-                <span class="detox-label">20 хв · Вирівнювання пульсу, тиску й тонусу судин</span>
+                <span class="detox-label">20 хв · Зняття гострого спазму судин, нормалізація пульсу</span>
                 <span id="detoxVal-20m" class="detox-pct">0%</span>
               </div>
               <div class="detox-track"><div id="detoxBar-20m" class="detox-fill"></div></div>
@@ -225,7 +225,7 @@
 
             <div>
               <div class="detox-item-top">
-                <span class="detox-label">8 год · Падіння нікотину в крові на 93%, кисень у нормі</span>
+                <span class="detox-label">8 год · Падіння вільного нікотину в плазмі крові на 93%</span>
                 <span id="detoxVal-8h" class="detox-pct">0%</span>
               </div>
               <div class="detox-track"><div id="detoxBar-8h" class="detox-fill"></div></div>
@@ -233,7 +233,15 @@
 
             <div>
               <div class="detox-item-top">
-                <span class="detox-label">72 год · Кров 100% без нікотину, пік ломки пройдено</span>
+                <span class="detox-label">24 год · Відновлення тонусу артерій і очищення слизової від аерозолю</span>
+                <span id="detoxVal-24h" class="detox-pct">0%</span>
+              </div>
+              <div class="detox-track"><div id="detoxBar-24h" class="detox-fill"></div></div>
+            </div>
+
+            <div>
+              <div class="detox-item-top">
+                <span class="detox-label">72 год · Кров 100% без нікотину, пік фізичної ломки позаду</span>
                 <span id="detoxVal-72h" class="detox-pct">0%</span>
               </div>
               <div class="detox-track"><div id="detoxBar-72h" class="detox-fill"></div></div>
@@ -241,7 +249,7 @@
 
             <div>
               <div class="detox-item-top">
-                <span class="detox-label">5 діб · Повне виведення метаболіту котиніну з тканин</span>
+                <span class="detox-label">5 діб · Повне виведення метаболіту котиніну з крові й тканин</span>
                 <span id="detoxVal-5d" class="detox-pct">0%</span>
               </div>
               <div class="detox-track"><div id="detoxBar-5d" class="detox-fill"></div></div>
@@ -249,15 +257,7 @@
 
             <div>
               <div class="detox-item-top">
-                <span class="detox-label">21 доба · Згасання побутових умовних рефлексів</span>
-                <span id="detoxVal-21d" class="detox-pct">0%</span>
-              </div>
-              <div class="detox-track"><div id="detoxBar-21d" class="detox-fill"></div></div>
-            </div>
-
-            <div>
-              <div class="detox-item-top">
-                <span class="detox-label">6 тижнів · Нормалізація нікотинових рецепторів мозку</span>
+                <span class="detox-label">6 тижнів · Нормалізація нікотинових рецепторів мозку до норми некурця</span>
                 <span id="detoxVal-42d" class="detox-pct">0%</span>
               </div>
               <div class="detox-track"><div id="detoxBar-42d" class="detox-fill"></div></div>
@@ -308,8 +308,8 @@
                 <span id="peakHourValue" class="insights-peak">Збираємо дані</span>
               </div>
               <div class="insight-pill-card">
-                <span class="insights-label">Головний тригер</span>
-                <span id="topTriggerValue" class="insights-peak text-amber">Збираємо дані</span>
+                <span class="insights-label">Топ причин тяги</span>
+                <span id="topTriggerValue" class="insights-peak text-amber">З'явиться після записів</span>
               </div>
             </div>
             <div id="activityHeatmap" class="heatmap-strip"></div>
@@ -350,21 +350,14 @@
             <button type="button" class="prep-dur-btn active" data-days="14">14 днів · Оптимально</button>
             <button type="button" class="prep-dur-btn" data-days="21">21 день · М'яко</button>
           </div>
+          <span class="sub-selector-note">
+            Таймер і весь процес стартують після першого зафіксованого стіка. Сон визначається автоматично за довгими паузами, а перший стік після сну відкриває нову зміну.
+          </span>
         </div>
       </div>
 
       <div class="onboard-section">
-        <span class="onboard-step-label">2. Коли був ваш останній стік? (щоб одразу пішов відлік)</span>
-        <div class="pill-choice-row">
-          <button type="button" class="last-smoke-btn active" data-offset="0">Щойно</button>
-          <button type="button" class="last-smoke-btn" data-offset="30">30 хв тому</button>
-          <button type="button" class="last-smoke-btn" data-offset="120">2 год тому</button>
-          <button type="button" class="last-smoke-btn" data-offset="480">8+ год тому</button>
-        </div>
-      </div>
-
-      <div class="onboard-section">
-        <span class="onboard-step-label">3. Звична норма та ваш графік сну</span>
+        <span class="onboard-step-label">2. Звична норма для чесного розрахунку витрат і економії</span>
         <div class="onboard-inputs-row">
           <label class="compact-field">
             <span>Стіків/день</span>
@@ -383,20 +376,10 @@
             </select>
           </label>
         </div>
-        <div class="onboard-sleep-row">
-          <label class="compact-field">
-            <span>Лягаю спати</span>
-            <input type="time" id="onboardSleepStart" value="23:30" class="setting-input time-input" />
-          </label>
-          <label class="compact-field">
-            <span>Прокидаюсь</span>
-            <input type="time" id="onboardWakeUp" value="07:30" class="setting-input time-input" />
-          </label>
-        </div>
       </div>
 
       <div class="onboard-section">
-        <span class="onboard-step-label">4. Головна причина кинути (покажемо під час тяги)</span>
+        <span class="onboard-step-label">3. Головна причина кинути (покажемо під час тяги)</span>
         <div class="reason-presets-row">
           <button type="button" class="reason-preset active" data-reason="Чиста голова, здорові судини і свобода від девайса">Здоров'я й судини</button>
           <button type="button" class="reason-preset" data-reason="Зіскочити з повідка IQOS і не шукати стіки в тривогу">Свобода від повідка</button>
@@ -582,36 +565,13 @@
         <div class="setting-row">
           <div class="setting-meta">
             <label for="prepDurationSelect" class="setting-label">Тривалість плавного курсу</label>
-            <span class="setting-hint">Класика Cinciripini: 14 або 21 день</span>
+            <span class="setting-hint">Сон визначається автоматично за довгою паузою</span>
           </div>
           <select id="prepDurationSelect" class="setting-select">
             <option value="7">7 днів</option>
             <option value="14" selected>14 днів</option>
             <option value="21">21 день</option>
           </select>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-meta">
-            <label for="sleepStartInput" class="setting-label">Початок нічного сну</label>
-            <span class="setting-hint">Вимкнення нічних вікон куріння</span>
-          </div>
-          <input type="time" id="sleepStartInput" value="23:30" class="setting-input time-input" />
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-meta">
-            <label for="wakeUpInput" class="setting-label">Час пробудження</label>
-          </div>
-          <input type="time" id="wakeUpInput" value="07:30" class="setting-input time-input" />
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-meta">
-            <label for="morningBufferInput" class="setting-label">Ранковий щит після сну (хв)</label>
-            <span class="setting-hint">Тест Фагерстрема: 45 хв без першого стіка</span>
-          </div>
-          <input type="number" id="morningBufferInput" min="0" max="120" step="5" value="45" class="setting-input" />
         </div>
 
         <div class="setting-row">
@@ -717,12 +677,18 @@
         </div>
         <button type="button" id="undoActionBtn" class="toast-btn">Скасувати</button>
       </div>
-      <div class="toast-triggers-row">
-        <button type="button" class="toast-trig-btn" data-trigger="stress">Стрес</button>
-        <button type="button" class="toast-trig-btn" data-trigger="work">Робота</button>
-        <button type="button" class="toast-trig-btn" data-trigger="coffee">Кава</button>
-        <button type="button" class="toast-trig-btn" data-trigger="meal">Їжа</button>
-        <button type="button" class="toast-trig-btn" data-trigger="habit">Звичка</button>
+      <div class="toast-triggers-row" aria-label="Причина куріння або тяги">
+        <button type="button" class="toast-trig-btn" data-trigger="wake">Прокинувся</button>
+        <button type="button" class="toast-trig-btn" data-trigger="coffee">Кава / чай</button>
+        <button type="button" class="toast-trig-btn" data-trigger="work">Робота / пауза</button>
+        <button type="button" class="toast-trig-btn" data-trigger="stress">Стрес / тривога</button>
+        <button type="button" class="toast-trig-btn" data-trigger="meal">Після їжі</button>
+        <button type="button" class="toast-trig-btn" data-trigger="boredom">Нудьга / стрічка</button>
+        <button type="button" class="toast-trig-btn" data-trigger="bed">Перед сном</button>
+        <button type="button" class="toast-trig-btn" data-trigger="wc">Вбиральня</button>
+        <button type="button" class="toast-trig-btn" data-trigger="alcohol">Компанія / алко</button>
+        <button type="button" class="toast-trig-btn" data-trigger="road">Дорога / вулиця</button>
+        <button type="button" class="toast-trig-btn" data-trigger="habit">На автоматі</button>
       </div>
     </div>
 

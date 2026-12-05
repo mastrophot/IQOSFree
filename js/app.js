@@ -1,13 +1,14 @@
 import {
   getStickPluralForm,
   getTriggerLabel,
+  VALID_TRIGGERS,
   formatHoursToReadable,
   formatMinutesToReadable,
   formatCountdownMs,
   formatFreedomClockMs,
   formatMoney,
 } from "./utils.js";
-import { renderSmokeChart } from "./charts.js?v=15";
+import { renderSmokeChart } from "./charts.js?v=16";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -16,128 +17,130 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=15";
+} from "./storage.js?v=16";
 
-// --- Bio-Core 5.2 Clinical & Circadian Constants ---
-// SGR (Cinciripini 14/21d), FTND Morning Buffer (Fagerstrom), ACT (Bricker), SPECT nAChR (Cosgrove)
+// --- Bio-Core 5.3 Clinical & Behavioral Constants ---
+// SGR (Cinciripini 14/21d), Wake-Anchored Shift Detection, ACT (Bricker), HTP Vascular & SPECT nAChR (Cosgrove)
 const REGEN_AWAKE_PER_HOUR = 6;
 const REGEN_SLEEP_PER_HOUR = 2;
-const DAMAGE_REGULAR = 6;
-const DAMAGE_EMERGENCY = 12;
+const DAMAGE_REGULAR = 5;
+const DAMAGE_EMERGENCY = 14;
 const DAMAGE_SLIP = 28;
 const URGE_HP_BONUS = 4;
 const URGE_BONUS_COOLDOWN_MS = 15 * 60 * 1000;
 
-const RECEPTOR_NORM_DAYS = 42; // 6 weeks SPECT/PET beta2*-nAChR normalization onset
+const RECEPTOR_NORM_DAYS = 42; // 6 weeks SPECT/PET beta2*-nAChR normalization
 const RECEPTOR_NORM_MS = RECEPTOR_NORM_DAYS * 86400000;
 const ARC_CIRCUMFERENCE = 2 * Math.PI * 102;
 
 export const DETOX_STAGES = [
   { id: "20m", ms: 20 * 60 * 1000 },
   { id: "8h", ms: 8 * 60 * 60 * 1000 },
+  { id: "24h", ms: 24 * 60 * 60 * 1000 },
   { id: "72h", ms: 72 * 60 * 60 * 1000 },
   { id: "5d", ms: 5 * 24 * 60 * 60 * 1000 },
-  { id: "21d", ms: 21 * 24 * 60 * 60 * 1000 },
   { id: "42d", ms: 42 * 24 * 60 * 60 * 1000 },
 ];
 
-const VALID_TRIGGERS = ["stress", "work", "coffee", "meal", "habit"];
 const DEFAULT_REASON = "Чиста голова, здорові судини і свобода від девайса";
 
-function parseTimeStringToMinutes(hhmm, fallbackMinutes) {
-  if (typeof hhmm !== "string" || !/^\d{1,2}:\d{2}$/.test(hhmm.trim())) {
-    return fallbackMinutes;
-  }
-  const [hStr, mStr] = hhmm.trim().split(":");
-  const h = Number(hStr);
-  const m = Number(mStr);
-  if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) {
-    return fallbackMinutes;
-  }
-  return h * 60 + m;
-}
-
-function normalizeTimeStr(hhmm, fallbackStr) {
-  const mins = parseTimeStringToMinutes(hhmm, -1);
-  if (mins < 0) return fallbackStr;
-  const h = String(Math.floor(mins / 60)).padStart(2, "0");
-  const m = String(mins % 60).padStart(2, "0");
-  return `${h}:${m}`;
-}
-
-export function getCircadianState(settings, timestampMs) {
-  const startMin = parseTimeStringToMinutes(settings.sleepStart || "23:30", 1410);
-  const wakeMin = parseTimeStringToMinutes(settings.wakeUp || "07:30", 450);
-  const morningBufferMin = Math.max(0, Math.min(120, Number(settings.morningBufferMinutes ?? 45)));
-
-  const sleepDurationMin = (wakeMin - startMin + 1440) % 1440;
-  if (sleepDurationMin === 0) {
-    return {
-      sleepDurationMin: 0,
-      wakingMinutes: 1440,
-      isSleeping: false,
-      isMorningBuffer: false,
-      msRemainingInLock: 0,
-      wakeTimeStr: settings.wakeUp || "07:30",
-    };
-  }
-
-  const d = new Date(timestampMs);
-  const curMinFloat = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
-  const sinceSleepStart = (curMinFloat - startMin + 1440) % 1440;
-
-  if (sinceSleepStart < sleepDurationMin) {
-    const remMin = sleepDurationMin - sinceSleepStart;
-    return {
-      sleepDurationMin,
-      wakingMinutes: Math.max(480, 1440 - sleepDurationMin),
-      isSleeping: true,
-      isMorningBuffer: false,
-      msRemainingInLock: Math.ceil(remMin * 60000),
-      wakeTimeStr: settings.wakeUp || "07:30",
-    };
-  }
-
-  const sinceWakeMin = sinceSleepStart - sleepDurationMin;
-  if (morningBufferMin > 0 && sinceWakeMin < morningBufferMin) {
-    const remBufMin = morningBufferMin - sinceWakeMin;
-    return {
-      sleepDurationMin,
-      wakingMinutes: Math.max(480, 1440 - sleepDurationMin),
-      isSleeping: false,
-      isMorningBuffer: true,
-      msRemainingInLock: Math.ceil(remBufMin * 60000),
-      wakeTimeStr: settings.wakeUp || "07:30",
-    };
-  }
-
+// --- Adaptive Sleep & Wake-Shift Detection (Zero Manual Input) ---
+// Quiet / probable sleep starts when inactivity exceeds max(120 min, planInterval + 35 min).
+// Full sleep reset (new waking day anchored by the first stick after waking) triggers when gap >= max(210 min, planInterval + 60 min).
+export function getSleepThresholdsMs(planIntervalMinutes = 60) {
+  const quietMin = Math.max(120, planIntervalMinutes + 35);
+  const wakeShiftMin = Math.max(210, planIntervalMinutes + 60);
   return {
-    sleepDurationMin,
-    wakingMinutes: Math.max(480, 1440 - sleepDurationMin),
-    isSleeping: false,
-    isMorningBuffer: false,
-    msRemainingInLock: 0,
-    wakeTimeStr: settings.wakeUp || "07:30",
+    quietMs: quietMin * 60000,
+    wakeShiftMs: wakeShiftMin * 60000,
   };
 }
 
-function detectSmartDefaultTrigger() {
+export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMinutes = 60) {
+  const { quietMs, wakeShiftMs } = getSleepThresholdsMs(planIntervalMinutes);
+
+  if (!smokeHistory || smokeHistory.length === 0) {
+    return {
+      hasStarted: false,
+      processStartTs: null,
+      currentShiftStartTs: now,
+      smokedInCurrentShift: 0,
+      isQuietSleepNow: false,
+      willNextStickBeWakeUp: false,
+      estimatedWakingMinutes: 960, // 16h default until history builds
+    };
+  }
+
+  const processStartTs = smokeHistory[0].timestamp;
+  let currentShiftStartTs = smokeHistory[0].timestamp;
+  let smokedInCurrentShift = 1;
+  const completedSleepMinutes = [];
+
+  for (let i = 1; i < smokeHistory.length; i++) {
+    const prevTs = smokeHistory[i - 1].timestamp;
+    const curTs = smokeHistory[i].timestamp;
+    const gap = curTs - prevTs;
+
+    if (gap >= wakeShiftMs) {
+      // Previous gap was a sleep period; curTs is the first stick upon waking!
+      const sleepMin = gap / 60000;
+      if (sleepMin >= 180 && sleepMin <= 780) {
+        completedSleepMinutes.push(sleepMin);
+      }
+      currentShiftStartTs = curTs;
+      smokedInCurrentShift = 1;
+    } else if (curTs - currentShiftStartTs > 20 * 3600000) {
+      // Safety cap if awake > 20h continuously
+      currentShiftStartTs = curTs;
+      smokedInCurrentShift = 1;
+    } else {
+      smokedInCurrentShift++;
+    }
+  }
+
+  const lastTs = smokeHistory[smokeHistory.length - 1].timestamp;
+  const currentSilenceMs = Math.max(0, now - lastTs);
+  const isQuietSleepNow = currentSilenceMs >= quietMs;
+  const willNextStickBeWakeUp = currentSilenceMs >= wakeShiftMs;
+
+  // If user is already past wakeShiftMs right now (woke up, looking at screen before smoking), shift counter resets to 0!
+  if (willNextStickBeWakeUp) {
+    smokedInCurrentShift = 0;
+  }
+
+  let avgSleepMin = 480; // 8h default
+  if (completedSleepMinutes.length > 0) {
+    const recent = completedSleepMinutes.slice(-7);
+    avgSleepMin = recent.reduce((a, b) => a + b, 0) / recent.length;
+  }
+  const estimatedWakingMinutes = Math.max(720, Math.min(1080, Math.round(1440 - avgSleepMin)));
+
+  return {
+    hasStarted: true,
+    processStartTs,
+    currentShiftStartTs,
+    smokedInCurrentShift,
+    isQuietSleepNow,
+    willNextStickBeWakeUp,
+    estimatedWakingMinutes,
+  };
+}
+
+function detectSmartDefaultTrigger(isWakeUpStick = false) {
+  if (isWakeUpStick) return "wake";
   const h = new Date().getHours();
   if (h >= 6 && h < 10) return "coffee";
   if (h >= 10 && h < 18) return "work";
-  if (h >= 22 || h < 6) return "stress";
+  if (h >= 23 || h < 5) return "bed";
   return "habit";
 }
 
 function getDefaultAppData() {
   const now = Date.now();
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
   return {
     onboarded: false,
     phase: "prep",
-    prepStartDate: startOfToday.getTime(),
-    baselineOriginTs: null,
+    prepStartDate: null,
     quitStartTime: null,
     lastSmokeTime: null,
     personalReason: DEFAULT_REASON,
@@ -149,9 +152,6 @@ function getDefaultAppData() {
       packSize: 20,
       oldHabit: 20,
       prepDurationDays: 14,
-      sleepStart: "23:30",
-      wakeUp: "07:30",
-      morningBufferMinutes: 45,
       smokeIntervalMinutes: 90,
       desiredDailySticks: 12,
       autoStepProtocol: true,
@@ -159,7 +159,7 @@ function getDefaultAppData() {
     },
     longestSmokeFreeStreakHours: 0,
     lastExternalBackupAt: 0,
-    appStartDate: startOfToday.getTime(),
+    appStartDate: now,
     settingsUpdatedAt: now,
     updatedAt: now,
   };
@@ -230,18 +230,12 @@ function sanitizeAppData(raw) {
       : defaults.settings.packSize;
 
   const oldHabit =
-    Number.isFinite(Number(rawSettings.oldHabit)) && Number(rawSettings.oldHabit) >= 0
+    Number.isFinite(Number(rawSettings.oldHabit)) && Number(rawSettings.oldHabit) >= 1
       ? Math.round(Number(rawSettings.oldHabit))
       : defaults.settings.oldHabit;
 
   const rawPrepDur = Math.round(Number(rawSettings.prepDurationDays));
   const prepDurationDays = [7, 14, 21].includes(rawPrepDur) ? rawPrepDur : 14;
-
-  const sleepStart = normalizeTimeStr(rawSettings.sleepStart, "23:30");
-  const wakeUp = normalizeTimeStr(rawSettings.wakeUp, "07:30");
-  const morningBufferMinutes = Number.isFinite(Number(rawSettings.morningBufferMinutes))
-    ? Math.max(0, Math.min(120, Math.round(Number(rawSettings.morningBufferMinutes))))
-    : 45;
 
   const desiredDailySticks =
     Number.isFinite(Number(rawSettings.desiredDailySticks)) && Number(rawSettings.desiredDailySticks) >= 0
@@ -257,50 +251,30 @@ function sanitizeAppData(raw) {
     typeof rawSettings.autoStepProtocol === "boolean" ? rawSettings.autoStepProtocol : true;
   const liveNotificationWidget = Boolean(rawSettings.liveNotificationWidget);
 
-  const earliestSmoke = history.length > 0 ? history[0].timestamp : null;
-  let appStartDate = Number(raw.appStartDate);
-  if (!Number.isFinite(appStartDate) || appStartDate <= 0) {
-    appStartDate = earliestSmoke || defaults.appStartDate;
-  } else if (earliestSmoke && earliestSmoke < appStartDate) {
-    appStartDate = earliestSmoke;
-  }
-
   const phase = raw.phase === "quit" ? "quit" : "prep";
-  const prepStartDate =
-    Number.isFinite(Number(raw.prepStartDate)) && Number(raw.prepStartDate) > 0
-      ? Number(raw.prepStartDate)
-      : appStartDate;
+  const firstSmokeTs = history.length > 0 ? history[0].timestamp : null;
+  const lastSmokeTime = history.length > 0 ? history[history.length - 1].timestamp : null;
 
-  const historyLastSmoke = history.length > 0 ? history[history.length - 1].timestamp : null;
-  const rawLastSmoke = Number(raw.lastSmokeTime);
-  const lastSmokeTime =
-    Number.isFinite(rawLastSmoke) && rawLastSmoke > 0
-      ? Math.max(rawLastSmoke, historyLastSmoke || 0)
-      : historyLastSmoke;
-
-  const hasPriorActivity = history.length > 0 || urges.length > 0 || phase === "quit";
-  const onboarded = Boolean(raw.onboarded || hasPriorActivity);
-
-  // Seamless fix for "Очікує відліку": if user already completed onboarding, start clock from baseline without needing to smoke
-  let baselineOriginTs = Number(raw.baselineOriginTs);
-  if (!Number.isFinite(baselineOriginTs) || baselineOriginTs <= 0) {
-    if (lastSmokeTime) {
-      baselineOriginTs = lastSmokeTime;
-    } else if (onboarded) {
-      baselineOriginTs = Number(raw.settingsUpdatedAt) || Number(raw.updatedAt) || Date.now();
-    } else {
-      baselineOriginTs = null;
-    }
+  // Prep start is anchored to the VERY FIRST recorded stick (so Day 1 lasts an honest 24h from first stick!)
+  let prepStartDate = Number(raw.prepStartDate);
+  if (firstSmokeTs) {
+    prepStartDate = firstSmokeTs;
+  } else if (!Number.isFinite(prepStartDate) || prepStartDate <= 0) {
+    prepStartDate = null;
   }
 
   let quitStartTime = Number(raw.quitStartTime);
   if (phase === "quit") {
     if (!Number.isFinite(quitStartTime) || quitStartTime <= 0) {
-      quitStartTime = lastSmokeTime || baselineOriginTs || Date.now();
+      quitStartTime = lastSmokeTime || Date.now();
     }
   } else {
     quitStartTime = Number.isFinite(quitStartTime) && quitStartTime > 0 ? quitStartTime : null;
   }
+
+  const appStartDate = firstSmokeTs || quitStartTime || Number(raw.appStartDate) || Date.now();
+  const hasPriorActivity = history.length > 0 || urges.length > 0 || phase === "quit";
+  const onboarded = Boolean(raw.onboarded || hasPriorActivity);
 
   const rawReason = typeof raw.personalReason === "string" ? raw.personalReason.trim().slice(0, 90) : "";
   const personalReason = rawReason || DEFAULT_REASON;
@@ -312,7 +286,6 @@ function sanitizeAppData(raw) {
     onboarded,
     phase,
     prepStartDate,
-    baselineOriginTs,
     quitStartTime,
     lastSmokeTime,
     personalReason,
@@ -324,9 +297,6 @@ function sanitizeAppData(raw) {
       packSize,
       oldHabit,
       prepDurationDays,
-      sleepStart,
-      wakeUp,
-      morningBufferMinutes,
       smokeIntervalMinutes,
       desiredDailySticks,
       autoStepProtocol,
@@ -340,23 +310,41 @@ function sanitizeAppData(raw) {
   };
 }
 
-// --- Personalized SGR Schedule Based on Waking Hours (Cinciripini Protocol) ---
+// --- Personalized SGR Schedule Anchored to First Stick & Adaptive Waking Hours ---
 function getPrepStepMeta(state, now) {
   const totalDays = state.settings.prepDurationDays || 14;
-  const prepDay = Math.max(1, Math.floor(Math.max(0, now - state.prepStartDate) / 86400000) + 1);
-  const circadian = getCircadianState(state.settings, now);
-  const activeDayMin = Math.max(420, circadian.wakingMinutes - (state.settings.morningBufferMinutes || 0));
   const oldH = Math.max(4, state.settings.oldHabit || 20);
+  const hasFirstStick = state.smokeHistory.length > 0;
+  const anchorStart = hasFirstStick ? state.smokeHistory[0].timestamp : null;
+
+  const prepDay = anchorStart
+    ? Math.max(1, Math.floor(Math.max(0, now - anchorStart) / 86400000) + 1)
+    : 1;
+
+  // Estimate waking hours from actual history (default 16h = 960m)
+  const prelimShift = analyzeWakeShiftAndWakingHours(state.smokeHistory, now, 90);
+  const activeWakingMin = prelimShift.estimatedWakingMinutes;
 
   if (!state.settings.autoStepProtocol) {
+    const shiftInfo = analyzeWakeShiftAndWakingHours(
+      state.smokeHistory,
+      now,
+      state.settings.smokeIntervalMinutes
+    );
     return {
+      hasFirstStick,
       prepDay,
       totalDays,
       intervalMinutes: state.settings.smokeIntervalMinutes,
       dailyLimit: state.settings.desiredDailySticks,
-      stepTitle: `Крок 1 · Ручний таймер (${state.settings.smokeIntervalMinutes} хв)`,
-      stepSub: `Активний день ${Math.round(circadian.wakingMinutes / 60)} год · Тільки поза робочим столом`,
-      readyForQuit: prepDay > totalDays,
+      shiftInfo,
+      stepTitle: hasFirstStick
+        ? `Крок 1 · Ручний таймер (${state.settings.smokeIntervalMinutes} хв)`
+        : "Крок 1 · Очікує першого стіка для старту",
+      stepSub: hasFirstStick
+        ? "Куріть лише після завершення паузи таймера"
+        : "Коли закурите наступний звичний стік — натисніть кнопку нижче, і процес почнеться",
+      readyForQuit: hasFirstStick && prepDay > totalDays,
     };
   }
 
@@ -364,26 +352,43 @@ function getPrepStepMeta(state, now) {
   const endQuota = 3;
   const progressRatio = totalDays > 1 ? Math.min(1, (prepDay - 1) / (totalDays - 1)) : 1;
   const dailyLimit = Math.max(2, Math.round(startQuota - (startQuota - endQuota) * progressRatio));
-  const rawInterval = activeDayMin / dailyLimit;
+  const rawInterval = activeWakingMin / dailyLimit;
   const intervalMinutes = Math.max(45, Math.round(rawInterval / 5) * 5);
 
-  const readyForQuit = prepDay > totalDays;
+  const shiftInfo = analyzeWakeShiftAndWakingHours(state.smokeHistory, now, intervalMinutes);
+  const readyForQuit = hasFirstStick && prepDay > totalDays;
   const clampedDay = Math.min(prepDay, totalDays);
 
-  let stepSub = `Ліміт: до ${dailyLimit} шт за ${Math.round(circadian.wakingMinutes / 60)} год бадьорості · Без стіка після сну`;
+  if (!hasFirstStick) {
+    return {
+      hasFirstStick: false,
+      prepDay: 1,
+      totalDays,
+      intervalMinutes,
+      dailyLimit,
+      shiftInfo,
+      stepTitle: `План на ${totalDays} дн готовий · Чекаємо 1-й стік`,
+      stepSub: `Зафіксуйте свій наступний стік — він запустить таймер на ${intervalMinutes} хв і відлік усього курсу`,
+      readyForQuit: false,
+    };
+  }
+
+  let stepSub = `Ліміт на зміну бадьорості: до ${dailyLimit} шт · Сон визначається автоматично за довгою паузою`;
   if (readyForQuit) {
-    stepSub = "Курс розширення пауз пройдено — час прибрати девайс";
+    stepSub = "Курс розширення пауз завершено — час прибрати девайс і перейти на 0 стіків";
   } else if (prepDay === totalDays) {
     stepSub = "Фінальний день підготовки — завтра повний перехід на 0 стіків";
   }
 
   return {
+    hasFirstStick: true,
     prepDay: clampedDay,
     totalDays,
     intervalMinutes,
     dailyLimit,
+    shiftInfo,
     stepTitle: readyForQuit
-      ? `Підготовку (${totalDays} дн) завершено`
+      ? `Підготовку (${totalDays} дн) пройдено`
       : `Крок 1 · День ${clampedDay}/${totalDays} (пауза ${intervalMinutes} хв)`,
     stepSub,
     readyForQuit,
@@ -395,38 +400,24 @@ function getCleanOriginTime(state) {
     if (state.lastSmokeTime && state.quitStartTime) {
       return Math.max(state.lastSmokeTime, state.quitStartTime);
     }
-    return state.quitStartTime || state.lastSmokeTime || state.baselineOriginTs || null;
+    return state.quitStartTime || state.lastSmokeTime || null;
   }
-  return state.lastSmokeTime || state.baselineOriginTs || null;
+  return state.lastSmokeTime || null;
 }
 
-// Compute sleep-aware HP regeneration across [tStart, tEnd]
-function computeRegenBetween(settings, tStart, tEnd) {
-  const totalMs = Math.max(0, tEnd - tStart);
-  if (totalMs <= 0) return 0;
-
-  const stepMs = 30 * 60 * 1000;
-  if (totalMs <= stepMs) {
-    const c = getCircadianState(settings, tStart + totalMs / 2);
-    const rate = c.isSleeping ? REGEN_SLEEP_PER_HOUR : REGEN_AWAKE_PER_HOUR;
-    return (totalMs / 3600000) * rate;
-  }
-
-  let gain = 0;
-  let cur = tStart;
-  while (cur < tEnd) {
-    const next = Math.min(tEnd, cur + stepMs);
-    const mid = (cur + next) / 2;
-    const c = getCircadianState(settings, mid);
-    const rate = c.isSleeping ? REGEN_SLEEP_PER_HOUR : REGEN_AWAKE_PER_HOUR;
-    gain += ((next - cur) / 3600000) * rate;
-    cur = next;
-  }
-  return gain;
+// Compute adaptive HP regeneration over a single gap [tStart, tEnd]:
+// First quietMs of a gap regenerates at awake rate (+6%/h); beyond quietMs (automatic sleep detection) at sleep rate (+2%/h).
+function computeGapRegen(tStart, tEnd, quietMs) {
+  const gapMs = Math.max(0, tEnd - tStart);
+  if (gapMs <= 0) return 0;
+  const awakePartMs = Math.min(gapMs, quietMs);
+  const sleepPartMs = Math.max(0, gapMs - quietMs);
+  return (awakePartMs / 3600000) * REGEN_AWAKE_PER_HOUR + (sleepPartMs / 3600000) * REGEN_SLEEP_PER_HOUR;
 }
 
-// --- Bio-Core 5.2 Health & 42-Day Neuro-Evolution ---
-function calculateBioCore(state, now) {
+// --- Bio-Core 5.3 Health & 42-Day Neuro-Evolution ---
+function calculateBioCore(state, now, currentPlanIntervalMin = 90) {
+  const { quietMs } = getSleepThresholdsMs(currentPlanIntervalMin);
   const windowCutoff = now - 7 * 86400000;
   const events = [];
 
@@ -447,30 +438,48 @@ function calculateBioCore(state, now) {
   events.sort((a, b) => a.ts - b.ts);
 
   let health = 100;
-  let cursorTs = events.length > 0 ? events[0].ts : now;
-
-  for (const ev of events) {
-    if (ev.ts > cursorTs) {
-      health = Math.min(100, health + computeRegenBetween(state.settings, cursorTs, ev.ts));
+  if (events.length > 0) {
+    let lastSmokeCursor = events[0].ts;
+    for (let idx = 0; idx < events.length; idx++) {
+      const ev = events[idx];
+      if (ev.ts > lastSmokeCursor) {
+        health = Math.min(100, health + computeGapRegen(lastSmokeCursor, ev.ts, quietMs));
+      }
+      if (ev.kind === "smoke") {
+        // First ever stick that starts the protocol doesn't penalize starting HP
+        const isProtocolStarter =
+          state.smokeHistory.length > 0 && ev.ts === state.smokeHistory[0].timestamp && ev.sub === "regular";
+        if (!isProtocolStarter) {
+          const dmg =
+            ev.sub === "slip" ? DAMAGE_SLIP : ev.sub === "emergency" ? DAMAGE_EMERGENCY : DAMAGE_REGULAR;
+          health = Math.max(5, health - dmg);
+        }
+      } else if (ev.kind === "urge") {
+        health = Math.min(100, health + URGE_HP_BONUS);
+      }
+      lastSmokeCursor = ev.ts;
     }
-    if (ev.kind === "smoke") {
-      const dmg =
-        ev.sub === "slip" ? DAMAGE_SLIP : ev.sub === "emergency" ? DAMAGE_EMERGENCY : DAMAGE_REGULAR;
-      health = Math.max(5, health - dmg);
-    } else if (ev.kind === "urge") {
-      health = Math.min(100, health + URGE_HP_BONUS);
-    }
-    cursorTs = ev.ts;
-  }
 
-  if (now > cursorTs) {
-    health = Math.min(100, health + computeRegenBetween(state.settings, cursorTs, now));
+    if (now > lastSmokeCursor) {
+      health = Math.min(100, health + computeGapRegen(lastSmokeCursor, now, quietMs));
+    }
   }
 
   const cleanOrigin = getCleanOriginTime(state);
   const cleanMs = cleanOrigin ? Math.max(0, now - cleanOrigin) : 0;
 
   if (state.phase === "prep") {
+    if (!cleanOrigin) {
+      return {
+        health: 100,
+        stage: 1,
+        title: "Паросток · Готовий",
+        arcPct: 0,
+        nextMilestoneText: "Відлік стартує після першого зафіксованого стіка",
+        cleanMs: 0,
+      };
+    }
+
     const prepScoreHours = cleanMs / 3600000 + Math.min(18, state.urgeHistory.length * 1.5);
     if (prepScoreHours >= 14) {
       const pct = Math.min(100, Math.round(((prepScoreHours - 14) / 28) * 100));
@@ -479,7 +488,7 @@ function calculateBioCore(state, now) {
         stage: 2,
         title: "Саджанець",
         arcPct: pct,
-        nextMilestoneText: "Стадії 3–5 відкриються при переході на 0 стіків",
+        nextMilestoneText: "Стадії 3–5 відкриються після переходу на 0 стіків",
         cleanMs,
       };
     }
@@ -489,7 +498,7 @@ function calculateBioCore(state, now) {
       stage: 1,
       title: "Паросток",
       arcPct: pct,
-      nextMilestoneText: "Витримуйте денні паузи та ранковий буфер після сну",
+      nextMilestoneText: "Витримуйте паузи за таймером і тренуйте SOS",
       cleanMs,
     };
   }
@@ -555,6 +564,59 @@ function calculateBioCore(state, now) {
   };
 }
 
+// --- Honest Pro-Rata Financial Calculation ---
+export function calculateHonestFinances(state, now, shiftInfo) {
+  const { currency, packPrice, packSize, oldHabit } = state.settings;
+  const pricePerStick = packSize > 0 ? packPrice / packSize : 0;
+
+  if (state.phase === "quit") {
+    const origin = state.quitStartTime || state.appStartDate;
+    const elapsedDays = Math.max(0, (now - origin) / 86400000);
+    let slipsSinceQuit = 0;
+    for (const s of state.smokeHistory) {
+      if (s.timestamp >= origin) slipsSinceQuit++;
+    }
+    const savedSinceQuit = (elapsedDays * oldHabit - slipsSinceQuit) * pricePerStick;
+
+    // Also include any savings accumulated prior to quit phase if history existed
+    let totalSavedAllTime = savedSinceQuit;
+    if (state.smokeHistory.length > 0 && state.smokeHistory[0].timestamp < origin) {
+      const fullElapsedDays = Math.max(0, (now - state.smokeHistory[0].timestamp) / 86400000);
+      const postStarterSmokes = Math.max(0, state.smokeHistory.length - 1);
+      totalSavedAllTime = Math.max(savedSinceQuit, (fullElapsedDays * oldHabit - postStarterSmokes) * pricePerStick);
+    }
+
+    return {
+      primaryLabel: "Збережено на відмові",
+      primaryValue: formatMoney(savedSinceQuit, currency, true),
+      isGood: savedSinceQuit >= 0,
+      subText: `За весь час: ${formatMoney(totalSavedAllTime, currency, true)}`,
+    };
+  }
+
+  // Phase 1 (Prep): before first stick -> honest 0.00
+  if (!shiftInfo.hasStarted || !shiftInfo.processStartTs) {
+    return {
+      primaryLabel: "Витрати за зміну",
+      primaryValue: formatMoney(0, currency, false),
+      isGood: true,
+      subText: "Економія рахуватиметься після 1-го стіка",
+    };
+  }
+
+  const spentThisShift = shiftInfo.smokedInCurrentShift * pricePerStick;
+  const elapsedDaysFromFirstStick = Math.max(0, (now - shiftInfo.processStartTs) / 86400000);
+  const postStarterSmokes = Math.max(0, state.smokeHistory.length - 1);
+  const netSavedTotal = (elapsedDaysFromFirstStick * oldHabit - postStarterSmokes) * pricePerStick;
+
+  return {
+    primaryLabel: "Витрати за зміну",
+    primaryValue: formatMoney(spentThisShift, currency, false),
+    isGood: true,
+    subText: `Баланс економії: ${formatMoney(netSavedTotal, currency, true)}`,
+  };
+}
+
 // --- Runtime State ---
 const initialLoad = loadFastSyncState(sanitizeAppData);
 let appData = initialLoad.state;
@@ -565,7 +627,6 @@ let currentChartMode = "sticks";
 let breatheDurationSec = 60;
 let onboardingSelectedMode = "prep";
 let onboardingPrepDays = 14;
-let onboardingLastSmokeOffsetMin = 0;
 
 let tickIntervalId = null;
 let undoTimeoutId = null;
@@ -599,29 +660,18 @@ async function maybeUpdateLiveNotificationWidget(state, force = false) {
 
   try {
     const reg = await navigator.serviceWorker.ready;
-    const bio = calculateBioCore(state, now);
     const prepMeta = getPrepStepMeta(state, now);
-    const startOfToday = new Date(now);
-    startOfToday.setHours(0, 0, 0, 0);
-    const todayTs = startOfToday.getTime();
-
-    let smokedToday = 0;
-    for (let i = state.smokeHistory.length - 1; i >= 0; i--) {
-      if (state.smokeHistory[i].timestamp >= todayTs) smokedToday++;
-      else break;
-    }
-
-    const { currency, packPrice, packSize, oldHabit } = state.settings;
-    const pricePerStick = packSize > 0 ? packPrice / packSize : 0;
-    const daysActive = Math.max(1, (now - state.appStartDate) / 86400000);
-    const savedTotal = Math.max(0, (daysActive * oldHabit - state.smokeHistory.length) * pricePerStick);
+    const bio = calculateBioCore(state, now, prepMeta.intervalMinutes);
+    const fin = calculateHonestFinances(state, now, prepMeta.shiftInfo);
     const cleanReadable = formatMinutesToReadable(Math.floor(bio.cleanMs / 60000));
 
     const title =
       state.phase === "quit"
         ? `Без IQOS: ${cleanReadable} · Стадія ${bio.stage}/5`
-        : `Сьогодні: ${smokedToday}/${prepMeta.dailyLimit} · Пауза ${prepMeta.intervalMinutes} хв`;
-    const body = `Здоров'я ${bio.health}% · Відбито накатів: ${state.urgeHistory.length} · Збережено ${formatMoney(savedTotal, currency, true)}`;
+        : prepMeta.hasFirstStick
+          ? `Зміна: ${prepMeta.shiftInfo.smokedInCurrentShift}/${prepMeta.dailyLimit} · Пауза ${prepMeta.intervalMinutes} хв`
+          : "IQOSFree · Очікує 1-го стіка для старту";
+    const body = `Здоров'я ${bio.health}% · Відбито накатів: ${state.urgeHistory.length} · ${fin.subText}`;
 
     await reg.showNotification(title, {
       body,
@@ -712,12 +762,9 @@ function cacheDom() {
   dom.onboardModeQuit = document.getElementById("onboardModeQuit");
   dom.onboardPrepDurationRow = document.getElementById("onboardPrepDurationRow");
   dom.prepDurBtns = document.querySelectorAll(".prep-dur-btn");
-  dom.lastSmokeBtns = document.querySelectorAll(".last-smoke-btn");
   dom.onboardOldHabit = document.getElementById("onboardOldHabit");
   dom.onboardPackPrice = document.getElementById("onboardPackPrice");
   dom.onboardCurrency = document.getElementById("onboardCurrency");
-  dom.onboardSleepStart = document.getElementById("onboardSleepStart");
-  dom.onboardWakeUp = document.getElementById("onboardWakeUp");
   dom.onboardReasonInput = document.getElementById("onboardReasonInput");
   dom.reasonPresets = document.querySelectorAll(".reason-preset");
   dom.onboardStartBtn = document.getElementById("onboardStartBtn");
@@ -755,9 +802,6 @@ function cacheDom() {
   dom.oldHabit = document.getElementById("oldHabit");
   dom.oldHabitMoney = document.getElementById("oldHabitMoney");
   dom.prepDurationSelect = document.getElementById("prepDurationSelect");
-  dom.sleepStartInput = document.getElementById("sleepStartInput");
-  dom.wakeUpInput = document.getElementById("wakeUpInput");
-  dom.morningBufferInput = document.getElementById("morningBufferInput");
   dom.autoStepProtocolToggle = document.getElementById("autoStepProtocolToggle");
   dom.desiredDailySticks = document.getElementById("desiredDailySticks");
   dom.desiredDailySticksMoney = document.getElementById("desiredDailySticksMoney");
@@ -804,10 +848,10 @@ function cacheDom() {
 // --- 1 Hz Realtime Tick ---
 function tickRealtimeUI() {
   const now = Date.now();
-  const bio = calculateBioCore(appData, now);
   const prepMeta = getPrepStepMeta(appData, now);
-  const circadian = getCircadianState(appData.settings, now);
+  const bio = calculateBioCore(appData, now, prepMeta.intervalMinutes);
   const cleanOrigin = getCleanOriginTime(appData);
+  const shiftInfo = prepMeta.shiftInfo;
 
   if (appData.phase === "quit") {
     dom.timer.textContent = formatFreedomClockMs(bio.cleanMs);
@@ -817,46 +861,52 @@ function tickRealtimeUI() {
     dom.statusMessage.textContent =
       normPct >= 100
         ? "Рецептори мозку в нормі некурця"
-        : circadian.isSleeping
-          ? `Нічне очищення уві сні · Нейроадаптація: ${normPct}%`
-          : `Чистий час без нікотину · Нейроадаптація: ${normPct}%`;
+        : `Чистий час без нікотину · Нейроадаптація: ${normPct}%`;
+  } else if (!prepMeta.hasFirstStick) {
+    // Explicit pre-start state requested by user: starts cleanly on first recorded stick!
+    dom.timer.textContent = "00:00";
+    dom.timer.classList.remove("is-locked", "is-freedom");
+    dom.timer.classList.add("is-open");
+    dom.statusMessage.textContent = "Відлік і таймер запустяться після першого зафіксованого стіка";
+    dom.smokeButton.disabled = false;
+    dom.smokeButtonLabel.textContent = "Перший стік · Почати відлік";
+    dom.smokeButtonSub.textContent = `Запустить таймер на ${prepMeta.intervalMinutes} хв`;
+    dom.emergencySmokeButton.disabled = true;
   } else {
+    dom.emergencySmokeButton.disabled = false;
     dom.timer.classList.remove("is-freedom");
     const intervalMs = prepMeta.intervalMinutes * 60 * 1000;
-    const intervalRemainingMs = cleanOrigin ? intervalMs - Math.max(0, now - cleanOrigin) : 0;
+    const elapsedMs = Math.max(0, now - cleanOrigin);
+    const remainingMs = intervalMs - elapsedMs;
 
-    // Combine SGR interval lock with Sleep Window & Fagerstrom Morning Buffer!
-    const effectiveLockMs = Math.max(intervalRemainingMs, circadian.msRemainingInLock);
-
-    if (effectiveLockMs > 0) {
-      const formatted = formatCountdownMs(effectiveLockMs);
+    if (remainingMs > 0) {
+      const formatted = formatCountdownMs(remainingMs);
       dom.timer.textContent = formatted;
       dom.timer.classList.add("is-locked");
       dom.timer.classList.remove("is-open");
-
-      if (circadian.isSleeping) {
-        dom.statusMessage.textContent = `Вікно сну до ${circadian.wakeTimeStr} · Очищення крові уві сні`;
-        dom.smokeButtonLabel.textContent = `Сон · Закрито (${formatted})`;
-        dom.smokeButtonSub.textContent = "Нічний відпочинок без нікотину";
-      } else if (circadian.isMorningBuffer && circadian.msRemainingInLock >= intervalRemainingMs) {
-        dom.statusMessage.textContent = "Ранковий щит Фагерстрема · Не куріть одразу після сну";
-        dom.smokeButtonLabel.textContent = `Ранкова пауза · ${formatted}`;
-        dom.smokeButtonSub.textContent = "Випийте води або снідайте";
-      } else {
-        dom.statusMessage.textContent = `Пауза за планом (${prepMeta.intervalMinutes} хв) · Вікно закрите`;
-        dom.smokeButtonLabel.textContent = `Пауза ще ${formatted}`;
-        dom.smokeButtonSub.textContent = "Якщо накрило — тисніть SOS";
-      }
+      dom.statusMessage.textContent = `Обов'язкова пауза (${prepMeta.intervalMinutes} хв) · Вікно закрите`;
       dom.smokeButton.disabled = true;
+      dom.smokeButtonLabel.textContent = `Пауза ще ${formatted}`;
+      dom.smokeButtonSub.textContent = "Накрило раніше — тисніть SOS";
     } else {
-      const cleanDuration = cleanOrigin ? Math.max(0, now - cleanOrigin) : 0;
-      dom.timer.textContent = formatFreedomClockMs(cleanDuration);
+      dom.timer.textContent = formatFreedomClockMs(elapsedMs);
       dom.timer.classList.remove("is-locked");
       dom.timer.classList.add("is-open");
-      dom.statusMessage.textContent = "Паузу витримано · Кожна зайва хвилина працює на вас";
       dom.smokeButton.disabled = false;
-      dom.smokeButtonLabel.textContent = "Стік за таймером";
-      dom.smokeButtonSub.textContent = "Запустити нову паузу";
+
+      if (shiftInfo.willNextStickBeWakeUp) {
+        dom.statusMessage.textContent = "Режим сну активний · Наступний стік зафіксує пробудження";
+        dom.smokeButtonLabel.textContent = "Прокинувся · Перший стік";
+        dom.smokeButtonSub.textContent = "Почне нову зміну бадьорості";
+      } else if (shiftInfo.isQuietSleepNow) {
+        dom.statusMessage.textContent = "Довга пауза / імовірний сон · Тіло очищується";
+        dom.smokeButtonLabel.textContent = "Стік за таймером";
+        dom.smokeButtonSub.textContent = "Запустити нову паузу";
+      } else {
+        dom.statusMessage.textContent = "Паузу витримано · Не тягне — не куріть, час іде в плюс";
+        dom.smokeButtonLabel.textContent = "Стік за таймером";
+        dom.smokeButtonSub.textContent = `Наступна пауза: ${prepMeta.intervalMinutes} хв`;
+      }
     }
   }
 
@@ -868,11 +918,26 @@ function tickRealtimeUI() {
     persistState(appData, false);
   }
 
-  dom.smokeFreeStreak.textContent = cleanOrigin ? formatMinutesToReadable(streakMinutes) : "0 хвилин";
+  dom.smokeFreeStreak.textContent = cleanOrigin ? formatMinutesToReadable(streakMinutes) : "Чекає 1-й стік";
   dom.longestSmokeFreeStreak.textContent = formatHoursToReadable(appData.longestSmokeFreeStreakHours);
 
+  // Live pro-rata financial update
+  const fin = calculateHonestFinances(appData, now, shiftInfo);
+  if (dom.financialBalanceLabel.textContent !== fin.primaryLabel) {
+    dom.financialBalanceLabel.textContent = fin.primaryLabel;
+  }
+  if (dom.financialBalanceValue.textContent !== fin.primaryValue) {
+    dom.financialBalanceValue.textContent = fin.primaryValue;
+    dom.financialBalanceValue.classList.toggle("val-good", fin.isGood);
+    dom.financialBalanceValue.classList.toggle("val-bad", !fin.isGood);
+  }
+  if (dom.allTimeSavingsSub.textContent !== fin.subText) {
+    dom.allTimeSavingsSub.textContent = fin.subText;
+  }
+
+  // 6 HTP-Specific Clinical Recovery Bars
   if (!cleanOrigin) {
-    dom.detoxOriginBadge.textContent = "Готово до старту";
+    dom.detoxOriginBadge.textContent = "Старт після 1-го стіка";
     for (const item of dom.detoxEls) {
       if (item.valEl.textContent !== "0%") {
         item.valEl.textContent = "0%";
@@ -882,11 +947,12 @@ function tickRealtimeUI() {
       }
     }
   } else {
-    dom.detoxOriginBadge.textContent = circadian.isSleeping
-      ? "Йде відновлення уві сні"
-      : appData.phase === "quit"
+    dom.detoxOriginBadge.textContent =
+      appData.phase === "quit"
         ? "Повна відмова"
-        : `Чисто вже ${formatMinutesToReadable(streakMinutes)}`;
+        : shiftInfo.isQuietSleepNow
+          ? "Режим сну / очищення"
+          : `Чисто ${formatMinutesToReadable(streakMinutes)}`;
     for (const item of dom.detoxEls) {
       const pct = Math.min(100, Math.floor((bio.cleanMs / item.ms) * 100));
       const pctText = `${pct}%`;
@@ -941,6 +1007,7 @@ function renderFullDashboard() {
   const now = Date.now();
   const prepMeta = getPrepStepMeta(appData, now);
   const isQuit = appData.phase === "quit";
+  const shiftInfo = prepMeta.shiftInfo;
 
   dom.prepSmokeRow.classList.toggle("hidden", isQuit);
   dom.quitSlipRow.classList.toggle("hidden", !isQuit);
@@ -961,36 +1028,35 @@ function renderFullDashboard() {
   const startOfToday = new Date(now);
   startOfToday.setHours(0, 0, 0, 0);
   const todayTs = startOfToday.getTime();
-
-  const { currency, packPrice, packSize, oldHabit } = appData.settings;
-  const pricePerStick = packSize > 0 ? packPrice / packSize : 0;
   const effectiveDailyLimit = isQuit ? 0 : prepMeta.dailyLimit;
 
-  let smokedTodayCount = 0;
+  let smokedTodayCalendar = 0;
   for (let i = appData.smokeHistory.length - 1; i >= 0; i--) {
-    if (appData.smokeHistory[i].timestamp >= todayTs) smokedTodayCount++;
+    if (appData.smokeHistory[i].timestamp >= todayTs) smokedTodayCalendar++;
     else break;
   }
 
   let urgesTodayCount = 0;
   for (let i = appData.urgeHistory.length - 1; i >= 0; i--) {
-    if (appData.urgeHistory[i].timestamp >= todayTs) urgesTodayCount++;
-    else break;
+    if (appData.urgeHistory[i].timestamp >= (shiftInfo.hasStarted ? shiftInfo.currentShiftStartTs : todayTs)) {
+      urgesTodayCount++;
+    } else {
+      break;
+    }
   }
 
   const totalUrges = appData.urgeHistory.length;
   const totalSmokes = appData.smokeHistory.length;
-  const todayDecisions = smokedTodayCount + urgesTodayCount;
+  const shiftDecisions = shiftInfo.smokedInCurrentShift + urgesTodayCount;
   const todayResiliencePct =
-    todayDecisions > 0 ? Math.round((urgesTodayCount / todayDecisions) * 100) : isQuit ? 100 : 0;
+    shiftDecisions > 0 ? Math.round((urgesTodayCount / shiftDecisions) * 100) : isQuit ? 100 : 0;
 
-  dom.urgesDefeatedValue.textContent = `${urgesTodayCount} сьогодні · ${totalUrges} всього`;
+  dom.urgesDefeatedValue.textContent = `${urgesTodayCount} за зміну · ${totalUrges} всього`;
   dom.resilienceSub.textContent =
-    todayDecisions > 0
-      ? `Стійкість сьогодні: ${todayResiliencePct}%`
+    shiftDecisions > 0
+      ? `Стійкість за зміну: ${todayResiliencePct}%`
       : "Натискайте SOS при кожній хвилі тяги";
 
-  const totalDaysTracked = Math.max(1, Math.ceil((now - appData.appStartDate) / 86400000));
   if (isQuit) {
     const quitOriginDay = appData.quitStartTime || appData.appStartDate;
     const daysSinceQuitMode = Math.max(1, Math.ceil((now - quitOriginDay) / 86400000));
@@ -1004,32 +1070,25 @@ function renderFullDashboard() {
     const cleanDaysCount = Math.max(0, daysSinceQuitMode - slipDaysSet.size);
     dom.smokedTodayLabel.textContent = "Чистих днів";
     dom.smokedTodayValue.textContent = `${cleanDaysCount} з ${daysSinceQuitMode}`;
-    dom.smokedTodayValue.classList.toggle("val-good", smokedTodayCount === 0);
-    dom.smokedTodayValue.classList.toggle("val-bad", smokedTodayCount > 0);
+    dom.smokedTodayValue.classList.toggle("val-good", smokedTodayCalendar === 0);
+    dom.smokedTodayValue.classList.toggle("val-bad", smokedTodayCalendar > 0);
     dom.smokedTodayPlanned.textContent =
-      smokedTodayCount === 0 ? "Сьогодні: 0 стіків" : `Осічок сьогодні: ${smokedTodayCount}`;
+      smokedTodayCalendar === 0 ? "Сьогодні: 0 стіків" : `Осічок сьогодні: ${smokedTodayCalendar}`;
   } else {
-    dom.smokedTodayLabel.textContent = "Сьогодні стіків";
-    dom.smokedTodayValue.textContent = `${smokedTodayCount} ${getStickPluralForm(smokedTodayCount)}`;
-    dom.smokedTodayValue.classList.toggle("val-bad", smokedTodayCount > effectiveDailyLimit);
-    dom.smokedTodayValue.classList.toggle("val-good", smokedTodayCount <= effectiveDailyLimit);
-    dom.smokedTodayPlanned.textContent = `План на день: до ${effectiveDailyLimit} шт`;
+    dom.smokedTodayLabel.textContent = "За поточну зміну";
+    dom.smokedTodayValue.textContent = `${shiftInfo.smokedInCurrentShift} ${getStickPluralForm(shiftInfo.smokedInCurrentShift)}`;
+    dom.smokedTodayValue.classList.toggle("val-bad", shiftInfo.smokedInCurrentShift > effectiveDailyLimit);
+    dom.smokedTodayValue.classList.toggle("val-good", shiftInfo.smokedInCurrentShift <= effectiveDailyLimit);
+    dom.smokedTodayPlanned.textContent = prepMeta.hasFirstStick
+      ? `Ліміт від пробудження до сну: ${effectiveDailyLimit} шт`
+      : `Ліміт 1-ї зміни: ${effectiveDailyLimit} шт`;
   }
 
-  const savedTodayVsOld = (oldHabit - smokedTodayCount) * pricePerStick;
-  const daysActive = Math.max(1, (now - appData.appStartDate) / 86400000);
-  const expectedOldHabitSticks = daysActive * oldHabit;
-  const savedTotalMoney = (expectedOldHabitSticks - totalSmokes) * pricePerStick;
-
-  dom.financialBalanceLabel.textContent = savedTodayVsOld >= 0 ? "Збережено сьогодні" : "Перевитрата сьогодні";
-  dom.financialBalanceValue.textContent = formatMoney(savedTodayVsOld, currency, true);
-  dom.financialBalanceValue.classList.toggle("val-good", savedTodayVsOld >= 0);
-  dom.financialBalanceValue.classList.toggle("val-bad", savedTodayVsOld < 0);
-  dom.allTimeSavingsSub.textContent = `За весь час: ${formatMoney(savedTotalMoney, currency, true)}`;
-
+  const processOrigin = shiftInfo.processStartTs || appData.quitStartTime || now;
+  const activeDaysExact = Math.max(1, (now - processOrigin) / 86400000);
   dom.totalSmokesAllTime.textContent = String(totalSmokes);
   dom.totalUrgesAllTime.textContent = String(totalUrges);
-  dom.avgSmokesPerDay.textContent = (totalSmokes / Math.max(1, totalDaysTracked)).toFixed(1);
+  dom.avgSmokesPerDay.textContent = totalSmokes > 0 ? (totalSmokes / activeDaysExact).toFixed(1) : "0.0";
 
   dom.storageStatusText.textContent = isStoragePersisted
     ? "Потрійний сейф · Вічне зберігання"
@@ -1044,7 +1103,7 @@ function renderFullDashboard() {
     appData.settings,
     appData.phase,
     effectiveDailyLimit,
-    appData.appStartDate
+    processOrigin
   );
   renderInsightsAndTriggers(now);
 }
@@ -1071,18 +1130,11 @@ function renderInsightsAndTriggers(now) {
   }
 
   if (triggerTotal > 0) {
-    let topKey = "habit";
-    let topVal = 0;
-    for (const [k, v] of Object.entries(triggerCounts)) {
-      if (v > topVal) {
-        topVal = v;
-        topKey = k;
-      }
-    }
-    const pct = Math.round((topVal / triggerTotal) * 100);
-    dom.topTriggerValue.textContent = `${getTriggerLabel(topKey)} (${pct}%)`;
+    const sorted = Object.entries(triggerCounts).sort((a, b) => b[1] - a[1]);
+    const topItems = sorted.slice(0, 2).map(([k, v]) => `${getTriggerLabel(k)} (${Math.round((v / triggerTotal) * 100)}%)`);
+    dom.topTriggerValue.textContent = topItems.join(" · ");
   } else {
-    dom.topTriggerValue.textContent = "Збираємо дані";
+    dom.topTriggerValue.textContent = "З'явиться після записів";
   }
 
   if (currentChartPeriod === "day") {
@@ -1187,11 +1239,8 @@ function handleUrgeDefeated(source = "manual") {
   }
 
   const now = Date.now();
-  const autoTrigger = detectSmartDefaultTrigger();
+  const autoTrigger = detectSmartDefaultTrigger(false);
   appData.onboarded = true;
-  if (!appData.baselineOriginTs) {
-    appData.baselineOriginTs = now;
-  }
   appData.urgeHistory.push({
     timestamp: now,
     source,
@@ -1202,7 +1251,7 @@ function handleUrgeDefeated(source = "manual") {
   lastRenderedArcPct = -1;
   persistState(appData, true);
   renderFullDashboard();
-  showUndoAndTriggerToast("urge", "Накат відбито (+1)", autoTrigger);
+  showUndoAndTriggerToast("urge", "Накат відбито (+1) · Чому тягнуло?", autoTrigger);
 }
 
 function handleSmoke(type = "regular") {
@@ -1210,22 +1259,31 @@ function handleSmoke(type = "regular") {
     navigator.vibrate(type === "regular" ? 35 : [45, 40, 45]);
   }
 
-  const isHeavy = type === "emergency" || type === "slip";
-  const shakeClass = isHeavy ? "tree-shake-heavy" : "tree-shake-light";
-  dom.treeContainer.classList.add(shakeClass);
-  dom.toxicCloud.classList.add("active");
-  triggerLeafFall(isHeavy ? 10 : 4, isHeavy ? "var(--crimson)" : "var(--amber)");
-
-  setTimeout(() => {
-    dom.treeContainer.classList.remove(shakeClass);
-    dom.toxicCloud.classList.remove("active");
-  }, 900);
-
   const now = Date.now();
-  const autoTrigger = detectSmartDefaultTrigger();
+  const prepMetaBefore = getPrepStepMeta(appData, now);
+  const isFirstEverStick = appData.smokeHistory.length === 0;
+  const isWakeUpStick = !isFirstEverStick && prepMetaBefore.shiftInfo.willNextStickBeWakeUp;
+
+  const isHeavy = type === "emergency" || type === "slip";
+  if (!isFirstEverStick) {
+    const shakeClass = isHeavy ? "tree-shake-heavy" : "tree-shake-light";
+    dom.treeContainer.classList.add(shakeClass);
+    dom.toxicCloud.classList.add("active");
+    triggerLeafFall(isHeavy ? 10 : 4, isHeavy ? "var(--crimson)" : "var(--amber)");
+
+    setTimeout(() => {
+      dom.treeContainer.classList.remove(shakeClass);
+      dom.toxicCloud.classList.remove("active");
+    }, 900);
+  }
+
+  const autoTrigger = detectSmartDefaultTrigger(isWakeUpStick);
   appData.onboarded = true;
+  if (isFirstEverStick) {
+    appData.prepStartDate = now;
+    appData.appStartDate = now;
+  }
   appData.lastSmokeTime = now;
-  appData.baselineOriginTs = now;
   appData.smokeHistory.push({
     timestamp: now,
     type,
@@ -1237,11 +1295,16 @@ function handleSmoke(type = "regular") {
   lastRenderedArcPct = -1;
   persistState(appData, true);
   renderFullDashboard();
-  showUndoAndTriggerToast(
-    "smoke",
-    type === "slip" ? "Осічку записано · Не беріть другий стік!" : "Стік зафіксовано · Пішла нова пауза",
-    autoTrigger
-  );
+
+  let toastTitle = "Стік записано · Оберіть причину:";
+  if (isFirstEverStick) {
+    toastTitle = "Відлік запущено! Оберіть причину 1-го стіка:";
+  } else if (isWakeUpStick) {
+    toastTitle = "З пробудженням! Запущено нову зміну:";
+  } else if (type === "slip") {
+    toastTitle = "Осічку записано · Чому зірвались?";
+  }
+  showUndoAndTriggerToast("smoke", toastTitle, autoTrigger);
 }
 
 function showUndoAndTriggerToast(kind, titleText, activeTrig) {
@@ -1255,7 +1318,7 @@ function showUndoAndTriggerToast(kind, titleText, activeTrig) {
 
   let secondsLeft = 45;
   dom.undoToastTitle.textContent = titleText;
-  dom.undoTimerText.textContent = `Вкажіть тригер або скасуйте (${secondsLeft} с)`;
+  dom.undoTimerText.textContent = `Скасувати можна ще ${secondsLeft} с`;
   dom.undoNotification.classList.add("is-visible");
 
   undoIntervalId = setInterval(() => {
@@ -1263,7 +1326,7 @@ function showUndoAndTriggerToast(kind, titleText, activeTrig) {
     if (secondsLeft <= 0) {
       hideUndoToast();
     } else {
-      dom.undoTimerText.textContent = `Вкажіть тригер або скасуйте (${secondsLeft} с)`;
+      dom.undoTimerText.textContent = `Скасувати можна ще ${secondsLeft} с`;
     }
   }, 1000);
 
@@ -1311,6 +1374,9 @@ function handleUndoAction() {
     appData.smokeHistory.length > 0
       ? appData.smokeHistory[appData.smokeHistory.length - 1].timestamp
       : null;
+  if (appData.smokeHistory.length === 0 && appData.phase === "prep") {
+    appData.prepStartDate = null;
+  }
 
   hideUndoToast();
   lastRenderedStage = -1;
@@ -1318,14 +1384,13 @@ function handleUndoAction() {
   lastRenderedArcPct = -1;
   persistState(appData, true);
   renderFullDashboard();
-  showStatusToast("Останній запис скасовано", "Прогрес та здоров'я відновлено");
+  showStatusToast("Останній запис скасовано", "Стан відновлено");
 }
 
 // --- Onboarding Wizard ---
 function openOnboardingWizard() {
   onboardingSelectedMode = appData.phase === "quit" ? "quit" : "prep";
   onboardingPrepDays = appData.settings.prepDurationDays || 14;
-  onboardingLastSmokeOffsetMin = 0;
 
   dom.onboardModePrep.classList.toggle("active", onboardingSelectedMode === "prep");
   dom.onboardModeQuit.classList.toggle("active", onboardingSelectedMode === "quit");
@@ -1334,33 +1399,22 @@ function openOnboardingWizard() {
   dom.prepDurBtns.forEach((b) => {
     b.classList.toggle("active", Number(b.dataset.days) === onboardingPrepDays);
   });
-  dom.lastSmokeBtns.forEach((b) => {
-    b.classList.toggle("active", Number(b.dataset.offset) === 0);
-  });
 
   dom.onboardOldHabit.value = appData.settings.oldHabit || 20;
   dom.onboardPackPrice.value = appData.settings.packPrice || 135;
   dom.onboardCurrency.value = appData.settings.currency || "UAH";
-  dom.onboardSleepStart.value = appData.settings.sleepStart || "23:30";
-  dom.onboardWakeUp.value = appData.settings.wakeUp || "07:30";
   dom.onboardReasonInput.value = appData.personalReason || DEFAULT_REASON;
   dom.onboardingModal.showModal();
 }
 
 function completeOnboarding() {
   const now = Date.now();
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
-
   const oldHabit = Math.max(1, Math.round(Number(dom.onboardOldHabit.value) || 20));
   const packPrice = Math.max(0, Number(dom.onboardPackPrice.value) || 135);
   const currency = ["UAH", "USD", "EUR"].includes(dom.onboardCurrency.value)
     ? dom.onboardCurrency.value
     : "UAH";
-  const sleepStart = normalizeTimeStr(dom.onboardSleepStart.value, "23:30");
-  const wakeUp = normalizeTimeStr(dom.onboardWakeUp.value, "07:30");
   const reason = dom.onboardReasonInput.value.trim().slice(0, 90) || DEFAULT_REASON;
-  const originTs = now - onboardingLastSmokeOffsetMin * 60000;
 
   appData.onboarded = true;
   appData.personalReason = reason;
@@ -1368,21 +1422,16 @@ function completeOnboarding() {
   appData.settings.packPrice = packPrice;
   appData.settings.currency = currency;
   appData.settings.prepDurationDays = onboardingPrepDays;
-  appData.settings.sleepStart = sleepStart;
-  appData.settings.wakeUp = wakeUp;
-
-  // Start clock immediately without forcing user to smoke a stick!
-  if (!appData.lastSmokeTime) {
-    appData.baselineOriginTs = originTs;
-  }
 
   if (onboardingSelectedMode === "quit") {
     appData.phase = "quit";
-    appData.quitStartTime = appData.lastSmokeTime || originTs;
+    appData.quitStartTime = appData.lastSmokeTime || now;
+    appData.appStartDate = appData.smokeHistory.length > 0 ? appData.smokeHistory[0].timestamp : now;
   } else {
     appData.phase = "prep";
     if (appData.smokeHistory.length === 0) {
-      appData.prepStartDate = startOfToday.getTime();
+      appData.prepStartDate = null;
+      appData.lastSmokeTime = null;
     }
   }
 
@@ -1396,12 +1445,18 @@ function completeOnboarding() {
     renderFullDashboard();
   });
   renderFullDashboard();
-  showStatusToast(
-    onboardingSelectedMode === "quit"
-      ? "Режим 0 стіків запущено"
-      : `${onboardingPrepDays}-денний план стартував`,
-    "Відлік паузи та відновлення вже тікає — курити не потрібно"
-  );
+
+  if (onboardingSelectedMode === "quit") {
+    showStatusToast("Режим 0 стіків запущено", "Відлік відновлення вже працює");
+  } else if (appData.smokeHistory.length === 0) {
+    showStatusToast(
+      "План налаштовано",
+      "Таймер і відлік курсу почнуться після першого зафіксованого вами стіка",
+      "",
+      null,
+      5500
+    );
+  }
 }
 
 // --- Phase Transition & ACT Friction Shield ---
@@ -1431,7 +1486,6 @@ function activateQuitPhase(mode = "fresh") {
     appData.quitStartTime = origin;
   } else {
     appData.quitStartTime = now;
-    appData.baselineOriginTs = now;
   }
 
   if (dom.quitLaunchModal.open) dom.quitLaunchModal.close();
@@ -1768,9 +1822,6 @@ function populateSettingsForm() {
   dom.packSize.value = s.packSize;
   dom.oldHabit.value = s.oldHabit;
   dom.prepDurationSelect.value = String(s.prepDurationDays || 14);
-  dom.sleepStartInput.value = s.sleepStart || "23:30";
-  dom.wakeUpInput.value = s.wakeUp || "07:30";
-  dom.morningBufferInput.value = s.morningBufferMinutes ?? 45;
   dom.autoStepProtocolToggle.checked = Boolean(s.autoStepProtocol);
   dom.desiredDailySticks.value = s.desiredDailySticks;
   dom.smokeIntervalMinutes.value = s.smokeIntervalMinutes;
@@ -1793,20 +1844,14 @@ function closeSettingsModal() {
 function handleSaveSettings() {
   const dur = Number(dom.prepDurationSelect.value);
   appData.onboarded = true;
-  if (!appData.baselineOriginTs) {
-    appData.baselineOriginTs = Date.now();
-  }
   appData.personalReason = dom.personalReasonSetting.value.trim().slice(0, 90) || DEFAULT_REASON;
   appData.settings = {
     ...appData.settings,
     currency: ["UAH", "USD", "EUR"].includes(dom.currencySelect.value) ? dom.currencySelect.value : "UAH",
     packPrice: Math.max(0, Number(dom.packPrice.value) || 0),
     packSize: Math.max(1, Math.round(Number(dom.packSize.value) || 20)),
-    oldHabit: Math.max(0, Math.round(Number(dom.oldHabit.value) || 0)),
+    oldHabit: Math.max(1, Math.round(Number(dom.oldHabit.value) || 20)),
     prepDurationDays: [7, 14, 21].includes(dur) ? dur : 14,
-    sleepStart: normalizeTimeStr(dom.sleepStartInput.value, "23:30"),
-    wakeUp: normalizeTimeStr(dom.wakeUpInput.value, "07:30"),
-    morningBufferMinutes: Math.max(0, Math.min(120, Math.round(Number(dom.morningBufferInput.value) || 0))),
     autoStepProtocol: Boolean(dom.autoStepProtocolToggle.checked),
     desiredDailySticks: Math.max(0, Math.round(Number(dom.desiredDailySticks.value) || 0)),
     smokeIntervalMinutes: Math.max(5, Math.round(Number(dom.smokeIntervalMinutes.value) || 90)),
@@ -1817,7 +1862,7 @@ function handleSaveSettings() {
   persistState(appData, true);
   closeSettingsModal();
   renderFullDashboard();
-  showStatusToast("Збережено", "Графік сну, тривалість курсу та параметри оновлено");
+  showStatusToast("Збережено", "Параметри курсу та економіки оновлено");
 }
 
 function handleExportBackup() {
@@ -2058,12 +2103,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     btn.addEventListener("click", () => {
       onboardingPrepDays = Number(btn.dataset.days) || 14;
       dom.prepDurBtns.forEach((b) => b.classList.toggle("active", b === btn));
-    });
-  });
-  dom.lastSmokeBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      onboardingLastSmokeOffsetMin = Number(btn.dataset.offset) || 0;
-      dom.lastSmokeBtns.forEach((b) => b.classList.toggle("active", b === btn));
     });
   });
   dom.reasonPresets.forEach((chip) => {

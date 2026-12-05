@@ -497,6 +497,7 @@ export function renderSmokeChart(
   const currency = settings.currency || "UAH";
   const pricePerStick = packPrice / packSize;
 
+  const nowMs = Date.now();
   const isSavingsMoneyMode = mode === "money" && phase === "quit";
   const moneyVals = regularCounts.map((reg, idx) => {
     const smoked = reg + emergencyCounts[idx];
@@ -505,8 +506,17 @@ export function renderSmokeChart(
     }
     if (!activeSlotFlags[idx]) return 0;
     let baselineSticks = oldHabit;
-    if (period === "day") baselineSticks = oldHabit / 8;
-    else if (period === "all") baselineSticks = oldHabit * 30;
+    if (period === "day") {
+      baselineSticks = oldHabit / 8;
+    } else if (period === "week" && idx === regularCounts.length - 1) {
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const effectiveStart = Math.max(todayStart.getTime(), appStartDate || 0);
+      const dayFraction = Math.max(0, Math.min(1, (nowMs - effectiveStart) / 86400000));
+      baselineSticks = oldHabit * dayFraction;
+    } else if (period === "all") {
+      baselineSticks = oldHabit * 30;
+    }
     return Math.max(0, (baselineSticks - smoked) * pricePerStick);
   });
 

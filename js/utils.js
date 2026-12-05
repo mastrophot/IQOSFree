@@ -30,12 +30,20 @@ export function getDayPluralForm(number) {
 }
 
 export const TRIGGER_LABELS = {
+  wake: "Прокинувся",
+  coffee: "Кава / чай",
+  work: "Робота / пауза",
   stress: "Стрес / тривога",
-  work: "Робота / фокус",
-  coffee: "Кава / ранок",
   meal: "Після їжі",
-  habit: "Автоматизм",
+  boredom: "Нудьга / стрічка",
+  bed: "Перед сном",
+  wc: "Вбиральня",
+  alcohol: "Компанія / алко",
+  road: "Дорога / вулиця",
+  habit: "На автоматі",
 };
+
+export const VALID_TRIGGERS = Object.keys(TRIGGER_LABELS);
 
 export function getTriggerLabel(key) {
   return TRIGGER_LABELS[key] || TRIGGER_LABELS.habit;
