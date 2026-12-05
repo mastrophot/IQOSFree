@@ -22,10 +22,10 @@
 
     <link
       rel="icon"
-      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2216%22 fill=%22%23071422%22/><rect x=%223%22 y=%223%22 width=%2258%22 height=%2258%22 rx=%2213%22 fill=%22none%22 stroke=%22%2334d399%22 stroke-opacity=%220.45%22 stroke-width=%222%22/><path d=%22M32 14C21 23 18 33 22 42c3 6 9 8 10 8v6h0v-6c7-1 13-7 13-16 0-8-5-14-13-20z%22 fill=%22none%22 stroke=%22%2334d399%22 stroke-width=%223.5%22 stroke-linejoin=%22round%22/><path d=%22M32 22v28%22 stroke=%22%2334d399%22 stroke-width=%223%22 stroke-linecap=%22round%22/></svg>"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2216%22 fill=%22%23071422%22/><rect x=%223%22 y=%223%22 width=%2258%22 height=%2258%22 rx=%2213%22 fill=%22none%22 stroke=%22%2334d399%22 stroke-opacity=%220.45%22 stroke-width=%222%22/><path d=%22M32 13v17M32 25l-6 5M32 25l6 5M27 21c-8 1-13 9-13 20 0 6 4 9 9 9 4 0 6-3 6-8V27M37 21c8 1 13 9 13 20 0 6-4 9-9 9-4 0-6-3-6-8V27%22 fill=%22none%22 stroke=%22%2334d399%22 stroke-width=%223%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/></svg>"
     />
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
-    <link rel="manifest" href="manifest.json?v=2" />
+    <link rel="manifest" href="manifest.json?v=3" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -34,21 +34,21 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=16" />
-    <script type="module" src="js/app.js?v=17"></script>
+    <link rel="stylesheet" href="style.css?v=20" />
+    <script type="module" src="js/app.js?v=20"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
 
     <main id="appShell" class="app-shell">
-      <!-- Primary Column: Step Guide, Bio-Stage & Clean Controls -->
+      <!-- Primary Column: Step Guide, Botanical Lungs & Single Smart Control -->
       <section class="col-primary" aria-label="Стан та дії">
         <div class="chassis-card">
           <header class="top-bar">
             <div class="brand-group">
               <div class="brand-row">
                 <h1 class="brand-title">IQOSFree</h1>
-                <span class="version-pill">v5.3</span>
+                <span class="version-pill">v6.0</span>
               </div>
               <button type="button" id="storageStatusBtn" class="status-row status-btn" title="Відкрити сейф даних">
                 <span class="status-dot" aria-hidden="true"></span>
@@ -88,8 +88,8 @@
           <!-- Clean Step Guide Banner -->
           <div class="step-guide-card">
             <div class="step-guide-copy">
-              <span id="stepTitleText" class="step-guide-title">Крок 1 з 2 · День 1/5 (пауза 90 хв)</span>
-              <span id="stepSubText" class="step-guide-sub">Заборона на IQOS у ліжку й за комп'ютером</span>
+              <span id="stepTitleText" class="step-guide-title">Крок 1 · План розширення пауз</span>
+              <span id="stepSubText" class="step-guide-sub">Сон визначається автоматично за довгою паузою</span>
             </div>
             <button type="button" id="launchQuitCta" class="step-cta-btn">
               До 0 стіків →
@@ -99,7 +99,7 @@
             </button>
           </div>
 
-          <!-- Pure OLED Bio-Core Stage -->
+          <!-- Pure OLED Botanical Lungs Stage -->
           <div class="hero-stage">
             <div id="treeContainer">
               <svg class="tree-ring-svg" viewBox="0 0 220 220" aria-hidden="true">
@@ -110,19 +110,19 @@
               <div class="heal-glow" id="healGlow"></div>
               <img
                 id="treeImage"
-                src="assets/tree_1.webp"
+                src="assets/lungs_1.webp"
                 width="200"
                 height="200"
-                alt="Дерево відновлення організму"
+                alt="Ботанічні легені відновлення організму"
               />
             </div>
 
             <div class="tree-badges">
-              <span id="growthStage" class="meta-pill">Стадія 1/5 · Паросток</span>
-              <span id="healthValue" class="meta-pill hp-good">Здоров'я: 100%</span>
+              <span id="growthStage" class="meta-pill">Стадія 1/5 · Бронхіальні пагони</span>
+              <span id="healthValue" class="meta-pill hp-good">Тонус легень: 100%</span>
             </div>
             <span id="nextMilestoneCaption" class="milestone-caption">
-              Дотримуйтесь таймера пауз і тренуйте SOS
+              Відлік стартує після першого зафіксованого стіка
             </span>
 
             <div class="timer-readout">
@@ -131,40 +131,15 @@
             </div>
           </div>
 
-          <!-- Uncluttered Action Deck -->
+          <!-- Single Unified Smart Action Deck -->
           <div class="action-deck">
-            <div class="positive-actions-row">
-              <button type="button" id="sosButton" class="btn-sos">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M9.59 4.59A2 2 0 1 1 11 8H2"></path>
-                  <path d="M12.59 19.41A2 2 0 1 0 14 16H2"></path>
-                  <path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2"></path>
-                </svg>
-                <span>Накат тяги · SOS</span>
-              </button>
-
-              <button type="button" id="urgeWinButton" class="btn-urge-win">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polyline points="20 6 9 17 4 12"></polyline>
-                </svg>
-                <span>Відбив сам +1</span>
+            <div id="prepSmokeRow" class="smoke-single-row">
+              <button type="button" id="smokeButton" class="btn-smoke-unified is-ready">
+                <span class="btn-main-label" id="smokeButtonLabel">Перший стік · Почати відлік</span>
+                <span class="btn-sub-label" id="smokeButtonSub">Запустить таймер паузи</span>
               </button>
             </div>
 
-            <!-- Phase 1 Controls -->
-            <div id="prepSmokeRow" class="smoke-controls-row">
-              <button type="button" id="smokeButton" class="btn-smoke-regular">
-                <span class="btn-main-label" id="smokeButtonLabel">Стік за таймером</span>
-                <span class="btn-sub-label" id="smokeButtonSub">За графіком пауз</span>
-              </button>
-
-              <button type="button" id="emergencySmokeButton" class="btn-smoke-emergency">
-                <span class="btn-main-label">Поза таймером</span>
-                <span class="btn-sub-label">Достроковий стік</span>
-              </button>
-            </div>
-
-            <!-- Phase 2 Guarded Slip Control -->
             <div id="quitSlipRow" class="quit-slip-row hidden">
               <button type="button" id="quitSlipButton" class="btn-slip-guarded">
                 Сталася осічка (увімкнути стоп-кран)
@@ -176,27 +151,27 @@
         <!-- 4 Clean KPI Cards -->
         <div class="kpi-grid">
           <div class="kpi-cell">
-            <span class="kpi-label">Час без нікотину</span>
-            <span id="smokeFreeStreak" class="kpi-value val-cyan">0 хвилин</span>
+            <span id="streakCardLabel" class="kpi-label">Час без стіка</span>
+            <span id="smokeFreeStreak" class="kpi-value val-cyan">Чекає 1-й стік</span>
             <span class="kpi-sub">Рекорд: <strong id="longestSmokeFreeStreak">0 годин</strong></span>
           </div>
 
           <div class="kpi-cell">
-            <span class="kpi-label">Відбито накатів</span>
-            <span id="urgesDefeatedValue" class="kpi-value val-good">0 сьогодні · 0 всього</span>
-            <span id="resilienceSub" class="kpi-sub">Натискайте SOS при тязі</span>
+            <span id="rhythmCardLabel" class="kpi-label">Середня пауза</span>
+            <span id="rhythmCardValue" class="kpi-value val-cyan">Ціль 90 хв</span>
+            <span id="rhythmCardSub" class="kpi-sub">Дисципліна за графіком</span>
           </div>
 
           <div class="kpi-cell">
-            <span id="smokedTodayLabel" class="kpi-label">Сьогодні стіків</span>
+            <span id="smokedTodayLabel" class="kpi-label">За поточну зміну</span>
             <span id="smokedTodayValue" class="kpi-value val-good">0 стіків</span>
-            <span id="smokedTodayPlanned" class="kpi-sub">План на день: до 12 шт</span>
+            <span id="smokedTodayPlanned" class="kpi-sub">Ліміт від пробудження до сну</span>
           </div>
 
           <div class="kpi-cell">
-            <span id="financialBalanceLabel" class="kpi-label">Збережено сьогодні</span>
-            <span id="financialBalanceValue" class="kpi-value val-good">+0.00 ₴</span>
-            <span id="allTimeSavingsSub" class="kpi-sub">За весь час: +0.00 ₴</span>
+            <span id="financialBalanceLabel" class="kpi-label">Витрати за зміну</span>
+            <span id="financialBalanceValue" class="kpi-value val-good">0.00 ₴</span>
+            <span id="allTimeSavingsSub" class="kpi-sub">Баланс економії: +0.00 ₴</span>
           </div>
         </div>
       </section>
@@ -211,7 +186,7 @@
               </svg>
               Біологічне відновлення (до 6 тижнів)
             </h2>
-            <span id="detoxOriginBadge" class="mini-status-pill">Готово до старту</span>
+            <span id="detoxOriginBadge" class="mini-status-pill">Старт після 1-го стіка</span>
           </div>
 
           <div class="detox-list">
@@ -273,13 +248,13 @@
                 <line x1="12" y1="20" x2="12" y2="4"></line>
                 <line x1="6" y1="20" x2="6" y2="14"></line>
               </svg>
-              Графік стійкості та тригерів
+              Динаміка пауз, витрат і тригерів
             </h2>
 
             <div class="segmented-controls">
               <div class="seg-group" id="statsModeToggle" role="group" aria-label="Режим графіка">
-                <button type="button" data-mode="sticks" class="seg-btn mode-btn active">Баланс</button>
-                <button type="button" data-mode="urges" class="seg-btn mode-btn">Відбито</button>
+                <button type="button" data-mode="sticks" class="seg-btn mode-btn active">Стіки</button>
+                <button type="button" data-mode="intervals" class="seg-btn mode-btn">Паузи</button>
                 <button type="button" data-mode="money" class="seg-btn mode-btn">Гроші</button>
               </div>
 
@@ -293,22 +268,22 @@
 
           <div class="stats-summary-strip">
             <span>Стіків: <strong id="totalSmokesAllTime">0</strong></span>
-            <span>Відбито: <strong id="totalUrgesAllTime" class="text-cyan">0</strong></span>
+            <span>Вчасно: <strong id="onScheduleRateVal" class="text-cyan">—</strong></span>
             <span>Сер/добу: <strong id="avgSmokesPerDay">0.0</strong></span>
           </div>
 
           <div class="chart-container">
-            <canvas id="smokeChart" aria-label="Графік стіків та відбитих накатів"></canvas>
+            <canvas id="smokeChart" aria-label="Графік стіків, середніх пауз та фінансів"></canvas>
           </div>
 
           <div id="insightsSection" class="insights-box">
             <div class="insights-dual-row">
               <div class="insight-pill-card">
-                <span id="insightsTitle" class="insights-label">Пікове вікно тяги</span>
+                <span id="insightsTitle" class="insights-label">Пікове вікно куріння</span>
                 <span id="peakHourValue" class="insights-peak">Збираємо дані</span>
               </div>
               <div class="insight-pill-card">
-                <span class="insights-label">Топ причин тяги</span>
+                <span class="insights-label">Топ причин куріння</span>
                 <span id="topTriggerValue" class="insights-peak text-amber">З'явиться після записів</span>
               </div>
             </div>
@@ -322,7 +297,7 @@
     <!-- First-Time Intuitive Onboarding Wizard -->
     <dialog id="onboardingModal" class="modal-sheet" aria-labelledby="onboardTitle">
       <div class="onboard-header">
-        <span class="version-pill">Науковий протокол SGR + ACT</span>
+        <span class="version-pill">Клінічний протокол SGR + Фармакокінетика</span>
         <h2 id="onboardTitle" class="modal-title onboard-title">Налаштуйте свій старт за 15 секунд</h2>
         <p class="onboard-lead">
           Без реєстрацій та серверів. Увесь прогрес зберігається приватно у потрійному сховищі вашого телефона.
@@ -339,7 +314,7 @@
 
           <button type="button" id="onboardModeQuit" class="onboard-mode-card">
             <span class="mode-card-title">0 стіків прямо зараз</span>
-            <span class="mode-card-desc">Фінальний стік уже позаду — вмикаємо секундомір свободи та відновлення мозку.</span>
+            <span class="mode-card-desc">Фінальний стік уже позаду — вмикаємо секундомір свободи та відновлення рецепторів.</span>
           </button>
         </div>
 
@@ -357,7 +332,7 @@
       </div>
 
       <div class="onboard-section">
-        <span class="onboard-step-label">2. Звична норма для чесного розрахунку витрат і економії</span>
+        <span class="onboard-step-label">2. Звична норма для розрахунку навантаження та економії</span>
         <div class="onboard-inputs-row">
           <label class="compact-field">
             <span>Стіків/день</span>
@@ -379,11 +354,11 @@
       </div>
 
       <div class="onboard-section">
-        <span class="onboard-step-label">3. Головна причина кинути (покажемо під час тяги)</span>
+        <span class="onboard-step-label">3. Головна причина кинути (якір мотивації)</span>
         <div class="reason-presets-row">
           <button type="button" class="reason-preset active" data-reason="Чиста голова, здорові судини і свобода від девайса">Здоров'я й судини</button>
           <button type="button" class="reason-preset" data-reason="Зіскочити з повідка IQOS і не шукати стіки в тривогу">Свобода від повідка</button>
-          <button type="button" class="reason-preset" data-reason="Більше енергії, спокійний сон і 4 000+ ₴/міс у кишені">Енергія та гроші</button>
+          <button type="button" class="reason-preset" data-reason="Більше енергії, спокійний сон і вільні гроші щомісяця">Енергія та гроші</button>
         </div>
         <input
           type="text"
@@ -404,7 +379,7 @@
     <dialog id="quitLaunchModal" class="modal-sheet confirm-sheet" aria-labelledby="quitLaunchTitle">
       <h3 id="quitLaunchTitle" class="modal-title">Перехід до Повної відмови</h3>
       <p class="confirm-desc">
-        Підготовчий етап завершено: відкриваються всі 5 стадій дерева до 6 тижнів нейроадаптації. Фізично приберіть девайс і пачки з дому сьогодні.
+        Відкриваються фінальні стадії відновлення легень та 6-тижнева нормалізація рецепторів мозку. Фізично приберіть девайс і пачки з дому сьогодні.
       </p>
       <div class="stack-actions">
         <button type="button" id="quitKeepStreakBtn" class="btn-primary-save hidden">
@@ -412,8 +387,8 @@
           <span id="quitKeepStreakSub" class="btn-sub-dark">Продовжити вже накопичені години без нікотину</span>
         </button>
 
-        <button type="button" id="quitFreshNowBtn" class="btn-sos">
-          <span>Останній стік був щойно · Старт з 00:00</span>
+        <button type="button" id="quitFreshNowBtn" class="btn-utility btn-accent-border">
+          Останній стік був щойно · Старт з 00:00
         </button>
 
         <button type="button" id="quitCancelBtn" class="btn-utility">
@@ -422,22 +397,19 @@
       </div>
     </dialog>
 
-    <!-- ACT Friction Shield Modal -->
+    <!-- Stop-Valve Friction Shield Modal (Phase 2) -->
     <dialog id="slipShieldModal" class="modal-sheet confirm-sheet" aria-labelledby="slipShieldTitle">
       <h3 id="slipShieldTitle" class="modal-title text-amber">Стоп-кран перед осічкою</h3>
       <p id="slipAnchorQuote" class="anchor-quote-box">Ваш якір: «Свобода від девайса»</p>
       <p id="slipShieldStreakText" class="confirm-desc">
-        Гостра хвиля тяги живе лише 60–90 секунд і спадає сама, навіть якщо нічого не курити.
+        Гостра біохімічна хвиля тяги спадає сама за 60–90 секунд, якщо не підкидати нікотин.
       </p>
       <div class="stack-actions">
-        <button type="button" id="slipRescueSosBtn" class="btn-sos">
-          <span>Перечекати хвилю · Ввімкнути SOS (60с)</span>
+        <button type="button" id="slipHoldStreakBtn" class="btn-primary-save btn-no-margin">
+          Закрити і зберегти серію
         </button>
         <button type="button" id="slipConfirmBtn" class="btn-danger-outline">
           Стік уже викурено · Записати осічку
-        </button>
-        <button type="button" id="slipCancelBtn" class="btn-utility">
-          Закрити
         </button>
       </div>
     </dialog>
@@ -477,7 +449,7 @@
               type="text"
               id="pasteRecoveryInput"
               class="reason-text-input"
-              placeholder="Вставте код IQOS5:... для відновлення"
+              placeholder="Вставте код IQOS6:... / IQOS5:..."
             />
             <button type="button" id="restoreFromCodeBtn" class="btn-utility">
               Відновити
@@ -487,11 +459,11 @@
 
         <div class="widget-option-card">
           <div class="widget-card-top">
-            <span class="widget-card-title">2. Кнопки та статус на екрані Android</span>
+            <span class="widget-card-title">2. Ярлики та статус на екрані Android</span>
             <span class="meta-pill">Без сторонніх APK</span>
           </div>
           <p class="widget-card-desc">
-            Додайте сайт на головний екран через Chrome — це вмикає вічний захист пам'яті в ОС і дозволяє затиснути іконку пальцем, щоб витягнути кнопки <strong>Покурив стік</strong>, <strong>SOS дихання</strong> та <strong>Втримався +1</strong> прямо на робочий стіл.
+            Додайте сайт на головний екран через Chrome — це вмикає вічний захист пам'яті в ОС і дозволяє затиснути іконку пальцем, щоб витягнути кнопку <strong>Покурив стік</strong>, <strong>Статистика пауз</strong> або <strong>Сейф даних</strong> прямо на робочий стіл.
           </p>
           <button type="button" id="installPwaFromVaultBtn" class="btn-utility btn-full">
             Додати іконку та ярлики на головний екран
@@ -517,7 +489,7 @@
 
       <div class="settings-list">
         <div class="setting-col-box">
-          <label for="personalReasonSetting" class="setting-label">Ваш якір мотивації (показується при тязі)</label>
+          <label for="personalReasonSetting" class="setting-label">Ваш якір мотивації</label>
           <input type="text" id="personalReasonSetting" maxlength="90" class="reason-text-input" />
         </div>
 
@@ -565,7 +537,7 @@
         <div class="setting-row">
           <div class="setting-meta">
             <label for="prepDurationSelect" class="setting-label">Тривалість плавного курсу</label>
-            <span class="setting-hint">Сон визначається автоматично за довгою паузою</span>
+            <span class="setting-hint">Зміна курсу зберігає всю поточну серію й історію</span>
           </div>
           <select id="prepDurationSelect" class="setting-select">
             <option value="7">7 днів</option>
@@ -631,63 +603,24 @@
       </div>
     </dialog>
 
-    <!-- Fullscreen OLED Urge Surfing Modal (ACT Acceptance + HRV 0.1Hz Breathing) -->
-    <dialog id="breatheModal" class="breathe-dialog" aria-labelledby="breatheHeading">
-      <div class="breathe-inner">
-        <div class="breathe-dur-switch" role="group" aria-label="Тривалість дихання">
-          <button type="button" id="breatheDur60" class="seg-btn active">60 с · Звичайна хвиля</button>
-          <button type="button" id="breatheDur180" class="seg-btn">3 хв · Гострий стрес / тривога</button>
-        </div>
-
-        <h3 id="breatheHeading" class="breathe-heading">Спостерігай хвилю тяги</h3>
-        <p id="breatheAnchorText" class="breathe-anchor">«Чиста голова, здорові судини і свобода від девайса»</p>
-
-        <div class="breathe-stage">
-          <div class="breathe-ring-guide" aria-hidden="true"></div>
-          <div id="breatheCircle" class="breathe-circle">
-            <span id="breatheText" class="breathe-phase">Вдих · 5с</span>
-          </div>
-        </div>
-
-        <div id="breatheTimer" class="breathe-countdown">60</div>
-
-        <div class="grounding-row" aria-label="Швидкі фізичні дії">
-          <button type="button" class="grounding-chip">Холодна вода</button>
-          <button type="button" class="grounding-chip">20 присідань</button>
-          <button type="button" class="grounding-chip">М'ята / жуйка</button>
-        </div>
-
-        <div class="breathe-actions">
-          <button type="button" id="finishBreatheWinBtn" class="btn-primary-save">
-            Тяга спала · Записати перемогу (+1)
-          </button>
-          <button type="button" id="closeBreatheBtn" class="btn-utility btn-full">
-            Закрити
-          </button>
-        </div>
-      </div>
-    </dialog>
-
-    <!-- Undo + Non-Intrusive Trigger Tag Toast -->
+    <!-- Undo + Non-Intrusive 9-Motive Trigger Toast -->
     <div id="undoNotification" class="floating-toast toast-with-triggers" role="status" aria-live="polite">
       <div class="toast-top-line">
         <div class="toast-info">
           <span id="undoToastTitle" class="toast-title">Зафіксовано</span>
-          <span id="undoTimerText" class="toast-sub">Вкажіть тригер або скасуйте</span>
+          <span id="undoTimerText" class="toast-sub">Вкажіть причину або скасуйте</span>
         </div>
         <button type="button" id="undoActionBtn" class="toast-btn">Скасувати</button>
       </div>
-      <div class="toast-triggers-row" aria-label="Причина куріння або тяги">
+      <div class="toast-triggers-row" aria-label="Причина викуреного стіка">
+        <button type="button" class="toast-trig-btn" data-trigger="craving">Тяга / за графіком</button>
         <button type="button" class="toast-trig-btn" data-trigger="wake">Прокинувся</button>
-        <button type="button" class="toast-trig-btn" data-trigger="coffee">Кава / чай</button>
-        <button type="button" class="toast-trig-btn" data-trigger="work">Робота / пауза</button>
-        <button type="button" class="toast-trig-btn" data-trigger="stress">Стрес / тривога</button>
         <button type="button" class="toast-trig-btn" data-trigger="meal">Після їжі</button>
-        <button type="button" class="toast-trig-btn" data-trigger="boredom">Нудьга / стрічка</button>
+        <button type="button" class="toast-trig-btn" data-trigger="stress">Стрес / тривога</button>
+        <button type="button" class="toast-trig-btn" data-trigger="boredom">Від нудьги</button>
+        <button type="button" class="toast-trig-btn" data-trigger="focus">Перемкнути голову</button>
+        <button type="button" class="toast-trig-btn" data-trigger="reward">Видихнути / пауза</button>
         <button type="button" class="toast-trig-btn" data-trigger="bed">Перед сном</button>
-        <button type="button" class="toast-trig-btn" data-trigger="wc">Вбиральня</button>
-        <button type="button" class="toast-trig-btn" data-trigger="alcohol">Компанія / алко</button>
-        <button type="button" class="toast-trig-btn" data-trigger="road">Дорога / вулиця</button>
         <button type="button" class="toast-trig-btn" data-trigger="habit">На автоматі</button>
       </div>
     </div>
@@ -696,7 +629,7 @@
     <div id="pwaInstallBanner" class="floating-toast" role="region" aria-label="Встановлення застосунку">
       <div class="toast-info">
         <span class="toast-title">Додати IQOSFree на екран</span>
-        <span class="toast-sub">Вічний захист прогресу та ярлики SOS</span>
+        <span class="toast-sub">Вічний захист прогресу та ярлик швидкої дії</span>
       </div>
       <div class="toast-actions">
         <button type="button" id="pwaInstallBtn" class="toast-btn">Додати</button>

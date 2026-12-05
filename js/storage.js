@@ -126,11 +126,10 @@ function readLsJson(key) {
 function scoreStateRichness(candidate) {
   if (!candidate || typeof candidate !== "object") return -1;
   const smokes = Array.isArray(candidate.smokeHistory) ? candidate.smokeHistory.length : 0;
-  const urges = Array.isArray(candidate.urgeHistory) ? candidate.urgeHistory.length : 0;
   const onboarded = candidate.onboarded ? 1 : 0;
   const quitBonus = candidate.phase === "quit" && candidate.quitStartTime ? 2 : 0;
   const updated = Number(candidate.updatedAt) || 0;
-  return (smokes + urges + onboarded + quitBonus) * 1e13 + updated;
+  return (smokes + onboarded + quitBonus) * 1e13 + updated;
 }
 
 export function loadFastSyncState(sanitizeFn) {
@@ -190,7 +189,7 @@ export async function saveToAllVaults(state, bumpTimestamp = true) {
   try {
     const serialized = JSON.stringify(state);
     localStorage.setItem(LS_PRIMARY_KEY, serialized);
-    if (state.onboarded || state.smokeHistory.length > 0 || state.urgeHistory.length > 0) {
+    if (state.onboarded || (Array.isArray(state.smokeHistory) && state.smokeHistory.length > 0)) {
       localStorage.setItem(LS_BACKUP_KEY, serialized);
     }
   } catch (err) {
@@ -233,20 +232,20 @@ export async function requestPersistentStorageProtection() {
 }
 
 export function encodeRecoveryString(state) {
-  const payload = JSON.stringify({ schema: "iqosfree-v5", data: state });
+  const payload = JSON.stringify({ schema: "iqosfree-v6", data: state });
   const bytes = new TextEncoder().encode(payload);
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return `IQOS5:${btoa(binary)}`;
+  return `IQOS6:${btoa(binary)}`;
 }
 
 export function decodeRecoveryInput(rawText) {
   const trimmed = String(rawText || "").trim();
   if (!trimmed) throw new Error("Empty input");
 
-  if (trimmed.startsWith("IQOS5:")) {
+  if (trimmed.startsWith("IQOS6:") || trimmed.startsWith("IQOS5:")) {
     const b64 = trimmed.slice(6).trim();
     const binary = atob(b64);
     const bytes = new Uint8Array(binary.length);

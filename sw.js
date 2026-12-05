@@ -1,26 +1,26 @@
-const CACHE_NAME = "iqosfree-v5.3.1";
+const CACHE_NAME = "iqosfree-v6.0.0";
 const USER_VAULT_CACHE = "iqosfree-user-vault-preserve";
 
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
-  "./style.css?v=16",
-  "./manifest.json?v=2",
-  "./js/app.js?v=17",
-  "./js/storage.js?v=16",
-  "./js/utils.js",
-  "./js/charts.js?v=16",
+  "./style.css?v=20",
+  "./manifest.json?v=3",
+  "./js/app.js?v=20",
+  "./js/storage.js?v=20",
+  "./js/utils.js?v=20",
+  "./js/charts.js?v=20",
   "./assets/bg-forest.webp",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
-  "./assets/icons/shortcut-smoke.png?v=2",
-  "./assets/icons/shortcut-sos.png?v=2",
-  "./assets/icons/shortcut-win.png?v=2",
-  "./assets/tree_1.webp",
-  "./assets/tree_2.webp",
-  "./assets/tree_3.webp",
-  "./assets/tree_4.webp",
-  "./assets/tree_5.webp",
+  "./assets/icons/shortcut-smoke.png?v=3",
+  "./assets/icons/shortcut-stats.png?v=3",
+  "./assets/icons/shortcut-win.png?v=3",
+  "./assets/lungs_1.webp",
+  "./assets/lungs_2.webp",
+  "./assets/lungs_3.webp",
+  "./assets/lungs_4.webp",
+  "./assets/lungs_5.webp",
 ];
 
 self.addEventListener("install", (event) => {
@@ -103,15 +103,8 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("notificationclick", (event) => {
-  const action = event.action || "";
   event.notification.close();
-
-  const targetUrl =
-    action === "sos"
-      ? "./?action=sos"
-      : action === "urge_win"
-        ? "./?action=urge_win"
-        : "./";
+  const targetUrl = "./";
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {

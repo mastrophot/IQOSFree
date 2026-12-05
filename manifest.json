@@ -1,7 +1,7 @@
 {
   "name": "IQOSFree — Свідома відмова від стіків",
   "short_name": "IQOSFree",
-  "description": "Науковий трекер свідомої відмови від стіків без медикаментів: адаптивні паузи, дихання SOS та потрійний сейф даних.",
+  "description": "Науковий трекер свідомої відмови від стіків без медикаментів: адаптивні паузи SGR, фармакокінетика нікотину та потрійний сейф даних.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -26,11 +26,11 @@
     {
       "name": "Покурив стік",
       "short_name": "Покурив стік",
-      "description": "Швидко записати викурений стік і запустити таймер паузи",
+      "description": "Зафіксувати викурений стік в один дотик і запустити паузу",
       "url": "./?action=smoke",
       "icons": [
         {
-          "src": "assets/icons/shortcut-smoke.png?v=2",
+          "src": "assets/icons/shortcut-smoke.png?v=3",
           "sizes": "192x192",
           "type": "image/png",
           "purpose": "any"
@@ -38,13 +38,13 @@
       ]
     },
     {
-      "name": "SOS · Дихання 60с",
-      "short_name": "SOS дихання",
-      "description": "Збити гостру хвилю тяги диханням за 60 секунд",
-      "url": "./?action=sos",
+      "name": "Статистика пауз",
+      "short_name": "Паузи",
+      "description": "Переглянути динаміку середніх пауз та дисципліну за графіком",
+      "url": "./?action=stats",
       "icons": [
         {
-          "src": "assets/icons/shortcut-sos.png?v=2",
+          "src": "assets/icons/shortcut-stats.png?v=3",
           "sizes": "192x192",
           "type": "image/png",
           "purpose": "any"
@@ -52,13 +52,13 @@
       ]
     },
     {
-      "name": "Втримався (+1)",
-      "short_name": "Втримався +1",
-      "description": "Записати перемогу над бажанням закурити в один тап",
-      "url": "./?action=urge_win",
+      "name": "Сейф бекапу",
+      "short_name": "Сейф даних",
+      "description": "Зберегти або відновити прогрес із потрійного сейфа",
+      "url": "./?action=vault",
       "icons": [
         {
-          "src": "assets/icons/shortcut-win.png?v=2",
+          "src": "assets/icons/shortcut-win.png?v=3",
           "sizes": "192x192",
           "type": "image/png",
           "purpose": "any"

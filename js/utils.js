@@ -13,10 +13,6 @@ export function getStickPluralForm(number) {
   return pluralizeUk(number, "стік", "стіки", "стіків");
 }
 
-export function getUrgePluralForm(number) {
-  return pluralizeUk(number, "накат", "накати", "накатів");
-}
-
 export function getHourPluralForm(number) {
   return pluralizeUk(number, "година", "години", "годин");
 }
@@ -29,24 +25,38 @@ export function getDayPluralForm(number) {
   return pluralizeUk(number, "день", "дні", "днів");
 }
 
+// Psychophysiological smoking motives grounded in WISDM / MRSS scales
 export const TRIGGER_LABELS = {
+  craving: "Тяга / за графіком",
   wake: "Прокинувся",
-  coffee: "Кава / чай",
-  work: "Робота / пауза",
-  stress: "Стрес / тривога",
   meal: "Після їжі",
-  boredom: "Нудьга / стрічка",
+  stress: "Стрес / тривога",
+  boredom: "Від нудьги",
+  focus: "Перемкнути голову",
+  reward: "Видихнути / пауза",
   bed: "Перед сном",
-  wc: "Вбиральня",
-  alcohol: "Компанія / алко",
-  road: "Дорога / вулиця",
   habit: "На автоматі",
 };
 
 export const VALID_TRIGGERS = Object.keys(TRIGGER_LABELS);
 
+const LEGACY_TRIGGER_MAP = {
+  coffee: "focus",
+  work: "focus",
+  wc: "habit",
+  alcohol: "reward",
+  road: "habit",
+};
+
+export function normalizeTriggerKey(rawKey, isScheduledRegular = false) {
+  if (VALID_TRIGGERS.includes(rawKey)) return rawKey;
+  if (rawKey && LEGACY_TRIGGER_MAP[rawKey]) return LEGACY_TRIGGER_MAP[rawKey];
+  return isScheduledRegular ? "craving" : "habit";
+}
+
 export function getTriggerLabel(key) {
-  return TRIGGER_LABELS[key] || TRIGGER_LABELS.habit;
+  const norm = normalizeTriggerKey(key);
+  return TRIGGER_LABELS[norm] || TRIGGER_LABELS.craving;
 }
 
 export function formatHoursToReadable(totalHours) {
