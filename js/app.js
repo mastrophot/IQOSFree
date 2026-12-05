@@ -7,7 +7,7 @@ import {
   formatFreedomClockMs,
   formatMoney,
 } from "./utils.js";
-import { renderSmokeChart } from "./charts.js?v=14";
+import { renderSmokeChart } from "./charts.js?v=15";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -16,19 +16,19 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=14";
+} from "./storage.js?v=15";
 
-// --- Bio-Core 5.1 Evidence-Based Clinical Constants ---
-// Grounded in SGR (Cinciripini), ACT (Bricker JAMA Intern Med), HRV 0.1Hz (Lehrer), SPECT nAChR (Cosgrove)
-const REGEN_PER_HOUR = 6;
+// --- Bio-Core 5.2 Clinical & Circadian Constants ---
+// SGR (Cinciripini 14/21d), FTND Morning Buffer (Fagerstrom), ACT (Bricker), SPECT nAChR (Cosgrove)
+const REGEN_AWAKE_PER_HOUR = 6;
+const REGEN_SLEEP_PER_HOUR = 2;
 const DAMAGE_REGULAR = 6;
 const DAMAGE_EMERGENCY = 12;
 const DAMAGE_SLIP = 28;
 const URGE_HP_BONUS = 4;
 const URGE_BONUS_COOLDOWN_MS = 15 * 60 * 1000;
 
-const PREP_DAYS_TOTAL = 5;
-const RECEPTOR_NORM_DAYS = 42; // 6 weeks SPECT/PET beta2*-nAChR normalization onset (Cosgrove et al.)
+const RECEPTOR_NORM_DAYS = 42; // 6 weeks SPECT/PET beta2*-nAChR normalization onset
 const RECEPTOR_NORM_MS = RECEPTOR_NORM_DAYS * 86400000;
 const ARC_CIRCUMFERENCE = 2 * Math.PI * 102;
 
@@ -43,6 +43,83 @@ export const DETOX_STAGES = [
 
 const VALID_TRIGGERS = ["stress", "work", "coffee", "meal", "habit"];
 const DEFAULT_REASON = "Чиста голова, здорові судини і свобода від девайса";
+
+function parseTimeStringToMinutes(hhmm, fallbackMinutes) {
+  if (typeof hhmm !== "string" || !/^\d{1,2}:\d{2}$/.test(hhmm.trim())) {
+    return fallbackMinutes;
+  }
+  const [hStr, mStr] = hhmm.trim().split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+    return fallbackMinutes;
+  }
+  return h * 60 + m;
+}
+
+function normalizeTimeStr(hhmm, fallbackStr) {
+  const mins = parseTimeStringToMinutes(hhmm, -1);
+  if (mins < 0) return fallbackStr;
+  const h = String(Math.floor(mins / 60)).padStart(2, "0");
+  const m = String(mins % 60).padStart(2, "0");
+  return `${h}:${m}`;
+}
+
+export function getCircadianState(settings, timestampMs) {
+  const startMin = parseTimeStringToMinutes(settings.sleepStart || "23:30", 1410);
+  const wakeMin = parseTimeStringToMinutes(settings.wakeUp || "07:30", 450);
+  const morningBufferMin = Math.max(0, Math.min(120, Number(settings.morningBufferMinutes ?? 45)));
+
+  const sleepDurationMin = (wakeMin - startMin + 1440) % 1440;
+  if (sleepDurationMin === 0) {
+    return {
+      sleepDurationMin: 0,
+      wakingMinutes: 1440,
+      isSleeping: false,
+      isMorningBuffer: false,
+      msRemainingInLock: 0,
+      wakeTimeStr: settings.wakeUp || "07:30",
+    };
+  }
+
+  const d = new Date(timestampMs);
+  const curMinFloat = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+  const sinceSleepStart = (curMinFloat - startMin + 1440) % 1440;
+
+  if (sinceSleepStart < sleepDurationMin) {
+    const remMin = sleepDurationMin - sinceSleepStart;
+    return {
+      sleepDurationMin,
+      wakingMinutes: Math.max(480, 1440 - sleepDurationMin),
+      isSleeping: true,
+      isMorningBuffer: false,
+      msRemainingInLock: Math.ceil(remMin * 60000),
+      wakeTimeStr: settings.wakeUp || "07:30",
+    };
+  }
+
+  const sinceWakeMin = sinceSleepStart - sleepDurationMin;
+  if (morningBufferMin > 0 && sinceWakeMin < morningBufferMin) {
+    const remBufMin = morningBufferMin - sinceWakeMin;
+    return {
+      sleepDurationMin,
+      wakingMinutes: Math.max(480, 1440 - sleepDurationMin),
+      isSleeping: false,
+      isMorningBuffer: true,
+      msRemainingInLock: Math.ceil(remBufMin * 60000),
+      wakeTimeStr: settings.wakeUp || "07:30",
+    };
+  }
+
+  return {
+    sleepDurationMin,
+    wakingMinutes: Math.max(480, 1440 - sleepDurationMin),
+    isSleeping: false,
+    isMorningBuffer: false,
+    msRemainingInLock: 0,
+    wakeTimeStr: settings.wakeUp || "07:30",
+  };
+}
 
 function detectSmartDefaultTrigger() {
   const h = new Date().getHours();
@@ -60,6 +137,7 @@ function getDefaultAppData() {
     onboarded: false,
     phase: "prep",
     prepStartDate: startOfToday.getTime(),
+    baselineOriginTs: null,
     quitStartTime: null,
     lastSmokeTime: null,
     personalReason: DEFAULT_REASON,
@@ -70,6 +148,10 @@ function getDefaultAppData() {
       packPrice: 135,
       packSize: 20,
       oldHabit: 20,
+      prepDurationDays: 14,
+      sleepStart: "23:30",
+      wakeUp: "07:30",
+      morningBufferMinutes: 45,
       smokeIntervalMinutes: 90,
       desiredDailySticks: 12,
       autoStepProtocol: true,
@@ -152,6 +234,15 @@ function sanitizeAppData(raw) {
       ? Math.round(Number(rawSettings.oldHabit))
       : defaults.settings.oldHabit;
 
+  const rawPrepDur = Math.round(Number(rawSettings.prepDurationDays));
+  const prepDurationDays = [7, 14, 21].includes(rawPrepDur) ? rawPrepDur : 14;
+
+  const sleepStart = normalizeTimeStr(rawSettings.sleepStart, "23:30");
+  const wakeUp = normalizeTimeStr(rawSettings.wakeUp, "07:30");
+  const morningBufferMinutes = Number.isFinite(Number(rawSettings.morningBufferMinutes))
+    ? Math.max(0, Math.min(120, Math.round(Number(rawSettings.morningBufferMinutes))))
+    : 45;
+
   const desiredDailySticks =
     Number.isFinite(Number(rawSettings.desiredDailySticks)) && Number(rawSettings.desiredDailySticks) >= 0
       ? Math.round(Number(rawSettings.desiredDailySticks))
@@ -187,17 +278,29 @@ function sanitizeAppData(raw) {
       ? Math.max(rawLastSmoke, historyLastSmoke || 0)
       : historyLastSmoke;
 
+  const hasPriorActivity = history.length > 0 || urges.length > 0 || phase === "quit";
+  const onboarded = Boolean(raw.onboarded || hasPriorActivity);
+
+  // Seamless fix for "Очікує відліку": if user already completed onboarding, start clock from baseline without needing to smoke
+  let baselineOriginTs = Number(raw.baselineOriginTs);
+  if (!Number.isFinite(baselineOriginTs) || baselineOriginTs <= 0) {
+    if (lastSmokeTime) {
+      baselineOriginTs = lastSmokeTime;
+    } else if (onboarded) {
+      baselineOriginTs = Number(raw.settingsUpdatedAt) || Number(raw.updatedAt) || Date.now();
+    } else {
+      baselineOriginTs = null;
+    }
+  }
+
   let quitStartTime = Number(raw.quitStartTime);
   if (phase === "quit") {
     if (!Number.isFinite(quitStartTime) || quitStartTime <= 0) {
-      quitStartTime = lastSmokeTime || Date.now();
+      quitStartTime = lastSmokeTime || baselineOriginTs || Date.now();
     }
   } else {
     quitStartTime = Number.isFinite(quitStartTime) && quitStartTime > 0 ? quitStartTime : null;
   }
-
-  const hasPriorActivity = history.length > 0 || urges.length > 0 || phase === "quit";
-  const onboarded = Boolean(raw.onboarded || hasPriorActivity);
 
   const rawReason = typeof raw.personalReason === "string" ? raw.personalReason.trim().slice(0, 90) : "";
   const personalReason = rawReason || DEFAULT_REASON;
@@ -209,6 +312,7 @@ function sanitizeAppData(raw) {
     onboarded,
     phase,
     prepStartDate,
+    baselineOriginTs,
     quitStartTime,
     lastSmokeTime,
     personalReason,
@@ -219,6 +323,10 @@ function sanitizeAppData(raw) {
       packPrice,
       packSize,
       oldHabit,
+      prepDurationDays,
+      sleepStart,
+      wakeUp,
+      morningBufferMinutes,
       smokeIntervalMinutes,
       desiredDailySticks,
       autoStepProtocol,
@@ -232,55 +340,53 @@ function sanitizeAppData(raw) {
   };
 }
 
-// --- SGR 5-Day Step-Down Schedule (Cinciripini Protocol) ---
+// --- Personalized SGR Schedule Based on Waking Hours (Cinciripini Protocol) ---
 function getPrepStepMeta(state, now) {
+  const totalDays = state.settings.prepDurationDays || 14;
   const prepDay = Math.max(1, Math.floor(Math.max(0, now - state.prepStartDate) / 86400000) + 1);
+  const circadian = getCircadianState(state.settings, now);
+  const activeDayMin = Math.max(420, circadian.wakingMinutes - (state.settings.morningBufferMinutes || 0));
   const oldH = Math.max(4, state.settings.oldHabit || 20);
 
   if (!state.settings.autoStepProtocol) {
     return {
       prepDay,
+      totalDays,
       intervalMinutes: state.settings.smokeIntervalMinutes,
       dailyLimit: state.settings.desiredDailySticks,
-      stepTitle: `Крок 1 з 2 · Ручний таймер (${state.settings.smokeIntervalMinutes} хв)`,
-      stepSub: "Куріть лише за таймером і поза робочим столом",
-      readyForQuit: prepDay > PREP_DAYS_TOTAL,
+      stepTitle: `Крок 1 · Ручний таймер (${state.settings.smokeIntervalMinutes} хв)`,
+      stepSub: `Активний день ${Math.round(circadian.wakingMinutes / 60)} год · Тільки поза робочим столом`,
+      readyForQuit: prepDay > totalDays,
     };
   }
 
-  if (prepDay <= 2) {
-    return {
-      prepDay,
-      intervalMinutes: 90,
-      dailyLimit: Math.max(4, Math.ceil(oldH * 0.6)),
-      stepTitle: `Крок 1 з 2 · День ${prepDay}/5 (пауза 90 хв)`,
-      stepSub: "Заборона на IQOS у ліжку й за комп'ютером — тільки за таймером",
-      readyForQuit: false,
-    };
+  const startQuota = Math.max(3, Math.round(oldH * 0.8));
+  const endQuota = 3;
+  const progressRatio = totalDays > 1 ? Math.min(1, (prepDay - 1) / (totalDays - 1)) : 1;
+  const dailyLimit = Math.max(2, Math.round(startQuota - (startQuota - endQuota) * progressRatio));
+  const rawInterval = activeDayMin / dailyLimit;
+  const intervalMinutes = Math.max(45, Math.round(rawInterval / 5) * 5);
+
+  const readyForQuit = prepDay > totalDays;
+  const clampedDay = Math.min(prepDay, totalDays);
+
+  let stepSub = `Ліміт: до ${dailyLimit} шт за ${Math.round(circadian.wakingMinutes / 60)} год бадьорості · Без стіка після сну`;
+  if (readyForQuit) {
+    stepSub = "Курс розширення пауз пройдено — час прибрати девайс";
+  } else if (prepDay === totalDays) {
+    stepSub = "Фінальний день підготовки — завтра повний перехід на 0 стіків";
   }
-  if (prepDay <= 4) {
-    return {
-      prepDay,
-      intervalMinutes: 120,
-      dailyLimit: Math.max(3, Math.ceil(oldH * 0.4)),
-      stepTitle: `Крок 1 з 2 · День ${prepDay}/5 (пауза 120 хв)`,
-      stepSub: "Відриваємо стік від кави, їжі та робочих перерв",
-      readyForQuit: false,
-    };
-  }
+
   return {
-    prepDay,
-    intervalMinutes: 180,
-    dailyLimit: Math.max(2, Math.ceil(oldH * 0.25)),
-    stepTitle:
-      prepDay === 5
-        ? "Крок 1 з 2 · День 5/5 (фінальна пауза 180 хв)"
-        : "Підготовку завершено · Час прибрати девайс",
-    stepSub:
-      prepDay === 5
-        ? "Сьогодні останній день зі стіками — завтра повний стоп"
-        : "Натисніть «До 0 стіків», щоб запустити повне відновлення",
-    readyForQuit: prepDay > PREP_DAYS_TOTAL,
+    prepDay: clampedDay,
+    totalDays,
+    intervalMinutes,
+    dailyLimit,
+    stepTitle: readyForQuit
+      ? `Підготовку (${totalDays} дн) завершено`
+      : `Крок 1 · День ${clampedDay}/${totalDays} (пауза ${intervalMinutes} хв)`,
+    stepSub,
+    readyForQuit,
   };
 }
 
@@ -289,12 +395,37 @@ function getCleanOriginTime(state) {
     if (state.lastSmokeTime && state.quitStartTime) {
       return Math.max(state.lastSmokeTime, state.quitStartTime);
     }
-    return state.quitStartTime || state.lastSmokeTime || null;
+    return state.quitStartTime || state.lastSmokeTime || state.baselineOriginTs || null;
   }
-  return state.lastSmokeTime || null;
+  return state.lastSmokeTime || state.baselineOriginTs || null;
 }
 
-// --- Bio-Core 5.1 Health & 42-Day Neuro-Evolution ---
+// Compute sleep-aware HP regeneration across [tStart, tEnd]
+function computeRegenBetween(settings, tStart, tEnd) {
+  const totalMs = Math.max(0, tEnd - tStart);
+  if (totalMs <= 0) return 0;
+
+  const stepMs = 30 * 60 * 1000;
+  if (totalMs <= stepMs) {
+    const c = getCircadianState(settings, tStart + totalMs / 2);
+    const rate = c.isSleeping ? REGEN_SLEEP_PER_HOUR : REGEN_AWAKE_PER_HOUR;
+    return (totalMs / 3600000) * rate;
+  }
+
+  let gain = 0;
+  let cur = tStart;
+  while (cur < tEnd) {
+    const next = Math.min(tEnd, cur + stepMs);
+    const mid = (cur + next) / 2;
+    const c = getCircadianState(settings, mid);
+    const rate = c.isSleeping ? REGEN_SLEEP_PER_HOUR : REGEN_AWAKE_PER_HOUR;
+    gain += ((next - cur) / 3600000) * rate;
+    cur = next;
+  }
+  return gain;
+}
+
+// --- Bio-Core 5.2 Health & 42-Day Neuro-Evolution ---
 function calculateBioCore(state, now) {
   const windowCutoff = now - 7 * 86400000;
   const events = [];
@@ -319,9 +450,8 @@ function calculateBioCore(state, now) {
   let cursorTs = events.length > 0 ? events[0].ts : now;
 
   for (const ev of events) {
-    const dtHours = Math.max(0, (ev.ts - cursorTs) / 3600000);
-    if (dtHours > 0) {
-      health = Math.min(100, health + dtHours * REGEN_PER_HOUR);
+    if (ev.ts > cursorTs) {
+      health = Math.min(100, health + computeRegenBetween(state.settings, cursorTs, ev.ts));
     }
     if (ev.kind === "smoke") {
       const dmg =
@@ -333,39 +463,37 @@ function calculateBioCore(state, now) {
     cursorTs = ev.ts;
   }
 
-  const tailHours = Math.max(0, (now - cursorTs) / 3600000);
-  if (tailHours > 0) {
-    health = Math.min(100, health + tailHours * REGEN_PER_HOUR);
+  if (now > cursorTs) {
+    health = Math.min(100, health + computeRegenBetween(state.settings, cursorTs, now));
   }
 
   const cleanOrigin = getCleanOriginTime(state);
   const cleanMs = cleanOrigin ? Math.max(0, now - cleanOrigin) : 0;
 
   if (state.phase === "prep") {
-    const prepScoreHours = cleanMs / 3600000 + Math.min(12, state.urgeHistory.length * 1.5);
-    if (prepScoreHours >= 12) {
-      const pct = Math.min(100, Math.round(((prepScoreHours - 12) / 24) * 100));
+    const prepScoreHours = cleanMs / 3600000 + Math.min(18, state.urgeHistory.length * 1.5);
+    if (prepScoreHours >= 14) {
+      const pct = Math.min(100, Math.round(((prepScoreHours - 14) / 28) * 100));
       return {
         health: Math.round(health),
         stage: 2,
         title: "Саджанець",
         arcPct: pct,
-        nextMilestoneText: "Стадії 3–5 відкриються після переходу на 0 стіків",
+        nextMilestoneText: "Стадії 3–5 відкриються при переході на 0 стіків",
         cleanMs,
       };
     }
-    const pct = Math.min(100, Math.round((prepScoreHours / 12) * 100));
+    const pct = Math.min(100, Math.round((prepScoreHours / 14) * 100));
     return {
       health: Math.round(health),
       stage: 1,
       title: "Паросток",
       arcPct: pct,
-      nextMilestoneText: "Дотримуйтесь таймера пауз і тренуйте SOS",
+      nextMilestoneText: "Витримуйте денні паузи та ранковий буфер після сну",
       cleanMs,
     };
   }
 
-  // Phase 2: Scientifically aligned 5 stages across 0 -> 3d -> 7d -> 21d -> 42d (6 weeks SPECT receptor recovery)
   const cleanHours = cleanMs / 3600000;
   const h3d = 72;
   const h7d = 168;
@@ -411,7 +539,7 @@ function calculateBioCore(state, now) {
       stage: 2,
       title: "Саджанець",
       arcPct: pct,
-      nextMilestoneText: `Кров чиста від нікотину · Проходимо тижневий пік рецепторів (${formatHoursToReadable(Math.ceil(h7d - cleanHours))})`,
+      nextMilestoneText: `Кров без нікотину · Проходимо тижневий пік рецепторів (${formatHoursToReadable(Math.ceil(h7d - cleanHours))})`,
       cleanMs,
     };
   }
@@ -436,6 +564,8 @@ let currentChartPeriod = "day";
 let currentChartMode = "sticks";
 let breatheDurationSec = 60;
 let onboardingSelectedMode = "prep";
+let onboardingPrepDays = 14;
+let onboardingLastSmokeOffsetMin = 0;
 
 let tickIntervalId = null;
 let undoTimeoutId = null;
@@ -444,7 +574,7 @@ let toastTimeoutId = null;
 let breatheRafId = null;
 let breatheStartMs = 0;
 let lastBreathPhase = "";
-let lastUndoKind = null; // "smoke" | "urge"
+let lastUndoKind = null;
 
 let lastRenderedStage = -1;
 let lastRenderedHealth = -1;
@@ -520,13 +650,11 @@ function cacheDom() {
   dom.openVaultModalBtn = document.getElementById("openVaultModalBtn");
   dom.openSettingsButton = document.getElementById("openSettingsButton");
 
-  // Clean Step Guide Bar
   dom.stepTitleText = document.getElementById("stepTitleText");
   dom.stepSubText = document.getElementById("stepSubText");
   dom.launchQuitCta = document.getElementById("launchQuitCta");
   dom.switchPhaseLinkBtn = document.getElementById("switchPhaseLinkBtn");
 
-  // Tree & Hero
   dom.treeContainer = document.getElementById("treeContainer");
   dom.treeProgressArc = document.getElementById("treeProgressArc");
   dom.toxicCloud = document.getElementById("toxicCloud");
@@ -538,17 +666,16 @@ function cacheDom() {
   dom.timer = document.getElementById("timer");
   dom.statusMessage = document.getElementById("statusMessage");
 
-  // Actions
   dom.sosButton = document.getElementById("sosButton");
   dom.urgeWinButton = document.getElementById("urgeWinButton");
   dom.prepSmokeRow = document.getElementById("prepSmokeRow");
   dom.quitSlipRow = document.getElementById("quitSlipRow");
   dom.smokeButton = document.getElementById("smokeButton");
   dom.smokeButtonLabel = document.getElementById("smokeButtonLabel");
+  dom.smokeButtonSub = document.getElementById("smokeButtonSub");
   dom.emergencySmokeButton = document.getElementById("emergencySmokeButton");
   dom.quitSlipButton = document.getElementById("quitSlipButton");
 
-  // KPI Grid
   dom.smokeFreeStreak = document.getElementById("smokeFreeStreak");
   dom.longestSmokeFreeStreak = document.getElementById("longestSmokeFreeStreak");
   dom.urgesDefeatedValue = document.getElementById("urgesDefeatedValue");
@@ -560,7 +687,6 @@ function cacheDom() {
   dom.financialBalanceValue = document.getElementById("financialBalanceValue");
   dom.allTimeSavingsSub = document.getElementById("allTimeSavingsSub");
 
-  // Detox
   dom.detoxOriginBadge = document.getElementById("detoxOriginBadge");
   dom.detoxEls = DETOX_STAGES.map((stage) => ({
     ...stage,
@@ -568,7 +694,6 @@ function cacheDom() {
     barEl: document.getElementById(`detoxBar-${stage.id}`),
   }));
 
-  // Analytics
   dom.modeBtns = document.querySelectorAll(".mode-btn");
   dom.statsTabs = document.querySelectorAll(".stats-tab");
   dom.totalSmokesAllTime = document.getElementById("totalSmokesAllTime");
@@ -581,25 +706,28 @@ function cacheDom() {
   dom.activityHeatmap = document.getElementById("activityHeatmap");
   dom.heatmapLabels = document.getElementById("heatmapLabels");
 
-  // Onboarding Wizard Modal
+  // Onboarding Wizard
   dom.onboardingModal = document.getElementById("onboardingModal");
   dom.onboardModePrep = document.getElementById("onboardModePrep");
   dom.onboardModeQuit = document.getElementById("onboardModeQuit");
+  dom.onboardPrepDurationRow = document.getElementById("onboardPrepDurationRow");
+  dom.prepDurBtns = document.querySelectorAll(".prep-dur-btn");
+  dom.lastSmokeBtns = document.querySelectorAll(".last-smoke-btn");
   dom.onboardOldHabit = document.getElementById("onboardOldHabit");
   dom.onboardPackPrice = document.getElementById("onboardPackPrice");
   dom.onboardCurrency = document.getElementById("onboardCurrency");
+  dom.onboardSleepStart = document.getElementById("onboardSleepStart");
+  dom.onboardWakeUp = document.getElementById("onboardWakeUp");
   dom.onboardReasonInput = document.getElementById("onboardReasonInput");
   dom.reasonPresets = document.querySelectorAll(".reason-preset");
   dom.onboardStartBtn = document.getElementById("onboardStartBtn");
 
-  // Quit Phase Launch Modal
   dom.quitLaunchModal = document.getElementById("quitLaunchModal");
   dom.quitKeepStreakBtn = document.getElementById("quitKeepStreakBtn");
   dom.quitKeepStreakSub = document.getElementById("quitKeepStreakSub");
   dom.quitFreshNowBtn = document.getElementById("quitFreshNowBtn");
   dom.quitCancelBtn = document.getElementById("quitCancelBtn");
 
-  // Slip Friction Shield Modal (ACT + AVE Protection)
   dom.slipShieldModal = document.getElementById("slipShieldModal");
   dom.slipAnchorQuote = document.getElementById("slipAnchorQuote");
   dom.slipShieldStreakText = document.getElementById("slipShieldStreakText");
@@ -607,7 +735,6 @@ function cacheDom() {
   dom.slipConfirmBtn = document.getElementById("slipConfirmBtn");
   dom.slipCancelBtn = document.getElementById("slipCancelBtn");
 
-  // Data Vault & Android Screen Modal
   dom.vaultModal = document.getElementById("vaultModal");
   dom.closeVaultModalBtn = document.getElementById("closeVaultModalBtn");
   dom.persistProtectionBadge = document.getElementById("persistProtectionBadge");
@@ -618,7 +745,6 @@ function cacheDom() {
   dom.installPwaFromVaultBtn = document.getElementById("installPwaFromVaultBtn");
   dom.liveNotifToggleBtn = document.getElementById("liveNotifToggleBtn");
 
-  // Settings Modal
   dom.settingsModal = document.getElementById("settingsModal");
   dom.closeSettingsButton = document.getElementById("closeSettingsButton");
   dom.saveSettingsButton = document.getElementById("saveSettingsButton");
@@ -628,6 +754,10 @@ function cacheDom() {
   dom.packSize = document.getElementById("packSize");
   dom.oldHabit = document.getElementById("oldHabit");
   dom.oldHabitMoney = document.getElementById("oldHabitMoney");
+  dom.prepDurationSelect = document.getElementById("prepDurationSelect");
+  dom.sleepStartInput = document.getElementById("sleepStartInput");
+  dom.wakeUpInput = document.getElementById("wakeUpInput");
+  dom.morningBufferInput = document.getElementById("morningBufferInput");
   dom.autoStepProtocolToggle = document.getElementById("autoStepProtocolToggle");
   dom.desiredDailySticks = document.getElementById("desiredDailySticks");
   dom.desiredDailySticksMoney = document.getElementById("desiredDailySticksMoney");
@@ -639,14 +769,12 @@ function cacheDom() {
   dom.hardRefreshButton = document.getElementById("hardRefreshButton");
   dom.resetDataButton = document.getElementById("resetDataButton");
 
-  // Confirm Dialog
   dom.confirmModal = document.getElementById("confirmModal");
   dom.confirmTitle = document.getElementById("confirmTitle");
   dom.modalText = document.getElementById("modalText");
   dom.confirmNo = document.getElementById("confirmNo");
   dom.confirmYes = document.getElementById("confirmYes");
 
-  // SOS Breathing Dialog
   dom.breatheModal = document.getElementById("breatheModal");
   dom.breatheDur60 = document.getElementById("breatheDur60");
   dom.breatheDur180 = document.getElementById("breatheDur180");
@@ -658,14 +786,12 @@ function cacheDom() {
   dom.finishBreatheWinBtn = document.getElementById("finishBreatheWinBtn");
   dom.closeBreatheBtn = document.getElementById("closeBreatheBtn");
 
-  // Undo + Optional Quick Trigger Tag Toast
   dom.undoNotification = document.getElementById("undoNotification");
   dom.undoToastTitle = document.getElementById("undoToastTitle");
   dom.undoTimerText = document.getElementById("undoTimerText");
   dom.toastTriggerBtns = document.querySelectorAll(".toast-trig-btn");
   dom.undoActionBtn = document.getElementById("undoActionBtn");
 
-  // Banners & Status Toast
   dom.pwaInstallBanner = document.getElementById("pwaInstallBanner");
   dom.pwaInstallBtn = document.getElementById("pwaInstallBtn");
   dom.pwaDismissBtn = document.getElementById("pwaDismissBtn");
@@ -680,6 +806,7 @@ function tickRealtimeUI() {
   const now = Date.now();
   const bio = calculateBioCore(appData, now);
   const prepMeta = getPrepStepMeta(appData, now);
+  const circadian = getCircadianState(appData.settings, now);
   const cleanOrigin = getCleanOriginTime(appData);
 
   if (appData.phase === "quit") {
@@ -689,33 +816,47 @@ function tickRealtimeUI() {
     const normPct = Math.min(100, Math.floor((bio.cleanMs / RECEPTOR_NORM_MS) * 100));
     dom.statusMessage.textContent =
       normPct >= 100
-        ? "Рецептори відновлено до рівня некурця"
-        : `Чистий час без нікотину · Нейроадаптація: ${normPct}%`;
+        ? "Рецептори мозку в нормі некурця"
+        : circadian.isSleeping
+          ? `Нічне очищення уві сні · Нейроадаптація: ${normPct}%`
+          : `Чистий час без нікотину · Нейроадаптація: ${normPct}%`;
   } else {
     dom.timer.classList.remove("is-freedom");
     const intervalMs = prepMeta.intervalMinutes * 60 * 1000;
-    const elapsedSinceLast = appData.lastSmokeTime ? Math.max(0, now - appData.lastSmokeTime) : intervalMs;
-    const remainingMs = intervalMs - elapsedSinceLast;
+    const intervalRemainingMs = cleanOrigin ? intervalMs - Math.max(0, now - cleanOrigin) : 0;
 
-    if (remainingMs > 0) {
-      const formatted = formatCountdownMs(remainingMs);
+    // Combine SGR interval lock with Sleep Window & Fagerstrom Morning Buffer!
+    const effectiveLockMs = Math.max(intervalRemainingMs, circadian.msRemainingInLock);
+
+    if (effectiveLockMs > 0) {
+      const formatted = formatCountdownMs(effectiveLockMs);
       dom.timer.textContent = formatted;
       dom.timer.classList.add("is-locked");
       dom.timer.classList.remove("is-open");
-      dom.statusMessage.textContent = `Пауза за планом (${prepMeta.intervalMinutes} хв) · Вікно закрите`;
+
+      if (circadian.isSleeping) {
+        dom.statusMessage.textContent = `Вікно сну до ${circadian.wakeTimeStr} · Очищення крові уві сні`;
+        dom.smokeButtonLabel.textContent = `Сон · Закрито (${formatted})`;
+        dom.smokeButtonSub.textContent = "Нічний відпочинок без нікотину";
+      } else if (circadian.isMorningBuffer && circadian.msRemainingInLock >= intervalRemainingMs) {
+        dom.statusMessage.textContent = "Ранковий щит Фагерстрема · Не куріть одразу після сну";
+        dom.smokeButtonLabel.textContent = `Ранкова пауза · ${formatted}`;
+        dom.smokeButtonSub.textContent = "Випийте води або снідайте";
+      } else {
+        dom.statusMessage.textContent = `Пауза за планом (${prepMeta.intervalMinutes} хв) · Вікно закрите`;
+        dom.smokeButtonLabel.textContent = `Пауза ще ${formatted}`;
+        dom.smokeButtonSub.textContent = "Якщо накрило — тисніть SOS";
+      }
       dom.smokeButton.disabled = true;
-      dom.smokeButtonLabel.textContent = `Пауза ще ${formatted}`;
     } else {
-      const pauseDuration = appData.lastSmokeTime ? now - appData.lastSmokeTime : 0;
-      dom.timer.textContent = pauseDuration > 0 ? formatCountdownMs(pauseDuration) : "00:00";
+      const cleanDuration = cleanOrigin ? Math.max(0, now - cleanOrigin) : 0;
+      dom.timer.textContent = formatFreedomClockMs(cleanDuration);
       dom.timer.classList.remove("is-locked");
       dom.timer.classList.add("is-open");
-      dom.statusMessage.textContent =
-        pauseDuration > 0
-          ? "Пауза витримана · Спробуйте SOS замість стіка"
-          : "Готово до старту · Дійте за планом";
+      dom.statusMessage.textContent = "Паузу витримано · Кожна зайва хвилина працює на вас";
       dom.smokeButton.disabled = false;
       dom.smokeButtonLabel.textContent = "Стік за таймером";
+      dom.smokeButtonSub.textContent = "Запустити нову паузу";
     }
   }
 
@@ -727,11 +868,11 @@ function tickRealtimeUI() {
     persistState(appData, false);
   }
 
-  dom.smokeFreeStreak.textContent = cleanOrigin ? formatMinutesToReadable(streakMinutes) : "Старт попереду";
+  dom.smokeFreeStreak.textContent = cleanOrigin ? formatMinutesToReadable(streakMinutes) : "0 хвилин";
   dom.longestSmokeFreeStreak.textContent = formatHoursToReadable(appData.longestSmokeFreeStreakHours);
 
   if (!cleanOrigin) {
-    dom.detoxOriginBadge.textContent = "Очікує відліку";
+    dom.detoxOriginBadge.textContent = "Готово до старту";
     for (const item of dom.detoxEls) {
       if (item.valEl.textContent !== "0%") {
         item.valEl.textContent = "0%";
@@ -741,7 +882,11 @@ function tickRealtimeUI() {
       }
     }
   } else {
-    dom.detoxOriginBadge.textContent = appData.phase === "quit" ? "Повна відмова" : "Від останнього стіка";
+    dom.detoxOriginBadge.textContent = circadian.isSleeping
+      ? "Йде відновлення уві сні"
+      : appData.phase === "quit"
+        ? "Повна відмова"
+        : `Чисто вже ${formatMinutesToReadable(streakMinutes)}`;
     for (const item of dom.detoxEls) {
       const pct = Math.min(100, Math.floor((bio.cleanMs / item.ms) * 100));
       const pctText = `${pct}%`;
@@ -797,15 +942,14 @@ function renderFullDashboard() {
   const prepMeta = getPrepStepMeta(appData, now);
   const isQuit = appData.phase === "quit";
 
-  // Clean Step Guide Bar
   dom.prepSmokeRow.classList.toggle("hidden", isQuit);
   dom.quitSlipRow.classList.toggle("hidden", !isQuit);
   dom.launchQuitCta.classList.toggle("hidden", isQuit);
   dom.switchPhaseLinkBtn.classList.toggle("hidden", !isQuit);
 
   if (isQuit) {
-    dom.stepTitleText.textContent = "Крок 2 з 2 · Повна відмова (0 стіків)";
-    dom.stepSubText.textContent = `Ваш якір: «${appData.personalReason}»`;
+    dom.stepTitleText.textContent = "Крок 2 · Повна відмова (0 стіків)";
+    dom.stepSubText.textContent = `Якір: «${appData.personalReason}»`;
   } else {
     dom.stepTitleText.textContent = prepMeta.stepTitle;
     dom.stepSubText.textContent = prepMeta.stepSub;
@@ -846,7 +990,6 @@ function renderFullDashboard() {
       ? `Стійкість сьогодні: ${todayResiliencePct}%`
       : "Натискайте SOS при кожній хвилі тяги";
 
-  // AVE Protection: in Quit mode, also show % of completely smoke-free days!
   const totalDaysTracked = Math.max(1, Math.ceil((now - appData.appStartDate) / 86400000));
   if (isQuit) {
     const quitOriginDay = appData.quitStartTime || appData.appStartDate;
@@ -1046,6 +1189,9 @@ function handleUrgeDefeated(source = "manual") {
   const now = Date.now();
   const autoTrigger = detectSmartDefaultTrigger();
   appData.onboarded = true;
+  if (!appData.baselineOriginTs) {
+    appData.baselineOriginTs = now;
+  }
   appData.urgeHistory.push({
     timestamp: now,
     source,
@@ -1079,6 +1225,7 @@ function handleSmoke(type = "regular") {
   const autoTrigger = detectSmartDefaultTrigger();
   appData.onboarded = true;
   appData.lastSmokeTime = now;
+  appData.baselineOriginTs = now;
   appData.smokeHistory.push({
     timestamp: now,
     type,
@@ -1092,7 +1239,7 @@ function handleSmoke(type = "regular") {
   renderFullDashboard();
   showUndoAndTriggerToast(
     "smoke",
-    type === "slip" ? "Осічку записано · Не беріть другий стік!" : "Стік зафіксовано",
+    type === "slip" ? "Осічку записано · Не беріть другий стік!" : "Стік зафіксовано · Пішла нова пауза",
     autoTrigger
   );
 }
@@ -1163,9 +1310,7 @@ function handleUndoAction() {
   appData.lastSmokeTime =
     appData.smokeHistory.length > 0
       ? appData.smokeHistory[appData.smokeHistory.length - 1].timestamp
-      : appData.phase === "quit"
-        ? appData.quitStartTime
-        : null;
+      : null;
 
   hideUndoToast();
   lastRenderedStage = -1;
@@ -1179,11 +1324,25 @@ function handleUndoAction() {
 // --- Onboarding Wizard ---
 function openOnboardingWizard() {
   onboardingSelectedMode = appData.phase === "quit" ? "quit" : "prep";
+  onboardingPrepDays = appData.settings.prepDurationDays || 14;
+  onboardingLastSmokeOffsetMin = 0;
+
   dom.onboardModePrep.classList.toggle("active", onboardingSelectedMode === "prep");
   dom.onboardModeQuit.classList.toggle("active", onboardingSelectedMode === "quit");
+  dom.onboardPrepDurationRow.classList.toggle("hidden", onboardingSelectedMode === "quit");
+
+  dom.prepDurBtns.forEach((b) => {
+    b.classList.toggle("active", Number(b.dataset.days) === onboardingPrepDays);
+  });
+  dom.lastSmokeBtns.forEach((b) => {
+    b.classList.toggle("active", Number(b.dataset.offset) === 0);
+  });
+
   dom.onboardOldHabit.value = appData.settings.oldHabit || 20;
   dom.onboardPackPrice.value = appData.settings.packPrice || 135;
   dom.onboardCurrency.value = appData.settings.currency || "UAH";
+  dom.onboardSleepStart.value = appData.settings.sleepStart || "23:30";
+  dom.onboardWakeUp.value = appData.settings.wakeUp || "07:30";
   dom.onboardReasonInput.value = appData.personalReason || DEFAULT_REASON;
   dom.onboardingModal.showModal();
 }
@@ -1198,22 +1357,28 @@ function completeOnboarding() {
   const currency = ["UAH", "USD", "EUR"].includes(dom.onboardCurrency.value)
     ? dom.onboardCurrency.value
     : "UAH";
+  const sleepStart = normalizeTimeStr(dom.onboardSleepStart.value, "23:30");
+  const wakeUp = normalizeTimeStr(dom.onboardWakeUp.value, "07:30");
   const reason = dom.onboardReasonInput.value.trim().slice(0, 90) || DEFAULT_REASON;
+  const originTs = now - onboardingLastSmokeOffsetMin * 60000;
 
   appData.onboarded = true;
   appData.personalReason = reason;
   appData.settings.oldHabit = oldHabit;
   appData.settings.packPrice = packPrice;
   appData.settings.currency = currency;
+  appData.settings.prepDurationDays = onboardingPrepDays;
+  appData.settings.sleepStart = sleepStart;
+  appData.settings.wakeUp = wakeUp;
+
+  // Start clock immediately without forcing user to smoke a stick!
+  if (!appData.lastSmokeTime) {
+    appData.baselineOriginTs = originTs;
+  }
 
   if (onboardingSelectedMode === "quit") {
     appData.phase = "quit";
-    if (!appData.quitStartTime) {
-      appData.quitStartTime = appData.lastSmokeTime || now;
-    }
-    if (!appData.lastSmokeTime) {
-      appData.lastSmokeTime = now;
-    }
+    appData.quitStartTime = appData.lastSmokeTime || originTs;
   } else {
     appData.phase = "prep";
     if (appData.smokeHistory.length === 0) {
@@ -1232,8 +1397,10 @@ function completeOnboarding() {
   });
   renderFullDashboard();
   showStatusToast(
-    onboardingSelectedMode === "quit" ? "Режим 0 стіків запущено" : "5-денний план стартував",
-    "Прогрес автоматично захищено у потрійному сейфі"
+    onboardingSelectedMode === "quit"
+      ? "Режим 0 стіків запущено"
+      : `${onboardingPrepDays}-денний план стартував`,
+    "Відлік паузи та відновлення вже тікає — курити не потрібно"
   );
 }
 
@@ -1242,8 +1409,9 @@ function openQuitLaunchModal() {
   if (appData.phase === "quit") return;
 
   const now = Date.now();
-  if (appData.lastSmokeTime && now - appData.lastSmokeTime > 60000) {
-    const mins = Math.floor((now - appData.lastSmokeTime) / 60000);
+  const origin = getCleanOriginTime(appData);
+  if (origin && now - origin > 60000) {
+    const mins = Math.floor((now - origin) / 60000);
     dom.quitKeepStreakBtn.classList.remove("hidden");
     dom.quitKeepStreakSub.textContent = `Зберегти вже витримані ${formatMinutesToReadable(mins)}`;
   } else {
@@ -1255,14 +1423,15 @@ function openQuitLaunchModal() {
 
 function activateQuitPhase(mode = "fresh") {
   const now = Date.now();
+  const origin = getCleanOriginTime(appData);
   appData.onboarded = true;
   appData.phase = "quit";
 
-  if (mode === "keep" && appData.lastSmokeTime) {
-    appData.quitStartTime = appData.lastSmokeTime;
+  if (mode === "keep" && origin) {
+    appData.quitStartTime = origin;
   } else {
     appData.quitStartTime = now;
-    appData.lastSmokeTime = now;
+    appData.baselineOriginTs = now;
   }
 
   if (dom.quitLaunchModal.open) dom.quitLaunchModal.close();
@@ -1276,7 +1445,7 @@ function activateQuitPhase(mode = "fresh") {
 
 async function handleSwitchBackToPrep() {
   const ok = await askConfirm(
-    "Повернутися до Крок 1 (Таймер)?",
+    "Повернутися до режиму Таймера?",
     "Уся історія, рекорди та збережені кошти залишаться недоторканими.",
     "Так, увімкнути таймер"
   );
@@ -1295,12 +1464,12 @@ function openSlipShieldModal() {
   dom.slipAnchorQuote.textContent = `Ваш якір: «${appData.personalReason}»`;
   dom.slipShieldStreakText.textContent =
     mins > 0
-      ? `Позаду вже ${formatMinutesToReadable(mins)} чистого часу. Пік нікотинового імпульсу спадає за 60–90 секунд — спостерігайте хвилю і дайте їй пройти.`
+      ? `Позаду вже ${formatMinutesToReadable(mins)} чистого часу. Пік нікотинового імпульсу спадає за 60–90 секунд — перечекайте хвилю.`
       : "Гостра хвиля тяги триває 60–90 секунд. Ввімкніть дихання і дайте імпульсу згаснути.";
   dom.slipShieldModal.showModal();
 }
 
-// --- HRV 0.1Hz Resonance Breathing (5s Inhale / 5s Exhale) ---
+// --- HRV 0.1Hz Resonance Breathing ---
 function setBreathingDuration(seconds) {
   breatheDurationSec = seconds === 180 ? 180 : 60;
   dom.breatheDur60.classList.toggle("active", breatheDurationSec === 60);
@@ -1588,6 +1757,7 @@ function updateSettingsMoneyPreviews() {
   const autoOn = dom.autoStepProtocolToggle.checked;
   dom.desiredDailySticks.disabled = autoOn;
   dom.smokeIntervalMinutes.disabled = autoOn;
+  dom.prepDurationSelect.disabled = !autoOn;
 }
 
 function populateSettingsForm() {
@@ -1597,6 +1767,10 @@ function populateSettingsForm() {
   dom.packPrice.value = s.packPrice;
   dom.packSize.value = s.packSize;
   dom.oldHabit.value = s.oldHabit;
+  dom.prepDurationSelect.value = String(s.prepDurationDays || 14);
+  dom.sleepStartInput.value = s.sleepStart || "23:30";
+  dom.wakeUpInput.value = s.wakeUp || "07:30";
+  dom.morningBufferInput.value = s.morningBufferMinutes ?? 45;
   dom.autoStepProtocolToggle.checked = Boolean(s.autoStepProtocol);
   dom.desiredDailySticks.value = s.desiredDailySticks;
   dom.smokeIntervalMinutes.value = s.smokeIntervalMinutes;
@@ -1617,7 +1791,11 @@ function closeSettingsModal() {
 }
 
 function handleSaveSettings() {
+  const dur = Number(dom.prepDurationSelect.value);
   appData.onboarded = true;
+  if (!appData.baselineOriginTs) {
+    appData.baselineOriginTs = Date.now();
+  }
   appData.personalReason = dom.personalReasonSetting.value.trim().slice(0, 90) || DEFAULT_REASON;
   appData.settings = {
     ...appData.settings,
@@ -1625,16 +1803,21 @@ function handleSaveSettings() {
     packPrice: Math.max(0, Number(dom.packPrice.value) || 0),
     packSize: Math.max(1, Math.round(Number(dom.packSize.value) || 20)),
     oldHabit: Math.max(0, Math.round(Number(dom.oldHabit.value) || 0)),
+    prepDurationDays: [7, 14, 21].includes(dur) ? dur : 14,
+    sleepStart: normalizeTimeStr(dom.sleepStartInput.value, "23:30"),
+    wakeUp: normalizeTimeStr(dom.wakeUpInput.value, "07:30"),
+    morningBufferMinutes: Math.max(0, Math.min(120, Math.round(Number(dom.morningBufferInput.value) || 0))),
     autoStepProtocol: Boolean(dom.autoStepProtocolToggle.checked),
     desiredDailySticks: Math.max(0, Math.round(Number(dom.desiredDailySticks.value) || 0)),
     smokeIntervalMinutes: Math.max(5, Math.round(Number(dom.smokeIntervalMinutes.value) || 90)),
   };
   appData.settingsUpdatedAt = Date.now();
 
+  lastRenderedHealth = -1;
   persistState(appData, true);
   closeSettingsModal();
   renderFullDashboard();
-  showStatusToast("Збережено", "Налаштування плану та якір оновлено");
+  showStatusToast("Збережено", "Графік сну, тривалість курсу та параметри оновлено");
 }
 
 function handleExportBackup() {
@@ -1863,11 +2046,25 @@ document.addEventListener("DOMContentLoaded", async () => {
     onboardingSelectedMode = "prep";
     dom.onboardModePrep.classList.add("active");
     dom.onboardModeQuit.classList.remove("active");
+    dom.onboardPrepDurationRow.classList.remove("hidden");
   });
   dom.onboardModeQuit.addEventListener("click", () => {
     onboardingSelectedMode = "quit";
     dom.onboardModeQuit.classList.add("active");
     dom.onboardModePrep.classList.remove("active");
+    dom.onboardPrepDurationRow.classList.add("hidden");
+  });
+  dom.prepDurBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      onboardingPrepDays = Number(btn.dataset.days) || 14;
+      dom.prepDurBtns.forEach((b) => b.classList.toggle("active", b === btn));
+    });
+  });
+  dom.lastSmokeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      onboardingLastSmokeOffsetMin = Number(btn.dataset.offset) || 0;
+      dom.lastSmokeBtns.forEach((b) => b.classList.toggle("active", b === btn));
+    });
   });
   dom.reasonPresets.forEach((chip) => {
     chip.addEventListener("click", () => {
@@ -1990,7 +2187,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   startRealtimeTicker();
   setupPwaAndServiceWorker();
 
-  // Reconcile IndexedDB + Cache Storage vaults & request Persistent Storage protection
   const [recovered, persistStatus] = await Promise.all([
     reconcileAsyncVaults(appData, sanitizeAppData),
     requestPersistentStorageProtection(),

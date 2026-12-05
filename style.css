@@ -1089,6 +1089,61 @@ dialog::backdrop {
   gap: 8px;
 }
 
+.onboard-sleep-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sub-selector-box {
+  background: var(--bg-recess);
+  border: 1px solid var(--border-subtle);
+  border-radius: 13px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sub-selector-label {
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.pill-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.prep-dur-btn,
+.last-smoke-btn {
+  flex: 1;
+  min-width: 72px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.prep-dur-btn.active,
+.last-smoke-btn.active {
+  background: var(--emerald-soft);
+  border-color: var(--emerald-border);
+  color: var(--emerald-text);
+}
+
+.time-input {
+  width: 106px;
+  text-align: center;
+}
+
 .compact-field {
   background: var(--bg-recess);
   border: 1px solid var(--border-subtle);

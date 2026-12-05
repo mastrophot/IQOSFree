@@ -34,8 +34,8 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=14" />
-    <script type="module" src="js/app.js?v=14"></script>
+    <link rel="stylesheet" href="style.css?v=15" />
+    <script type="module" src="js/app.js?v=15"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -48,7 +48,7 @@
             <div class="brand-group">
               <div class="brand-row">
                 <h1 class="brand-title">IQOSFree</h1>
-                <span class="version-pill">v5.1</span>
+                <span class="version-pill">v5.2</span>
               </div>
               <button type="button" id="storageStatusBtn" class="status-row status-btn" title="Відкрити сейф даних">
                 <span class="status-dot" aria-hidden="true"></span>
@@ -155,7 +155,7 @@
             <div id="prepSmokeRow" class="smoke-controls-row">
               <button type="button" id="smokeButton" class="btn-smoke-regular">
                 <span class="btn-main-label" id="smokeButtonLabel">Стік за таймером</span>
-                <span class="btn-sub-label">За графіком пауз</span>
+                <span class="btn-sub-label" id="smokeButtonSub">За графіком пауз</span>
               </button>
 
               <button type="button" id="emergencySmokeButton" class="btn-smoke-emergency">
@@ -177,7 +177,7 @@
         <div class="kpi-grid">
           <div class="kpi-cell">
             <span class="kpi-label">Час без нікотину</span>
-            <span id="smokeFreeStreak" class="kpi-value val-cyan">Старт попереду</span>
+            <span id="smokeFreeStreak" class="kpi-value val-cyan">0 хвилин</span>
             <span class="kpi-sub">Рекорд: <strong id="longestSmokeFreeStreak">0 годин</strong></span>
           </div>
 
@@ -211,7 +211,7 @@
               </svg>
               Біологічне відновлення (до 6 тижнів)
             </h2>
-            <span id="detoxOriginBadge" class="mini-status-pill">Очікує відліку</span>
+            <span id="detoxOriginBadge" class="mini-status-pill">Готово до старту</span>
           </div>
 
           <div class="detox-list">
@@ -333,8 +333,8 @@
         <span class="onboard-step-label">1. Як починаємо?</span>
         <div class="onboard-mode-grid">
           <button type="button" id="onboardModePrep" class="onboard-mode-card active">
-            <span class="mode-card-title">Плавно за 5 днів → Стоп</span>
-            <span class="mode-card-desc">Розширюємо паузи за таймером (90→120→180 хв), щоб зламати рефлекси до повного нуля.</span>
+            <span class="mode-card-title">Плавне розширення пауз → Стоп</span>
+            <span class="mode-card-desc">Метод Cinciripini SGR: щодня розсовуємо інтервали у години бадьорості до повного нуля.</span>
           </button>
 
           <button type="button" id="onboardModeQuit" class="onboard-mode-card">
@@ -342,13 +342,32 @@
             <span class="mode-card-desc">Фінальний стік уже позаду — вмикаємо секундомір свободи та відновлення мозку.</span>
           </button>
         </div>
+
+        <div id="onboardPrepDurationRow" class="sub-selector-box">
+          <span class="sub-selector-label">Тривалість плавного переходу до 0 стіків:</span>
+          <div class="pill-choice-row">
+            <button type="button" class="prep-dur-btn" data-days="7">7 днів · Інтенсив</button>
+            <button type="button" class="prep-dur-btn active" data-days="14">14 днів · Оптимально</button>
+            <button type="button" class="prep-dur-btn" data-days="21">21 день · М'яко</button>
+          </div>
+        </div>
       </div>
 
       <div class="onboard-section">
-        <span class="onboard-step-label">2. Звична норма для розрахунку економії</span>
+        <span class="onboard-step-label">2. Коли був ваш останній стік? (щоб одразу пішов відлік)</span>
+        <div class="pill-choice-row">
+          <button type="button" class="last-smoke-btn active" data-offset="0">Щойно</button>
+          <button type="button" class="last-smoke-btn" data-offset="30">30 хв тому</button>
+          <button type="button" class="last-smoke-btn" data-offset="120">2 год тому</button>
+          <button type="button" class="last-smoke-btn" data-offset="480">8+ год тому</button>
+        </div>
+      </div>
+
+      <div class="onboard-section">
+        <span class="onboard-step-label">3. Звична норма та ваш графік сну</span>
         <div class="onboard-inputs-row">
           <label class="compact-field">
-            <span>Стіків на день</span>
+            <span>Стіків/день</span>
             <input type="number" id="onboardOldHabit" min="1" step="1" value="20" class="setting-input" />
           </label>
           <label class="compact-field">
@@ -364,10 +383,20 @@
             </select>
           </label>
         </div>
+        <div class="onboard-sleep-row">
+          <label class="compact-field">
+            <span>Лягаю спати</span>
+            <input type="time" id="onboardSleepStart" value="23:30" class="setting-input time-input" />
+          </label>
+          <label class="compact-field">
+            <span>Прокидаюсь</span>
+            <input type="time" id="onboardWakeUp" value="07:30" class="setting-input time-input" />
+          </label>
+        </div>
       </div>
 
       <div class="onboard-section">
-        <span class="onboard-step-label">3. Головна причина кинути (покажемо під час тяги)</span>
+        <span class="onboard-step-label">4. Головна причина кинути (покажемо під час тяги)</span>
         <div class="reason-presets-row">
           <button type="button" class="reason-preset active" data-reason="Чиста голова, здорові судини і свобода від девайса">Здоров'я й судини</button>
           <button type="button" class="reason-preset" data-reason="Зіскочити з повідка IQOS і не шукати стіки в тривогу">Свобода від повідка</button>
@@ -544,10 +573,45 @@
 
         <div class="setting-row">
           <div class="setting-meta">
-            <label for="autoStepProtocolToggle" class="setting-label">Авто-розширення пауз (5 днів)</label>
-            <span class="setting-hint">Крок SGR: 90 → 120 → 180 хв</span>
+            <label for="autoStepProtocolToggle" class="setting-label">Авто-розширення пауз SGR</label>
+            <span class="setting-hint">Плавний розрахунок від годин бадьорості</span>
           </div>
           <input type="checkbox" id="autoStepProtocolToggle" class="setting-checkbox" checked />
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-meta">
+            <label for="prepDurationSelect" class="setting-label">Тривалість плавного курсу</label>
+            <span class="setting-hint">Класика Cinciripini: 14 або 21 день</span>
+          </div>
+          <select id="prepDurationSelect" class="setting-select">
+            <option value="7">7 днів</option>
+            <option value="14" selected>14 днів</option>
+            <option value="21">21 день</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-meta">
+            <label for="sleepStartInput" class="setting-label">Початок нічного сну</label>
+            <span class="setting-hint">Вимкнення нічних вікон куріння</span>
+          </div>
+          <input type="time" id="sleepStartInput" value="23:30" class="setting-input time-input" />
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-meta">
+            <label for="wakeUpInput" class="setting-label">Час пробудження</label>
+          </div>
+          <input type="time" id="wakeUpInput" value="07:30" class="setting-input time-input" />
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-meta">
+            <label for="morningBufferInput" class="setting-label">Ранковий щит після сну (хв)</label>
+            <span class="setting-hint">Тест Фагерстрема: 45 хв без першого стіка</span>
+          </div>
+          <input type="number" id="morningBufferInput" min="0" max="120" step="5" value="45" class="setting-input" />
         </div>
 
         <div class="setting-row">
