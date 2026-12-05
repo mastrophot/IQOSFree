@@ -2075,7 +2075,17 @@ function handleShortcutDeepLink() {
     } else if (!dom.smokeButton.disabled) {
       handleSmoke("regular");
     } else {
-      showStatusToast("Пауза ще триває", "Ввімкніть SOS 60с або зачекайте відкриття вікна");
+      askConfirm(
+        "Пауза за таймером ще триває",
+        "Стік уже фактично викурено поза графіком чи спробуємо перетерпіти хвилю?",
+        "Вже покурив · Записати"
+      ).then((confirmed) => {
+        if (confirmed) {
+          handleSmoke("emergency");
+        } else {
+          startBreathing();
+        }
+      });
     }
     return true;
   }

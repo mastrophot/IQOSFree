@@ -1,7 +1,7 @@
 {
-  "name": "IQOSFree v5 — Протокол відмови від IQOS",
+  "name": "IQOSFree — Свідома відмова від стіків",
   "short_name": "IQOSFree",
-  "description": "Двофазний клінічний трекер відмови від стіків без медикаментів: інтервали, SOS-дихання та 14-денне відновлення.",
+  "description": "Науковий трекер свідомої відмови від стіків без медикаментів: адаптивні паузи, дихання SOS та потрійний сейф даних.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -24,32 +24,46 @@
   ],
   "shortcuts": [
     {
-      "name": "Дихання · SOS 60с",
-      "short_name": "SOS 60с",
-      "description": "Миттєво відкрити дихальне коло для гасіння накату",
-      "url": "./?action=sos",
-      "icons": [{ "src": "assets/icons/shortcut-sos.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "Відбив накат (+1)",
-      "short_name": "Відбив +1",
-      "description": "Зафіксувати перемогу над хвилею тяги без стіка",
-      "url": "./?action=urge_win",
-      "icons": [{ "src": "assets/icons/shortcut-win.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "Старт 0 стіків (Фаза 2)",
-      "short_name": "Повний стоп",
-      "description": "Перейти у режим повної відмови від стіків",
-      "url": "./?action=quit_now",
-      "icons": [{ "src": "assets/icons/shortcut-quit.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "Стік / Стоп-кран",
-      "short_name": "Стік",
-      "description": "Зафіксувати стік за графіком або увімкнути стоп-кран",
+      "name": "Покурив стік",
+      "short_name": "Покурив стік",
+      "description": "Швидко записати викурений стік і запустити таймер паузи",
       "url": "./?action=smoke",
-      "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "assets/icons/shortcut-smoke.png?v=2",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
+    },
+    {
+      "name": "SOS · Дихання 60с",
+      "short_name": "SOS дихання",
+      "description": "Збити гостру хвилю тяги диханням за 60 секунд",
+      "url": "./?action=sos",
+      "icons": [
+        {
+          "src": "assets/icons/shortcut-sos.png?v=2",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
+    },
+    {
+      "name": "Втримався (+1)",
+      "short_name": "Втримався +1",
+      "description": "Записати перемогу над бажанням закурити в один тап",
+      "url": "./?action=urge_win",
+      "icons": [
+        {
+          "src": "assets/icons/shortcut-win.png?v=2",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
     }
   ]
 }
