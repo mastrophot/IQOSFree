@@ -11,7 +11,7 @@
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
-    <meta name="theme-color" content="#05090e" />
+    <meta name="theme-color" content="#000000" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
@@ -34,8 +34,8 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=22" />
-    <script type="module" src="js/app.js?v=22"></script>
+    <link rel="stylesheet" href="style.css?v=23" />
+    <script type="module" src="js/app.js?v=23"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -102,6 +102,14 @@
           <div class="hero-stage">
             <div id="treeContainer">
               <svg class="tree-ring-svg" viewBox="0 0 220 220" aria-hidden="true">
+                <defs>
+                  <linearGradient id="lungArcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#34d399" />
+                    <stop offset="55%" stop-color="#10b981" />
+                    <stop offset="100%" stop-color="#06b6d4" />
+                  </linearGradient>
+                </defs>
+                <circle class="tree-ring-ticks" cx="110" cy="110" r="108"></circle>
                 <circle class="tree-ring-track" cx="110" cy="110" r="102"></circle>
                 <circle id="treeProgressArc" class="tree-ring-progress" cx="110" cy="110" r="102"></circle>
               </svg>
@@ -110,8 +118,8 @@
               <img
                 id="treeImage"
                 src="assets/lungs_1.webp"
-                width="200"
-                height="200"
+                width="212"
+                height="212"
                 alt="Ботанічні легені відновлення організму"
               />
             </div>
@@ -188,67 +196,93 @@
             <span id="detoxOriginBadge" class="mini-status-pill">Старт після 1-го стіка</span>
           </div>
 
-          <div class="detox-list">
-            <div>
-              <div class="detox-item-top">
-                <span class="detox-label">20 хв · Зняття гострого спазму судин, нормалізація пульсу</span>
-                <span id="detoxVal-20m" class="detox-pct">0%</span>
+          <div class="detox-timeline">
+            <div id="detoxRow-20m" class="detox-node is-active">
+              <span class="detox-dot" aria-hidden="true"></span>
+              <div class="detox-body">
+                <div class="detox-item-top">
+                  <span class="detox-label"><strong>20 хв</strong> · Зняття гострого спазму судин і пульсу</span>
+                  <span id="detoxVal-20m" class="detox-pct">0%</span>
+                </div>
+                <div class="detox-track"><div id="detoxBar-20m" class="detox-fill"></div></div>
               </div>
-              <div class="detox-track"><div id="detoxBar-20m" class="detox-fill"></div></div>
             </div>
 
-            <div>
-              <div class="detox-item-top">
-                <span class="detox-label">8 год · Падіння вільного нікотину в плазмі крові на 93%</span>
-                <span id="detoxVal-8h" class="detox-pct">0%</span>
+            <div id="detoxRow-8h" class="detox-node is-upcoming">
+              <span class="detox-dot" aria-hidden="true"></span>
+              <div class="detox-body">
+                <div class="detox-item-top">
+                  <span class="detox-label"><strong>8 год</strong> · Падіння вільного нікотину в плазмі на 93%</span>
+                  <span id="detoxVal-8h" class="detox-pct">0%</span>
+                </div>
+                <div class="detox-track"><div id="detoxBar-8h" class="detox-fill"></div></div>
               </div>
-              <div class="detox-track"><div id="detoxBar-8h" class="detox-fill"></div></div>
             </div>
 
-            <div>
-              <div class="detox-item-top">
-                <span class="detox-label">24 год · Відновлення тонусу артерій і очищення слизової від аерозолю</span>
-                <span id="detoxVal-24h" class="detox-pct">0%</span>
+            <div id="detoxRow-24h" class="detox-node is-upcoming">
+              <span class="detox-dot" aria-hidden="true"></span>
+              <div class="detox-body">
+                <div class="detox-item-top">
+                  <span class="detox-label"><strong>24 год</strong> · Відновлення тонусу артерій і слизової</span>
+                  <span id="detoxVal-24h" class="detox-pct">0%</span>
+                </div>
+                <div class="detox-track"><div id="detoxBar-24h" class="detox-fill"></div></div>
               </div>
-              <div class="detox-track"><div id="detoxBar-24h" class="detox-fill"></div></div>
             </div>
 
-            <div>
-              <div class="detox-item-top">
-                <span class="detox-label">72 год · Кров 100% без нікотину, пік фізичної ломки позаду</span>
-                <span id="detoxVal-72h" class="detox-pct">0%</span>
+            <div id="detoxRow-72h" class="detox-node is-upcoming">
+              <span class="detox-dot" aria-hidden="true"></span>
+              <div class="detox-body">
+                <div class="detox-item-top">
+                  <span class="detox-label"><strong>72 год</strong> · Кров 100% без нікотину, пік ломки позаду</span>
+                  <span id="detoxVal-72h" class="detox-pct">0%</span>
+                </div>
+                <div class="detox-track"><div id="detoxBar-72h" class="detox-fill"></div></div>
               </div>
-              <div class="detox-track"><div id="detoxBar-72h" class="detox-fill"></div></div>
             </div>
 
-            <div>
-              <div class="detox-item-top">
-                <span class="detox-label">5 діб · Повне виведення метаболіту котиніну з крові й тканин</span>
-                <span id="detoxVal-5d" class="detox-pct">0%</span>
+            <div id="detoxRow-5d" class="detox-node is-upcoming">
+              <span class="detox-dot" aria-hidden="true"></span>
+              <div class="detox-body">
+                <div class="detox-item-top">
+                  <span class="detox-label"><strong>5 діб</strong> · Повне виведення котиніну з крові й тканин</span>
+                  <span id="detoxVal-5d" class="detox-pct">0%</span>
+                </div>
+                <div class="detox-track"><div id="detoxBar-5d" class="detox-fill"></div></div>
               </div>
-              <div class="detox-track"><div id="detoxBar-5d" class="detox-fill"></div></div>
             </div>
 
-            <div>
-              <div class="detox-item-top">
-                <span class="detox-label">6 тижнів · Нормалізація нікотинових рецепторів мозку до норми некурця</span>
-                <span id="detoxVal-42d" class="detox-pct">0%</span>
+            <div id="detoxRow-42d" class="detox-node is-upcoming">
+              <span class="detox-dot" aria-hidden="true"></span>
+              <div class="detox-body">
+                <div class="detox-item-top">
+                  <span class="detox-label"><strong>6 тижнів</strong> · Нормалізація рецепторів мозку некурця</span>
+                  <span id="detoxVal-42d" class="detox-pct">0%</span>
+                </div>
+                <div class="detox-track"><div id="detoxBar-42d" class="detox-fill"></div></div>
               </div>
-              <div class="detox-track"><div id="detoxBar-42d" class="detox-fill"></div></div>
             </div>
           </div>
         </div>
 
         <div id="statisticsSection" class="chassis-card">
-          <div class="section-head">
-            <h2 class="section-title">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="18" y1="20" x2="18" y2="10"></line>
-                <line x1="12" y1="20" x2="12" y2="4"></line>
-                <line x1="6" y1="20" x2="6" y2="14"></line>
-              </svg>
-              Динаміка пауз, витрат і тригерів
-            </h2>
+          <div class="stats-head-stack">
+            <div class="stats-title-row">
+              <h2 class="section-title">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="20" x2="18" y2="10"></line>
+                  <line x1="12" y1="20" x2="12" y2="4"></line>
+                  <line x1="6" y1="20" x2="6" y2="14"></line>
+                </svg>
+                Аналітика ритму та витрат
+              </h2>
+
+              <div class="stats-summary-strip">
+                <span>Стіків <strong id="totalSmokesAllTime">0</strong></span>
+                <span>Вчасно <strong id="onScheduleRateVal" class="text-cyan">—</strong></span>
+                <span>Доба <strong id="avgSmokesPerDay">0.0</strong></span>
+              </div>
+            </div>
 
             <div class="segmented-controls">
               <div class="seg-group" id="statsModeToggle" role="group" aria-label="Режим графіка">
@@ -263,12 +297,6 @@
                 <button type="button" data-period="all" class="seg-btn stats-tab">6 міс</button>
               </div>
             </div>
-          </div>
-
-          <div class="stats-summary-strip">
-            <span>Стіків: <strong id="totalSmokesAllTime">0</strong></span>
-            <span>Вчасно: <strong id="onScheduleRateVal" class="text-cyan">—</strong></span>
-            <span>Сер/добу: <strong id="avgSmokesPerDay">0.0</strong></span>
           </div>
 
           <div class="chart-container">

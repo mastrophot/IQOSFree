@@ -9,7 +9,7 @@ import {
   formatFreedomClockMs,
   formatMoney,
 } from "./utils.js?v=20";
-import { renderSmokeChart } from "./charts.js?v=22";
+import { renderSmokeChart } from "./charts.js?v=23";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -832,6 +832,7 @@ function cacheDom() {
   dom.detoxOriginBadge = document.getElementById("detoxOriginBadge");
   dom.detoxEls = DETOX_STAGES.map((stage) => ({
     ...stage,
+    rowEl: document.getElementById(`detoxRow-${stage.id}`),
     valEl: document.getElementById(`detoxVal-${stage.id}`),
     barEl: document.getElementById(`detoxBar-${stage.id}`),
   }));
@@ -1046,17 +1047,22 @@ function tickRealtimeUI() {
     dom.allTimeSavingsSub.textContent = fin.subText;
   }
 
-  // 6 HTP-Specific Clinical Recovery Bars
+  // 6 HTP-Specific Clinical Recovery Timeline Nodes
   if (!cleanOrigin) {
     dom.detoxOriginBadge.textContent = "Старт після 1-го стіка";
-    for (const item of dom.detoxEls) {
+    dom.detoxEls.forEach((item, idx) => {
       if (item.valEl.textContent !== "0%") {
         item.valEl.textContent = "0%";
         item.barEl.style.width = "0%";
         item.valEl.classList.remove("is-complete");
         item.barEl.classList.remove("is-complete");
       }
-    }
+      if (item.rowEl) {
+        item.rowEl.classList.toggle("is-done", false);
+        item.rowEl.classList.toggle("is-active", idx === 0);
+        item.rowEl.classList.toggle("is-upcoming", idx > 0);
+      }
+    });
   } else {
     dom.detoxOriginBadge.textContent =
       appData.phase === "quit"
@@ -1064,14 +1070,25 @@ function tickRealtimeUI() {
         : shiftInfo.isQuietSleepNow
           ? "Режим сну / очищення"
           : `Чисто ${formatMinutesToReadable(streakMinutes)}`;
+
+    let foundActive = false;
     for (const item of dom.detoxEls) {
       const pct = Math.min(100, Math.floor((bio.cleanMs / item.ms) * 100));
       const pctText = `${pct}%`;
+      const isDone = pct === 100;
+      const isActive = !isDone && !foundActive;
+      if (isActive) foundActive = true;
+
       if (item.valEl.textContent !== pctText) {
         item.valEl.textContent = pctText;
         item.barEl.style.width = pctText;
-        item.valEl.classList.toggle("is-complete", pct === 100);
-        item.barEl.classList.toggle("is-complete", pct === 100);
+        item.valEl.classList.toggle("is-complete", isDone);
+        item.barEl.classList.toggle("is-complete", isDone);
+      }
+      if (item.rowEl) {
+        item.rowEl.classList.toggle("is-done", isDone);
+        item.rowEl.classList.toggle("is-active", isActive);
+        item.rowEl.classList.toggle("is-upcoming", !isDone && !isActive);
       }
     }
   }
@@ -1298,8 +1315,15 @@ function renderInsightsAndTriggers(now) {
     const cell = document.createElement("div");
     cell.className = "heatmap-cell";
     const ratio = val / maxBucket;
-    cell.style.backgroundColor =
-      val === 0 ? "rgba(255, 255, 255, 0.04)" : `rgba(245, 158, 11, ${(0.2 + ratio * 0.76).toFixed(2)})`;
+    if (val === 0) {
+      cell.style.backgroundColor = "rgba(255, 255, 255, 0.05)";
+    } else if (ratio < 0.45) {
+      cell.style.backgroundColor = `rgba(6, 182, 212, ${(0.35 + ratio * 0.6).toFixed(2)})`;
+    } else if (ratio < 0.8) {
+      cell.style.backgroundColor = `rgba(245, 158, 11, ${(0.45 + ratio * 0.45).toFixed(2)})`;
+    } else {
+      cell.style.backgroundColor = `rgba(239, 68, 68, ${(0.65 + ratio * 0.3).toFixed(2)})`;
+    }
     frag.appendChild(cell);
   }
   dom.activityHeatmap.replaceChildren(frag);

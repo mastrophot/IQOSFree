@@ -1,13 +1,14 @@
 :root {
-  --bg-canvas: #04070b;
+  --bg-canvas: #000000;
   --bg-oled: #000000;
   --bg-chassis: #090d14;
-  --bg-control: #131a24;
-  --bg-control-hover: #1b2432;
+  --bg-control: #121923;
+  --bg-control-hover: #1a2331;
 
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-divider: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-subtle: rgba(255, 255, 255, 0.085);
+  --border-divider: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.17);
+  --rim-specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
   --text-primary: #f4f5f7;
   --text-secondary: #a8b0bd;
@@ -43,7 +44,7 @@
 
   --radius-card: 22px;
   --radius-modal: 24px;
-  --radius-control: 13px;
+  --radius-control: 14px;
 }
 
 *,
@@ -83,7 +84,8 @@ body {
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  padding: max(12px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom));
+  /* Edge-to-edge opening OLED stage on mobile (Whoop / Oura pattern) */
+  padding: env(safe-area-inset-top) 0 max(28px, env(safe-area-inset-bottom));
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -96,18 +98,19 @@ body {
   }
 }
 
+/* Zero-GPU-blur ambient bio-aurora crown */
 .site-bg {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background-color: var(--bg-canvas);
-  background-image:
-    linear-gradient(180deg, rgba(4, 7, 11, 0.56) 0%, rgba(4, 7, 11, 0.84) 100%),
-    url("./assets/bg-forest.webp");
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
+  background-image: radial-gradient(
+    ellipse 85% 38% at 50% 0%,
+    rgba(16, 185, 129, 0.075) 0%,
+    rgba(6, 182, 212, 0.025) 42%,
+    transparent 75%
+  );
 }
 
 button,
@@ -128,7 +131,7 @@ button:disabled,
 input:disabled,
 select:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 button:focus-visible,
@@ -145,7 +148,7 @@ a:focus-visible {
   z-index: 1;
   width: 100%;
   overflow-x: clip;
-  max-width: 500px;
+  max-width: 520px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -160,18 +163,28 @@ a:focus-visible {
   min-width: 0;
 }
 
-/* --- Primary & Secondary Surfaces (Zero Nested Card Cages) --- */
+.col-secondary {
+  padding: 0 14px;
+}
+
+/* --- Surfaces --- */
 .chassis-card {
   background: var(--bg-chassis);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
   padding: 20px;
-  box-shadow: 0 18px 38px -14px rgba(0, 0, 0, 0.88);
+  box-shadow:
+    var(--rim-specular),
+    0 20px 42px -16px rgba(0, 0, 0, 0.9);
 }
 
-/* Pure #000000 OLED chassis on Primary Stage so botanical lungs blend with zero inner frame */
+/* Mobile Opening Viewport: Borderless Full-Bleed OLED Biometric Stage */
 .col-primary > .chassis-card {
   background: var(--bg-oled);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 14px 20px 20px;
 }
 
 /* --- Header --- */
@@ -187,7 +200,7 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
+  gap: 2px;
 }
 
 .brand-row {
@@ -198,10 +211,10 @@ a:focus-visible {
 
 .brand-title {
   font-family: var(--font-display);
-  font-size: 1.375rem;
+  font-size: 1.45rem;
   font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
   color: var(--text-primary);
 }
 
@@ -224,6 +237,7 @@ a:focus-visible {
   height: 7px;
   border-radius: 50%;
   background: var(--emerald);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
   flex-shrink: 0;
 }
 
@@ -234,11 +248,12 @@ a:focus-visible {
 }
 
 .icon-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
   background: var(--bg-control);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--rim-specular);
   color: var(--text-secondary);
   display: inline-flex;
   align-items: center;
@@ -266,7 +281,7 @@ a:focus-visible {
   transform: scale(0.95);
 }
 
-/* --- Divider-Separated Step Guide (No Nested Box) --- */
+/* --- Divider-Separated Step Guide --- */
 .step-guide-card {
   display: flex;
   align-items: center;
@@ -298,8 +313,8 @@ a:focus-visible {
 
 .step-cta-btn {
   flex-shrink: 0;
-  padding: 9px 13px;
-  border-radius: 11px;
+  padding: 9px 14px;
+  border-radius: 999px;
   background: var(--emerald-soft);
   border: 1px solid var(--emerald-border);
   color: var(--emerald-text);
@@ -320,8 +335,8 @@ a:focus-visible {
 
 .step-link-btn {
   flex-shrink: 0;
-  padding: 8px 11px;
-  border-radius: 10px;
+  padding: 8px 12px;
+  border-radius: 999px;
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-secondary);
@@ -335,19 +350,19 @@ a:focus-visible {
   border-color: var(--border-strong);
 }
 
-/* --- Open OLED Botanical Lungs Stage (Zero Inner Border) --- */
+/* --- Open OLED Biometric Lungs Dial --- */
 .hero-stage {
   display: flex;
   flex-direction: column;
   align-items: center;
   background: var(--bg-oled);
-  padding: 20px 0 10px;
+  padding: 22px 0 8px;
   position: relative;
 }
 
 #treeContainer {
-  width: 220px;
-  height: 220px;
+  width: 236px;
+  height: 236px;
   position: relative;
   display: flex;
   align-items: center;
@@ -365,16 +380,23 @@ a:focus-visible {
   z-index: 2;
 }
 
+.tree-ring-ticks {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.11);
+  stroke-width: 2;
+  stroke-dasharray: 1.5 7.5;
+}
+
 .tree-ring-track {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.08);
-  stroke-width: 3.5;
+  stroke: rgba(255, 255, 255, 0.075);
+  stroke-width: 4;
 }
 
 .tree-ring-progress {
   fill: none;
-  stroke: var(--emerald);
-  stroke-width: 3.8;
+  stroke: url(#lungArcGrad);
+  stroke-width: 4.5;
   stroke-linecap: round;
   stroke-dasharray: 640.9;
   stroke-dashoffset: 640.9;
@@ -468,14 +490,13 @@ a:focus-visible {
   100% { transform: translate3d(-8px, 125px, 0) rotate(210deg); opacity: 0; }
 }
 
-/* Typographic Stage & Tone Status (Zero Decorative Pill Borders) */
 .tree-badges {
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 14px;
 }
 
 .meta-pill {
@@ -512,7 +533,7 @@ a:focus-visible {
   line-height: 1.4;
 }
 
-/* Live Timer Readout */
+/* Monumental Biometric Timer Readout */
 .timer-readout {
   margin-top: 16px;
   text-align: center;
@@ -524,10 +545,10 @@ a:focus-visible {
 
 .timer-value {
   font-family: var(--font-display);
-  font-size: clamp(2.65rem, 9vw, 3.35rem);
-  line-height: 1.04;
+  font-size: clamp(3rem, 11vw, 3.65rem);
+  line-height: 1.02;
   font-weight: 800;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.035em;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
@@ -550,12 +571,12 @@ a:focus-visible {
   color: var(--text-secondary);
 }
 
-/* --- Action Deck (Unified Single Smart Button) --- */
+/* --- Tactile Primary Action Deck --- */
 .action-deck {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 16px;
+  margin-top: 18px;
 }
 
 .smoke-single-row {
@@ -565,8 +586,8 @@ a:focus-visible {
 
 .btn-smoke-unified {
   width: 100%;
-  padding: 15px 18px;
-  border-radius: var(--radius-control);
+  padding: 16px 20px;
+  border-radius: 18px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -582,11 +603,11 @@ a:focus-visible {
 }
 
 .btn-smoke-unified.is-ready {
-  background: linear-gradient(180deg, rgba(16, 185, 129, 0.22) 0%, rgba(16, 185, 129, 0.1) 100%);
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.24) 0%, rgba(16, 185, 129, 0.09) 100%);
   border: 1px solid var(--emerald-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 3px 0 #052016;
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 10px 28px -10px rgba(16, 185, 129, 0.35);
   color: var(--text-primary);
 }
 
@@ -599,11 +620,11 @@ a:focus-visible {
 }
 
 .btn-smoke-unified.is-early-warning {
-  background: linear-gradient(180deg, rgba(245, 158, 11, 0.15) 0%, rgba(239, 68, 68, 0.1) 100%);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.17) 0%, rgba(239, 68, 68, 0.09) 100%);
   border: 1px solid var(--amber-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 3px 0 #1f1206;
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 10px 28px -10px rgba(245, 158, 11, 0.28);
   color: var(--text-primary);
 }
 
@@ -612,7 +633,7 @@ a:focus-visible {
 }
 
 .btn-smoke-unified.is-early-warning .btn-sub-label {
-  color: rgba(252, 211, 77, 0.85);
+  color: rgba(252, 211, 77, 0.86);
 }
 
 .btn-smoke-unified:hover {
@@ -620,7 +641,7 @@ a:focus-visible {
 }
 
 .btn-smoke-unified:active {
-  transform: translateY(2px);
+  transform: scale(0.985);
 }
 
 .quit-slip-row {
@@ -629,8 +650,8 @@ a:focus-visible {
 
 .btn-slip-guarded {
   width: 100%;
-  padding: 12px 14px;
-  border-radius: var(--radius-control);
+  padding: 13px 16px;
+  border-radius: 16px;
   background: var(--bg-control);
   border: 1px dashed rgba(255, 255, 255, 0.18);
   color: var(--text-secondary);
@@ -673,19 +694,24 @@ a:focus-visible {
   color: var(--cyan-text);
 }
 
-/* --- 4 KPI Telemetry Cards --- */
+/* --- Unified 2x2 Bento Hairline Telemetry Matrix --- */
 .kpi-grid {
+  margin: 0 14px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 1px;
+  background: var(--border-divider);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  box-shadow:
+    var(--rim-specular),
+    0 18px 36px -14px rgba(0, 0, 0, 0.88);
 }
 
 .kpi-cell {
   background: var(--bg-chassis);
-  border: 1px solid var(--border-subtle);
-  border-radius: 18px;
-  padding: 15px 16px;
-  box-shadow: 0 14px 28px -12px rgba(0, 0, 0, 0.82);
+  padding: 16px 17px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -701,9 +727,9 @@ a:focus-visible {
 
 .kpi-value {
   font-family: var(--font-display);
-  font-size: 1.375rem;
+  font-size: 1.4rem;
   font-weight: 800;
-  line-height: 1.15;
+  line-height: 1.12;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
@@ -727,7 +753,7 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* --- Section Headings (Sentence Case, Zero Caps Clutter) --- */
+/* --- Section Headings --- */
 .section-head {
   display: flex;
   align-items: center;
@@ -760,11 +786,76 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* --- 6-Stage Biological Recovery List --- */
-.detox-list {
+/* --- Vertical 6-Node Clinical Bio-Timeline --- */
+.detox-timeline {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 6px;
+  padding-left: 24px;
+}
+
+.detox-timeline::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 14px;
+  bottom: 14px;
+  width: 2px;
+  background: linear-gradient(
+    180deg,
+    rgba(16, 185, 129, 0.45) 0%,
+    rgba(6, 182, 212, 0.25) 45%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+  border-radius: 2px;
+}
+
+.detox-node {
+  position: relative;
+  padding: 9px 12px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.detox-dot {
+  position: absolute;
+  left: -23px;
+  top: 15px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bg-chassis);
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.detox-node.is-done .detox-dot {
+  background: var(--emerald);
+  border-color: var(--emerald-text);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.55);
+}
+
+.detox-node.is-active {
+  background: rgba(6, 182, 212, 0.075);
+  border-color: rgba(6, 182, 212, 0.26);
+}
+
+.detox-node.is-active .detox-dot {
+  background: var(--cyan);
+  border-color: #a5f3fc;
+  box-shadow: 0 0 0 4px rgba(6, 182, 212, 0.2);
+}
+
+.detox-node.is-upcoming {
+  opacity: 0.72;
+}
+
+.detox-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .detox-item-top {
@@ -773,13 +864,25 @@ a:focus-visible {
   justify-content: space-between;
   gap: 10px;
   font-size: var(--text-sm);
-  margin-bottom: 6px;
 }
 
 .detox-label {
   color: var(--text-secondary);
   font-weight: 500;
   line-height: 1.38;
+}
+
+.detox-label strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.detox-node.is-done .detox-label strong {
+  color: var(--emerald-text);
+}
+
+.detox-node.is-active .detox-label strong {
+  color: var(--cyan-text);
 }
 
 .detox-pct {
@@ -797,17 +900,22 @@ a:focus-visible {
 
 .detox-track {
   width: 100%;
-  height: 6px;
+  height: 5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.06);
   overflow: hidden;
+}
+
+.detox-node.is-active .detox-track {
+  height: 7px;
+  background: rgba(255, 255, 255, 0.09);
 }
 
 .detox-fill {
   height: 100%;
   width: 0%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #06b6d4, #3b82f6);
+  background: linear-gradient(90deg, #06b6d4, #34d399);
   transition: width 0.35s ease;
 }
 
@@ -815,10 +923,42 @@ a:focus-visible {
   background: linear-gradient(90deg, #10b981, #34d399);
 }
 
-/* --- Statistics & Segmented Controls (Zero Nested Card Cages) --- */
+/* --- Clean 2-Row Analytics Header & Rhythm Capsule Heatmap --- */
+.stats-head-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.stats-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.stats-summary-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-summary-strip strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
 .segmented-controls {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
 }
@@ -827,15 +967,15 @@ a:focus-visible {
   display: inline-flex;
   background: var(--bg-control);
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 2px;
+  border-radius: 11px;
+  padding: 3px;
 }
 
 .seg-btn {
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-muted);
-  padding: 5px 10px;
+  padding: 5px 11px;
   border-radius: 8px;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -847,30 +987,13 @@ a:focus-visible {
 .seg-btn.active {
   background: var(--bg-control-hover);
   color: var(--text-primary);
-}
-
-.stats-summary-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  padding: 0 0 12px;
-  border-bottom: 1px solid var(--border-divider);
-  margin-bottom: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.stats-summary-strip strong {
-  color: var(--text-primary);
-  font-weight: 700;
+  box-shadow: var(--rim-specular);
 }
 
 .chart-container {
   position: relative;
   width: 100%;
-  height: 196px;
+  height: 198px;
 }
 
 #smokeChart {
@@ -919,19 +1042,18 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+/* 18px Discrete Circadian Rhythm Capsules */
 .heatmap-strip {
   width: 100%;
-  height: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 6px;
-  overflow: hidden;
+  height: 18px;
   display: flex;
-  gap: 1px;
+  gap: 3px;
 }
 
 .heatmap-cell {
   flex: 1;
   height: 100%;
+  border-radius: 4px;
 }
 
 .heatmap-labels {
@@ -943,13 +1065,13 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* --- Native Modals & Onboarding Wizard --- */
+/* --- Native Modals, iOS/Android Toggles & Custom Selects --- */
 dialog:not([open]) {
   display: none !important;
 }
 
 dialog::backdrop {
-  background: rgba(0, 0, 0, 0.84);
+  background: rgba(0, 0, 0, 0.85);
 }
 
 .modal-sheet {
@@ -962,7 +1084,9 @@ dialog::backdrop {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-modal);
   padding: 22px 20px;
-  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.95);
+  box-shadow:
+    var(--rim-specular),
+    0 28px 60px rgba(0, 0, 0, 0.95);
 }
 
 .modal-head {
@@ -1056,7 +1180,7 @@ dialog::backdrop {
 
 .onboard-inputs-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 84px;
+  grid-template-columns: 1fr 1fr 94px;
   gap: 10px;
 }
 
@@ -1122,7 +1246,6 @@ dialog::backdrop {
 .compact-field .setting-select {
   width: 100%;
   text-align: left;
-  padding: 9px 10px;
 }
 
 .reason-presets-row {
@@ -1150,12 +1273,19 @@ dialog::backdrop {
 
 .reason-text-input {
   width: 100%;
-  padding: 11px 13px;
+  height: 44px;
+  padding: 0 14px;
   border-radius: 12px;
   background: var(--bg-control);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
   font-size: var(--text-md);
+  transition: border-color 0.15s ease;
+}
+
+.reason-text-input:focus {
+  border-color: var(--emerald);
+  outline: none;
 }
 
 .restore-code-row {
@@ -1175,7 +1305,6 @@ dialog::backdrop {
   font-weight: 700;
 }
 
-/* --- Divider-Separated Settings & Vault Rows (Zero Nested Boxes) --- */
 .settings-list,
 .widget-cards-stack {
   display: flex;
@@ -1247,7 +1376,7 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   padding: 13px 0;
   border-bottom: 1px solid var(--border-divider);
 }
@@ -1260,6 +1389,7 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
 }
 
 .setting-label {
@@ -1274,30 +1404,89 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
+/* Native-Grade Number Inputs & Custom Chevron Selects */
 .setting-input,
 .setting-select {
-  width: 104px;
-  padding: 9px 11px;
-  border-radius: 11px;
-  background: var(--bg-control);
+  height: 42px;
+  border-radius: 12px;
+  background-color: var(--bg-control);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
   font-size: var(--text-md);
   font-weight: 600;
-  text-align: right;
   font-variant-numeric: tabular-nums;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.setting-input {
+  width: 104px;
+  padding: 0 12px;
+  text-align: right;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.setting-input::-webkit-outer-spin-button,
+.setting-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .setting-select {
+  width: 132px;
+  padding: 0 34px 0 12px;
   text-align: left;
-  width: 116px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a8b0bd' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 15px 15px;
+  cursor: pointer;
 }
 
+.setting-input:focus,
+.setting-select:focus {
+  border-color: var(--emerald);
+  outline: none;
+}
+
+/* Native iOS / Android Sliding Toggle Switch */
 .setting-checkbox {
-  width: 22px;
-  height: 22px;
-  accent-color: var(--emerald);
+  appearance: none;
+  -webkit-appearance: none;
+  width: 48px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--bg-control);
+  border: 1px solid var(--border-strong);
+  position: relative;
   cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.setting-checkbox::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #d4dae3;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+}
+
+.setting-checkbox:checked {
+  background: var(--emerald);
+  border-color: var(--emerald);
+}
+
+.setting-checkbox:checked::after {
+  transform: translateX(20px);
+  background: #ffffff;
 }
 
 .btn-primary-save {
@@ -1371,7 +1560,6 @@ dialog::backdrop {
   transition: background-color 0.15s ease;
 }
 
-/* Confirm & Shield Dialogs */
 .confirm-sheet {
   width: min(400px, calc(100vw - 24px));
   text-align: center;
@@ -1404,7 +1592,7 @@ dialog::backdrop {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(0, 0, 0, 0.84);
+  background: rgba(0, 0, 0, 0.85);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1425,7 +1613,9 @@ dialog::backdrop {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-modal);
   padding: 22px 18px 18px;
-  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.95);
+  box-shadow:
+    var(--rim-specular),
+    0 28px 64px rgba(0, 0, 0, 0.95);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1560,7 +1750,9 @@ dialog::backdrop {
   border: 1px solid var(--border-strong);
   border-radius: 18px;
   padding: 13px 16px;
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.92);
+  box-shadow:
+    var(--rim-specular),
+    0 18px 42px rgba(0, 0, 0, 0.92);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1626,6 +1818,7 @@ dialog::backdrop {
 /* --- Desktop Wide Dashboard Scaling --- */
 @media (min-width: 960px) {
   :root {
+    --bg-canvas: #03060a;
     --text-lg: 1.125rem;
   }
 
@@ -1645,6 +1838,16 @@ dialog::backdrop {
   .col-primary,
   .col-secondary {
     gap: 16px;
+    padding: 0;
+  }
+
+  .col-primary > .chassis-card {
+    border: 1px solid var(--border-subtle);
+    border-radius: 24px;
+    padding: 24px;
+    box-shadow:
+      var(--rim-specular),
+      0 22px 48px -16px rgba(0, 0, 0, 0.92);
   }
 
   .chassis-card {
@@ -1652,33 +1855,30 @@ dialog::backdrop {
     border-radius: 24px;
   }
 
-  .brand-title {
-    font-size: 1.5rem;
-  }
-
-  #treeContainer {
-    width: 244px;
-    height: 244px;
-  }
-
-  .timer-value {
-    font-size: 3.4rem;
-  }
-
-  .btn-smoke-unified {
-    padding: 16px 20px;
+  .kpi-grid {
+    margin: 0;
+    border-radius: 24px;
   }
 
   .kpi-cell {
-    padding: 16px 18px;
+    padding: 18px 20px;
+  }
+
+  .brand-title {
+    font-size: 1.55rem;
+  }
+
+  #treeContainer {
+    width: 252px;
+    height: 252px;
+  }
+
+  .timer-value {
+    font-size: 3.55rem;
   }
 
   .kpi-value {
     font-size: 1.5rem;
-  }
-
-  .detox-track {
-    height: 7px;
   }
 
   #statisticsSection {

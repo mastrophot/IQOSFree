@@ -282,24 +282,36 @@ function paintChart() {
       const val = Math.max(0, moneyVals[i]);
       if (val <= 0) continue;
       hasAnyData = true;
-      const h = Math.max(2, (val / yMax) * plotH);
+      const h = Math.max(3, (val / yMax) * plotH);
       const y = padTop + plotH - h;
-
-      if (isSavingsMoneyMode) {
-        ctx.fillStyle = "#10b981";
+      const over = !isSavingsMoneyMode && period === "week" && limitValue > 0 && val > limitValue + 1e-6;
+      const grad = ctx.createLinearGradient(0, y, 0, padTop + plotH);
+      if (over) {
+        grad.addColorStop(0, "#f87171");
+        grad.addColorStop(1, "rgba(239, 68, 68, 0.24)");
       } else {
-        const over = period === "week" && limitValue > 0 && val > limitValue + 1e-6;
-        ctx.fillStyle = over ? "#ef4444" : "#10b981";
+        grad.addColorStop(0, "#34d399");
+        grad.addColorStop(1, "rgba(16, 185, 129, 0.22)");
       }
-      drawRoundedRect(ctx, barX, y, barW, h, 5);
+      ctx.fillStyle = grad;
+      drawRoundedRect(ctx, barX, y, barW, h, 6);
     } else if (mode === "intervals") {
       const ivVal = avgIntervalsMin[i];
       if (ivVal <= 0) continue;
       hasAnyData = true;
       const h = Math.max(3, (ivVal / yMax) * plotH);
       const y = padTop + plotH - h;
-      ctx.fillStyle = ivVal >= (targetIntervalMin || 45) ? "#10b981" : "#06b6d4";
-      drawRoundedRect(ctx, barX, y, barW, h, 5);
+      const hitTarget = ivVal >= (targetIntervalMin || 45);
+      const grad = ctx.createLinearGradient(0, y, 0, padTop + plotH);
+      if (hitTarget) {
+        grad.addColorStop(0, "#34d399");
+        grad.addColorStop(1, "rgba(16, 185, 129, 0.22)");
+      } else {
+        grad.addColorStop(0, "#22d3ee");
+        grad.addColorStop(1, "rgba(6, 182, 212, 0.22)");
+      }
+      ctx.fillStyle = grad;
+      drawRoundedRect(ctx, barX, y, barW, h, 6);
     } else {
       const regV = regularCounts[i];
       const emV = emergencyCounts[i];
@@ -312,12 +324,26 @@ function paintChart() {
       const overLimit = period === "week" && limitValue > 0 && totalSmoke > limitValue + 1e-6;
 
       if (regH > 0) {
-        ctx.fillStyle = overLimit ? "#f59e0b" : "#10b981";
-        drawRoundedRect(ctx, barX, padTop + plotH - regH, barW, regH, emH > 0 ? 3 : 5);
+        const yReg = padTop + plotH - regH;
+        const gradReg = ctx.createLinearGradient(0, yReg, 0, padTop + plotH);
+        if (overLimit) {
+          gradReg.addColorStop(0, "#fbbf24");
+          gradReg.addColorStop(1, "rgba(245, 158, 11, 0.24)");
+        } else {
+          gradReg.addColorStop(0, "#34d399");
+          gradReg.addColorStop(1, "rgba(16, 185, 129, 0.22)");
+        }
+        ctx.fillStyle = gradReg;
+        drawRoundedRect(ctx, barX, yReg, barW, regH, emH > 0 ? 3 : 6);
       }
       if (emH > 0) {
-        ctx.fillStyle = "#ef4444";
-        drawRoundedRect(ctx, barX, padTop + plotH - regH - emH, barW, Math.max(2, emH), 5);
+        const yEm = padTop + plotH - regH - emH;
+        const hEm = Math.max(3, emH);
+        const gradEm = ctx.createLinearGradient(0, yEm, 0, yEm + hEm);
+        gradEm.addColorStop(0, "#f87171");
+        gradEm.addColorStop(1, "rgba(239, 68, 68, 0.45)");
+        ctx.fillStyle = gradEm;
+        drawRoundedRect(ctx, barX, yEm, barW, hEm, 6);
       }
     }
   }
