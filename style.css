@@ -1402,7 +1402,157 @@ dialog::backdrop {
   font-size: 0.82rem;
 }
 
-/* --- Floating Toasts (Including Post-Action Trigger Strip) --- */
+/* --- Centered Trigger Selection Modal & Floating Toasts --- */
+.trigger-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.trigger-modal-backdrop.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.trigger-modal-card {
+  width: min(440px, 100%);
+  background: #0d121b;
+  border: 1px solid var(--border-strong);
+  border-radius: 24px;
+  padding: 22px 18px 18px;
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.95);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transform: scale(0.95) translateY(8px);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.trigger-modal-backdrop.is-visible .trigger-modal-card {
+  transform: scale(1) translateY(0);
+}
+
+.trigger-modal-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 5px;
+}
+
+.trigger-modal-title {
+  font-family: var(--font-display);
+  font-size: 1.18rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.trigger-modal-sub {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.toast-triggers-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.toast-trig-btn {
+  min-height: 46px;
+  padding: 12px 10px;
+  border-radius: 13px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.2;
+  background: var(--bg-elevated);
+  border: 1.5px solid var(--border-subtle);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.1s ease;
+}
+
+.toast-trig-btn:hover {
+  background: var(--bg-elevated-hover);
+  color: var(--text-primary);
+}
+
+.toast-trig-btn:active {
+  transform: scale(0.98);
+}
+
+.toast-trig-btn.trig-btn-wide {
+  grid-column: 1 / -1;
+  font-size: 0.9rem;
+  padding: 13px 12px;
+}
+
+.toast-trig-btn.active {
+  background: var(--emerald-soft);
+  border-color: var(--emerald);
+  color: var(--emerald-text);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.22);
+}
+
+.trigger-modal-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.btn-trigger-undo {
+  padding: 13px 12px;
+  border-radius: 13px;
+  background: var(--crimson-soft);
+  border: 1px solid var(--crimson-border);
+  color: var(--crimson-text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-align: center;
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+
+.btn-trigger-save {
+  padding: 13px 16px;
+  border-radius: 13px;
+  background: var(--emerald);
+  color: #031c13;
+  font-size: 0.9rem;
+  font-weight: 800;
+  text-align: center;
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+
+.btn-trigger-undo:hover,
+.btn-trigger-save:hover {
+  filter: brightness(1.08);
+}
+
+.btn-trigger-undo:active,
+.btn-trigger-save:active {
+  transform: scale(0.98);
+}
+
 .floating-toast {
   position: fixed;
   left: 50%;
@@ -1422,43 +1572,6 @@ dialog::backdrop {
   gap: 12px;
   z-index: 60;
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
-}
-
-.floating-toast.toast-with-triggers {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 9px;
-  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 66px);
-}
-
-.toast-top-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.toast-triggers-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.toast-trig-btn {
-  padding: 5px 8px;
-  border-radius: 8px;
-  font-size: 0.66rem;
-  font-weight: 600;
-  background: var(--bg-recess);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.toast-trig-btn.active {
-  background: var(--cyan-soft);
-  border-color: var(--cyan-border);
-  color: var(--cyan-text);
 }
 
 .floating-toast.is-visible {

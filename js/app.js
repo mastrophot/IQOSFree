@@ -914,6 +914,7 @@ function cacheDom() {
   dom.undoTimerText = document.getElementById("undoTimerText");
   dom.toastTriggerBtns = document.querySelectorAll(".toast-trig-btn");
   dom.undoActionBtn = document.getElementById("undoActionBtn");
+  dom.saveTriggerBtn = document.getElementById("saveTriggerBtn");
 
   dom.pwaInstallBanner = document.getElementById("pwaInstallBanner");
   dom.pwaInstallBtn = document.getElementById("pwaInstallBtn");
@@ -1377,15 +1378,15 @@ function handleSmoke(type = "regular") {
   persistState(appData, true);
   renderFullDashboard();
 
-  let toastTitle = "Стік за графіком · Причина:";
+  let toastTitle = "Стік за графіком записано";
   if (isFirstEverStick) {
-    toastTitle = "Відлік запущено! Причина 1-го стіка:";
+    toastTitle = "Відлік запущено · 1-й стік";
   } else if (isWakeUpStick) {
-    toastTitle = "З пробудженням! Нова зміна · Причина:";
+    toastTitle = "З пробудженням · Нова зміна";
   } else if (type === "emergency") {
-    toastTitle = "Достроковий стік записано · Причина:";
+    toastTitle = "Достроковий стік записано";
   } else if (type === "slip") {
-    toastTitle = "Осічку записано · Чому зірвались?";
+    toastTitle = "Осічку зафіксовано";
   }
   showUndoAndTriggerToast(toastTitle, autoTrigger);
 }
@@ -1398,9 +1399,9 @@ function showUndoAndTriggerToast(titleText, activeTrig) {
     btn.classList.toggle("active", btn.dataset.trigger === activeTrig);
   });
 
-  let secondsLeft = 45;
+  let secondsLeft = 25;
   dom.undoToastTitle.textContent = titleText;
-  dom.undoTimerText.textContent = `Скасувати можна ще ${secondsLeft} с`;
+  dom.undoTimerText.textContent = `Оберіть причину · автозбереження через ${secondsLeft} с`;
   dom.undoNotification.classList.add("is-visible");
 
   undoIntervalId = setInterval(() => {
@@ -1408,11 +1409,11 @@ function showUndoAndTriggerToast(titleText, activeTrig) {
     if (secondsLeft <= 0) {
       hideUndoToast();
     } else {
-      dom.undoTimerText.textContent = `Скасувати можна ще ${secondsLeft} с`;
+      dom.undoTimerText.textContent = `Оберіть причину · автозбереження через ${secondsLeft} с`;
     }
   }, 1000);
 
-  undoTimeoutId = setTimeout(hideUndoToast, 45000);
+  undoTimeoutId = setTimeout(hideUndoToast, 25000);
 }
 
 function updateLastEventTrigger(newTrigger) {
@@ -1425,6 +1426,14 @@ function updateLastEventTrigger(newTrigger) {
   });
   persistState(appData, true);
   renderInsightsAndTriggers(Date.now());
+}
+
+function handleSaveTriggerModal() {
+  if (!dom.undoNotification.classList.contains("is-visible")) return;
+  hideUndoToast();
+  const last = appData.smokeHistory[appData.smokeHistory.length - 1];
+  const trigLabel = last ? getTriggerLabel(last.trigger) : "";
+  showStatusToast("Збережено", trigLabel ? `Причина: ${trigLabel}` : "", "", null, 1800);
 }
 
 function hideUndoToast() {
@@ -2117,6 +2126,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   dom.smokeButton.addEventListener("click", handleUnifiedSmokeClick);
   dom.quitSlipButton.addEventListener("click", openSlipShieldModal);
   dom.undoActionBtn.addEventListener("click", handleUndoAction);
+  dom.saveTriggerBtn.addEventListener("click", handleSaveTriggerModal);
+  dom.undoNotification.addEventListener("click", (e) => {
+    if (e.target === dom.undoNotification) handleSaveTriggerModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && dom.undoNotification.classList.contains("is-visible")) {
+      handleSaveTriggerModal();
+    }
+  });
 
   dom.toastTriggerBtns.forEach((btn) => {
     btn.addEventListener("click", () => updateLastEventTrigger(btn.dataset.trigger));

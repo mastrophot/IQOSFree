@@ -34,8 +34,8 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=20" />
-    <script type="module" src="js/app.js?v=20"></script>
+    <link rel="stylesheet" href="style.css?v=21" />
+    <script type="module" src="js/app.js?v=21"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -603,25 +603,36 @@
       </div>
     </dialog>
 
-    <!-- Undo + Non-Intrusive 9-Motive Trigger Toast -->
-    <div id="undoNotification" class="floating-toast toast-with-triggers" role="status" aria-live="polite">
-      <div class="toast-top-line">
-        <div class="toast-info">
-          <span id="undoToastTitle" class="toast-title">Зафіксовано</span>
-          <span id="undoTimerText" class="toast-sub">Вкажіть причину або скасуйте</span>
+    <!-- Centered Trigger Selection & Undo Modal -->
+    <div
+      id="undoNotification"
+      class="trigger-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="undoToastTitle"
+    >
+      <div class="trigger-modal-card">
+        <div class="trigger-modal-head">
+          <span id="undoToastTitle" class="trigger-modal-title">Стік зафіксовано</span>
+          <span id="undoTimerText" class="trigger-modal-sub">Оберіть причину · автозбереження через 25 с</span>
         </div>
-        <button type="button" id="undoActionBtn" class="toast-btn">Скасувати</button>
-      </div>
-      <div class="toast-triggers-row" aria-label="Причина викуреного стіка">
-        <button type="button" class="toast-trig-btn" data-trigger="craving">Тяга / за графіком</button>
-        <button type="button" class="toast-trig-btn" data-trigger="wake">Прокинувся</button>
-        <button type="button" class="toast-trig-btn" data-trigger="meal">Після їжі</button>
-        <button type="button" class="toast-trig-btn" data-trigger="stress">Стрес / тривога</button>
-        <button type="button" class="toast-trig-btn" data-trigger="boredom">Від нудьги</button>
-        <button type="button" class="toast-trig-btn" data-trigger="focus">Перемкнути голову</button>
-        <button type="button" class="toast-trig-btn" data-trigger="reward">Видихнути / пауза</button>
-        <button type="button" class="toast-trig-btn" data-trigger="bed">Перед сном</button>
-        <button type="button" class="toast-trig-btn" data-trigger="habit">На автоматі</button>
+
+        <div class="toast-triggers-row" aria-label="Причина викуреного стіка">
+          <button type="button" class="toast-trig-btn trig-btn-wide" data-trigger="craving">Тяга / за графіком</button>
+          <button type="button" class="toast-trig-btn" data-trigger="wake">Прокинувся</button>
+          <button type="button" class="toast-trig-btn" data-trigger="meal">Після їжі</button>
+          <button type="button" class="toast-trig-btn" data-trigger="stress">Стрес / тривога</button>
+          <button type="button" class="toast-trig-btn" data-trigger="boredom">Від нудьги</button>
+          <button type="button" class="toast-trig-btn" data-trigger="focus">Перемкнути голову</button>
+          <button type="button" class="toast-trig-btn" data-trigger="reward">Видихнути / пауза</button>
+          <button type="button" class="toast-trig-btn" data-trigger="bed">Перед сном</button>
+          <button type="button" class="toast-trig-btn" data-trigger="habit">На автоматі</button>
+        </div>
+
+        <div class="trigger-modal-actions">
+          <button type="button" id="undoActionBtn" class="btn-trigger-undo">Скасувати стік</button>
+          <button type="button" id="saveTriggerBtn" class="btn-trigger-save">Зберегти</button>
+        </div>
       </div>
     </div>
 
