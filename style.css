@@ -1,20 +1,21 @@
 :root {
-  --bg-canvas: #05090e;
-  --bg-chassis: rgba(10, 14, 20, 0.92);
-  --bg-recess: #07090e;
-  --bg-elevated: #141923;
-  --bg-elevated-hover: #1c2331;
+  --bg-canvas: #04070b;
+  --bg-oled: #000000;
+  --bg-chassis: #090d14;
+  --bg-control: #131a24;
+  --bg-control-hover: #1b2432;
 
-  --border-subtle: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.17);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-divider: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.16);
 
-  --text-primary: #f4f4f6;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
+  --text-primary: #f4f5f7;
+  --text-secondary: #a8b0bd;
+  --text-muted: #848e9e;
 
   --emerald: #10b981;
   --emerald-soft: rgba(16, 185, 129, 0.14);
-  --emerald-border: rgba(16, 185, 129, 0.36);
+  --emerald-border: rgba(16, 185, 129, 0.38);
   --emerald-text: #6ee7b7;
 
   --cyan: #06b6d4;
@@ -24,7 +25,7 @@
 
   --amber: #f59e0b;
   --amber-soft: rgba(245, 158, 11, 0.14);
-  --amber-border: rgba(245, 158, 11, 0.36);
+  --amber-border: rgba(245, 158, 11, 0.38);
   --amber-text: #fcd34d;
 
   --crimson: #ef4444;
@@ -34,8 +35,15 @@
 
   --font-display: "Outfit", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+  /* Strict 3-Step Body Typography Scale (>= 13px floor) */
+  --text-lg: 1.0625rem;
+  --text-md: 0.9375rem;
+  --text-sm: 0.8125rem;
+
   --radius-card: 22px;
-  --radius-control: 14px;
+  --radius-modal: 24px;
+  --radius-control: 13px;
 }
 
 *,
@@ -69,6 +77,8 @@ body {
   background-color: transparent;
   color: var(--text-primary);
   font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: 1.45;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
@@ -93,7 +103,7 @@ body {
   pointer-events: none;
   background-color: var(--bg-canvas);
   background-image:
-    linear-gradient(180deg, rgba(4, 9, 14, 0.38) 0%, rgba(4, 8, 12, 0.72) 100%),
+    linear-gradient(180deg, rgba(4, 7, 11, 0.56) 0%, rgba(4, 7, 11, 0.84) 100%),
     url("./assets/bg-forest.webp");
   background-size: cover;
   background-position: center;
@@ -115,9 +125,10 @@ button {
 }
 
 button:disabled,
-input:disabled {
+input:disabled,
+select:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.5;
 }
 
 button:focus-visible,
@@ -134,7 +145,7 @@ a:focus-visible {
   z-index: 1;
   width: 100%;
   overflow-x: clip;
-  max-width: 490px;
+  max-width: 500px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -149,15 +160,18 @@ a:focus-visible {
   min-width: 0;
 }
 
-/* --- Card Surface --- */
+/* --- Primary & Secondary Surfaces (Zero Nested Card Cages) --- */
 .chassis-card {
   background: var(--bg-chassis);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
-  padding: 18px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 18px 36px -14px rgba(0, 0, 0, 0.85);
+  padding: 20px;
+  box-shadow: 0 18px 38px -14px rgba(0, 0, 0, 0.88);
+}
+
+/* Pure #000000 OLED chassis on Primary Stage so botanical lungs blend with zero inner frame */
+.col-primary > .chassis-card {
+  background: var(--bg-oled);
 }
 
 /* --- Header --- */
@@ -165,8 +179,8 @@ a:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 13px;
+  gap: 12px;
+  padding-bottom: 14px;
 }
 
 .brand-group {
@@ -184,31 +198,21 @@ a:focus-visible {
 
 .brand-title {
   font-family: var(--font-display);
-  font-size: 1.25rem;
+  font-size: 1.375rem;
   font-weight: 800;
-  letter-spacing: -0.02em;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
   color: var(--text-primary);
-}
-
-.version-pill {
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--emerald-soft);
-  border: 1px solid var(--emerald-border);
-  color: var(--emerald-text);
-  font-variant-numeric: tabular-nums;
 }
 
 .status-row {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.69rem;
+  gap: 7px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   font-weight: 500;
+  transition: color 0.15s ease;
 }
 
 .status-btn:hover {
@@ -216,8 +220,8 @@ a:focus-visible {
 }
 
 .status-dot {
-  width: 6.5px;
-  height: 6.5px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--emerald);
   flex-shrink: 0;
@@ -230,16 +234,20 @@ a:focus-visible {
 }
 
 .icon-btn {
-  width: 39px;
-  height: 39px;
+  width: 40px;
+  height: 40px;
   border-radius: 12px;
-  background: var(--bg-elevated);
+  background: var(--bg-control);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.12s ease;
 }
 
 .icon-btn-accent {
@@ -249,7 +257,7 @@ a:focus-visible {
 }
 
 .icon-btn:hover {
-  background: var(--bg-elevated-hover);
+  background: var(--bg-control-hover);
   color: var(--text-primary);
   border-color: var(--border-strong);
 }
@@ -258,49 +266,47 @@ a:focus-visible {
   transform: scale(0.95);
 }
 
-/* --- Clean Single Step Guide Banner --- */
+/* --- Divider-Separated Step Guide (No Nested Box) --- */
 .step-guide-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 11px 13px;
-  margin-bottom: 13px;
-  border-radius: 14px;
-  background: var(--bg-recess);
-  border: 1px solid var(--border-subtle);
+  gap: 12px;
+  padding: 13px 0;
+  border-top: 1px solid var(--border-divider);
+  border-bottom: 1px solid var(--border-divider);
 }
 
 .step-guide-copy {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
 .step-guide-title {
-  font-size: 0.77rem;
+  font-size: var(--text-md);
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .step-guide-sub {
-  font-size: 0.68rem;
-  line-height: 1.35;
+  font-size: var(--text-sm);
+  line-height: 1.4;
   color: var(--text-muted);
 }
 
 .step-cta-btn {
   flex-shrink: 0;
-  padding: 8px 12px;
-  border-radius: 10px;
+  padding: 9px 13px;
+  border-radius: 11px;
   background: var(--emerald-soft);
   border: 1px solid var(--emerald-border);
   color: var(--emerald-text);
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: var(--text-sm);
+  font-weight: 700;
   white-space: nowrap;
-  transition: filter 0.15s ease, transform 0.1s ease;
+  transition: filter 0.15s ease, transform 0.12s ease;
 }
 
 .step-cta-btn:hover {
@@ -314,39 +320,39 @@ a:focus-visible {
 
 .step-link-btn {
   flex-shrink: 0;
-  padding: 6px 9px;
-  border-radius: 8px;
-  font-size: 0.67rem;
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--text-secondary);
+  background: var(--bg-control);
   border: 1px solid var(--border-subtle);
+  transition: color 0.15s ease, border-color 0.15s ease;
 }
 
 .step-link-btn:hover {
   color: var(--text-primary);
+  border-color: var(--border-strong);
 }
 
-/* --- Life Tree Stage (Pure OLED Zero-Seam) --- */
+/* --- Open OLED Botanical Lungs Stage (Zero Inner Border) --- */
 .hero-stage {
   display: flex;
   flex-direction: column;
   align-items: center;
-  background: #000000;
-  border: 1px solid var(--border-subtle);
-  border-radius: 20px;
-  padding: 18px 14px 20px;
+  background: var(--bg-oled);
+  padding: 20px 0 10px;
   position: relative;
-  overflow: hidden;
 }
 
 #treeContainer {
-  width: 214px;
-  height: 214px;
+  width: 220px;
+  height: 220px;
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #000000;
+  background: var(--bg-oled);
 }
 
 .tree-ring-svg {
@@ -361,7 +367,7 @@ a:focus-visible {
 
 .tree-ring-track {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.07);
+  stroke: rgba(255, 255, 255, 0.08);
   stroke-width: 3.5;
 }
 
@@ -380,8 +386,8 @@ a:focus-visible {
   height: 88%;
   object-fit: contain;
   mix-blend-mode: screen;
-  -webkit-mask-image: radial-gradient(circle, #000 56%, transparent 73%);
-  mask-image: radial-gradient(circle, #000 56%, transparent 73%);
+  -webkit-mask-image: radial-gradient(circle, #000 56%, transparent 74%);
+  mask-image: radial-gradient(circle, #000 56%, transparent 74%);
   filter: var(--lvl-filter, none);
   user-select: none;
   -webkit-user-drag: none;
@@ -410,7 +416,7 @@ a:focus-visible {
   border-radius: 50%;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.28s ease;
+  transition: opacity 0.24s ease;
   z-index: 3;
 }
 
@@ -462,68 +468,64 @@ a:focus-visible {
   100% { transform: translate3d(-8px, 125px, 0) rotate(210deg); opacity: 0; }
 }
 
-/* Tree Meta Badges */
+/* Typographic Stage & Tone Status (Zero Decorative Pill Borders) */
 .tree-badges {
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .meta-pill {
-  font-size: 0.68rem;
+  font-size: var(--text-sm);
   font-weight: 700;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--bg-chassis);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+}
+
+.tree-badges > .meta-pill + .meta-pill::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--text-muted);
 }
 
 .meta-pill.hp-good {
   color: var(--emerald-text);
-  border-color: var(--emerald-border);
-  background: var(--emerald-soft);
 }
 
 .meta-pill.hp-warn {
   color: var(--amber-text);
-  border-color: var(--amber-border);
-  background: var(--amber-soft);
 }
 
 .meta-pill.hp-bad {
   color: var(--crimson-text);
-  border-color: var(--crimson-border);
-  background: var(--crimson-soft);
 }
 
 .milestone-caption {
-  margin-top: 7px;
-  font-size: 0.69rem;
+  margin-top: 4px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   font-weight: 500;
   text-align: center;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
-/* Timer Readout */
+/* Live Timer Readout */
 .timer-readout {
-  margin-top: 14px;
+  margin-top: 16px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .timer-value {
   font-family: var(--font-display);
-  font-size: clamp(2.25rem, 8.5vw, 3.1rem);
-  line-height: 1.05;
+  font-size: clamp(2.65rem, 9vw, 3.35rem);
+  line-height: 1.04;
   font-weight: 800;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -543,11 +545,9 @@ a:focus-visible {
 }
 
 .timer-caption {
-  font-size: 0.66rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 /* --- Action Deck (Unified Single Smart Button) --- */
@@ -555,7 +555,7 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 14px;
+  margin-top: 16px;
 }
 
 .smoke-single-row {
@@ -574,11 +574,11 @@ a:focus-visible {
   gap: 3px;
   text-align: center;
   transition:
-    background 0.2s ease,
+    background-color 0.2s ease,
     border-color 0.2s ease,
     color 0.2s ease,
     filter 0.15s ease,
-    transform 0.1s ease;
+    transform 0.12s ease;
 }
 
 .btn-smoke-unified.is-ready {
@@ -612,7 +612,7 @@ a:focus-visible {
 }
 
 .btn-smoke-unified.is-early-warning .btn-sub-label {
-  color: rgba(252, 211, 77, 0.78);
+  color: rgba(252, 211, 77, 0.85);
 }
 
 .btn-smoke-unified:hover {
@@ -629,12 +629,12 @@ a:focus-visible {
 
 .btn-slip-guarded {
   width: 100%;
-  padding: 11px 14px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px dashed rgba(255, 255, 255, 0.16);
-  color: var(--text-muted);
-  font-size: 0.74rem;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--bg-control);
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
   font-weight: 600;
   text-align: center;
   transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
@@ -647,13 +647,14 @@ a:focus-visible {
 }
 
 .btn-main-label {
-  font-size: 0.92rem;
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: -0.015em;
 }
 
 .btn-sub-label {
-  font-size: 0.69rem;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -661,9 +662,9 @@ a:focus-visible {
 
 .btn-sub-dark {
   display: block;
-  font-size: 0.68rem;
+  font-size: var(--text-sm);
   font-weight: 600;
-  opacity: 0.82;
+  opacity: 0.85;
   margin-top: 2px;
 }
 
@@ -672,7 +673,7 @@ a:focus-visible {
   color: var(--cyan-text);
 }
 
-/* --- KPI Telemetry Grid --- */
+/* --- 4 KPI Telemetry Cards --- */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -682,31 +683,28 @@ a:focus-visible {
 .kpi-cell {
   background: var(--bg-chassis);
   border: 1px solid var(--border-subtle);
-  border-radius: 17px;
-  padding: 14px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 14px 28px -12px rgba(0, 0, 0, 0.82);
+  border-radius: 18px;
+  padding: 15px 16px;
+  box-shadow: 0 14px 28px -12px rgba(0, 0, 0, 0.82);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
 
 .kpi-label {
-  font-size: 0.64rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .kpi-value {
   font-family: var(--font-display);
-  font-size: 1.2rem;
+  font-size: 1.375rem;
   font-weight: 800;
   line-height: 1.15;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
@@ -724,66 +722,69 @@ a:focus-visible {
 }
 
 .kpi-sub {
-  font-size: 0.67rem;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
-/* --- Section Headings --- */
+/* --- Section Headings (Sentence Case, Zero Caps Clutter) --- */
 .section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: 10px;
+  margin-bottom: 16px;
   flex-wrap: wrap;
 }
 
 .section-title {
-  font-size: 0.73rem;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-secondary);
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+}
+
+.section-title svg {
+  color: var(--emerald-text);
+  flex-shrink: 0;
 }
 
 .mini-status-pill {
-  font-size: 0.64rem;
-  font-weight: 700;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--bg-recess);
-  border: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+  font-weight: 600;
   color: var(--cyan-text);
+  font-variant-numeric: tabular-nums;
 }
 
 /* --- 6-Stage Biological Recovery List --- */
 .detox-list {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 13px;
 }
 
 .detox-item-top {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 0.73rem;
-  margin-bottom: 5px;
+  gap: 10px;
+  font-size: var(--text-sm);
+  margin-bottom: 6px;
 }
 
 .detox-label {
   color: var(--text-secondary);
   font-weight: 500;
+  line-height: 1.38;
 }
 
 .detox-pct {
   font-family: var(--font-display);
-  font-size: 0.74rem;
+  font-size: var(--text-sm);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--cyan-text);
@@ -798,8 +799,7 @@ a:focus-visible {
   width: 100%;
   height: 6px;
   border-radius: 999px;
-  background: var(--bg-recess);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.06);
   overflow: hidden;
 }
 
@@ -815,28 +815,28 @@ a:focus-visible {
   background: linear-gradient(90deg, #10b981, #34d399);
 }
 
-/* --- Statistics & Segmented Controls --- */
+/* --- Statistics & Segmented Controls (Zero Nested Card Cages) --- */
 .segmented-controls {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .seg-group {
   display: inline-flex;
-  background: var(--bg-recess);
+  background: var(--bg-control);
   border: 1px solid var(--border-subtle);
-  border-radius: 9px;
+  border-radius: 10px;
   padding: 2px;
 }
 
 .seg-btn {
-  font-size: 0.67rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-muted);
-  padding: 4px 8px;
-  border-radius: 7px;
+  padding: 5px 10px;
+  border-radius: 8px;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
@@ -845,7 +845,7 @@ a:focus-visible {
 }
 
 .seg-btn.active {
-  background: var(--bg-elevated-hover);
+  background: var(--bg-control-hover);
   color: var(--text-primary);
 }
 
@@ -853,14 +853,12 @@ a:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 0.71rem;
+  gap: 10px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
-  padding: 8px 11px;
-  background: var(--bg-recess);
-  border: 1px solid rgba(255, 255, 255, 0.04);
-  border-radius: 10px;
-  margin-bottom: 11px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--border-divider);
+  margin-bottom: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -872,7 +870,7 @@ a:focus-visible {
 .chart-container {
   position: relative;
   width: 100%;
-  height: 192px;
+  height: 196px;
 }
 
 #smokeChart {
@@ -885,38 +883,38 @@ a:focus-visible {
 
 .insights-box {
   margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
+  padding-top: 14px;
+  border-top: 1px solid var(--border-divider);
 }
 
 .insights-dual-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 14px;
+  margin-bottom: 12px;
 }
 
 .insight-pill-card {
-  background: var(--bg-recess);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 10px;
-  padding: 7px 10px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  min-width: 0;
+}
+
+.insight-pill-card + .insight-pill-card {
+  border-left: 1px solid var(--border-divider);
+  padding-left: 14px;
 }
 
 .insights-label {
   color: var(--text-muted);
-  font-size: 0.6rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 .insights-peak {
   color: var(--text-primary);
-  font-size: 0.76rem;
+  font-size: var(--text-md);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -924,7 +922,7 @@ a:focus-visible {
 .heatmap-strip {
   width: 100%;
   height: 8px;
-  background: var(--bg-recess);
+  background: rgba(255, 255, 255, 0.04);
   border-radius: 6px;
   overflow: hidden;
   display: flex;
@@ -939,9 +937,9 @@ a:focus-visible {
 .heatmap-labels {
   display: flex;
   justify-content: space-between;
-  font-size: 0.62rem;
+  font-size: var(--text-sm);
   color: var(--text-muted);
-  margin-top: 5px;
+  margin-top: 6px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -951,33 +949,36 @@ dialog:not([open]) {
 }
 
 dialog::backdrop {
-  background: rgba(0, 0, 0, 0.86);
+  background: rgba(0, 0, 0, 0.84);
 }
 
 .modal-sheet {
   margin: auto;
-  width: min(470px, calc(100vw - 24px));
+  width: min(476px, calc(100vw - 24px));
   max-height: calc(100dvh - 28px);
   overflow-y: auto;
   background: var(--bg-chassis);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
-  border-radius: 24px;
-  padding: 20px;
-  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.94);
+  border-radius: var(--radius-modal);
+  padding: 22px 20px;
+  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.95);
 }
 
 .modal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 15px;
+  padding-bottom: 14px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-divider);
 }
 
 .modal-title {
   font-family: var(--font-display);
-  font-size: 1.2rem;
+  font-size: var(--text-lg);
   font-weight: 800;
+  letter-spacing: -0.015em;
 }
 
 .onboard-header {
@@ -985,16 +986,16 @@ dialog::backdrop {
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 
 .onboard-title {
-  font-size: 1.32rem;
+  font-size: 1.375rem;
   line-height: 1.2;
 }
 
 .onboard-lead {
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--text-secondary);
 }
@@ -1002,14 +1003,16 @@ dialog::backdrop {
 .onboard-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: 10px;
+  padding-top: 14px;
+  margin-bottom: 16px;
+  border-top: 1px solid var(--border-divider);
 }
 
 .onboard-step-label {
-  font-size: 0.71rem;
+  font-size: var(--text-md);
   font-weight: 700;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 .onboard-mode-grid {
@@ -1020,24 +1023,24 @@ dialog::backdrop {
 
 .onboard-mode-card {
   text-align: left;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--bg-recess);
+  padding: 13px 15px;
+  border-radius: var(--radius-control);
+  background: var(--bg-control);
   border: 1.5px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .onboard-mode-card.active {
   border-color: var(--emerald);
-  background: rgba(16, 185, 129, 0.09);
+  background: rgba(16, 185, 129, 0.1);
 }
 
 .mode-card-title {
-  font-size: 0.84rem;
-  font-weight: 800;
+  font-size: var(--text-md);
+  font-weight: 700;
   color: var(--text-primary);
 }
 
@@ -1046,37 +1049,33 @@ dialog::backdrop {
 }
 
 .mode-card-desc {
-  font-size: 0.71rem;
-  line-height: 1.38;
+  font-size: var(--text-sm);
+  line-height: 1.4;
   color: var(--text-secondary);
 }
 
 .onboard-inputs-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 78px;
-  gap: 8px;
-}
-
-.sub-selector-note {
-  font-size: 0.68rem;
-  line-height: 1.4;
-  color: var(--text-secondary);
-  margin-top: 2px;
+  grid-template-columns: 1fr 1fr 84px;
+  gap: 10px;
 }
 
 .sub-selector-box {
-  background: var(--bg-recess);
-  border: 1px solid var(--border-subtle);
-  border-radius: 13px;
-  padding: 9px 11px;
+  padding-top: 6px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .sub-selector-label {
-  font-size: 0.66rem;
+  font-size: var(--text-sm);
   font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.sub-selector-note {
+  font-size: var(--text-sm);
+  line-height: 1.42;
   color: var(--text-muted);
 }
 
@@ -1086,54 +1085,44 @@ dialog::backdrop {
   gap: 6px;
 }
 
-.prep-dur-btn,
-.last-smoke-btn {
+.prep-dur-btn {
   flex: 1;
-  min-width: 72px;
-  padding: 7px 9px;
-  border-radius: 9px;
-  font-size: 0.69rem;
+  min-width: 84px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  font-size: var(--text-sm);
   font-weight: 700;
-  background: var(--bg-elevated);
+  background: var(--bg-control);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
   text-align: center;
   white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.prep-dur-btn.active,
-.last-smoke-btn.active {
+.prep-dur-btn.active {
   background: var(--emerald-soft);
   border-color: var(--emerald-border);
   color: var(--emerald-text);
 }
 
-.time-input {
-  width: 106px;
-  text-align: center;
-}
-
 .compact-field {
-  background: var(--bg-recess);
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .compact-field span {
-  font-size: 0.65rem;
+  font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .compact-field .setting-input,
 .compact-field .setting-select {
   width: 100%;
   text-align: left;
-  padding: 6px 8px;
+  padding: 9px 10px;
 }
 
 .reason-presets-row {
@@ -1143,13 +1132,14 @@ dialog::backdrop {
 }
 
 .reason-preset {
-  padding: 5px 10px;
+  padding: 7px 12px;
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: var(--text-sm);
   font-weight: 600;
-  background: var(--bg-recess);
+  background: var(--bg-control);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .reason-preset.active {
@@ -1160,12 +1150,12 @@ dialog::backdrop {
 
 .reason-text-input {
   width: 100%;
-  padding: 10px 12px;
-  border-radius: 11px;
-  background: var(--bg-elevated);
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--bg-control);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
-  font-size: 0.8rem;
+  font-size: var(--text-md);
 }
 
 .restore-code-row {
@@ -1175,18 +1165,23 @@ dialog::backdrop {
 }
 
 .anchor-quote-box {
-  margin-top: 10px;
-  padding: 9px 12px;
-  border-radius: 11px;
+  margin-top: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
   background: var(--emerald-soft);
   border: 1px solid var(--emerald-border);
   color: var(--emerald-text);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   font-weight: 700;
 }
 
+/* --- Divider-Separated Settings & Vault Rows (Zero Nested Boxes) --- */
 .settings-list,
-.widget-cards-stack,
+.widget-cards-stack {
+  display: flex;
+  flex-direction: column;
+}
+
 .stack-actions {
   display: flex;
   flex-direction: column;
@@ -1196,40 +1191,41 @@ dialog::backdrop {
 .setting-col-box {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 11px 14px;
-  background: var(--bg-recess);
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  gap: 8px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-divider);
 }
 
 .widget-option-card {
-  background: var(--bg-recess);
-  border: 1px solid var(--border-subtle);
-  border-radius: 16px;
-  padding: 14px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border-divider);
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 11px;
+}
+
+.widget-option-card:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
 }
 
 .widget-card-top {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
 }
 
 .widget-card-title {
-  font-size: 0.84rem;
+  font-size: var(--text-md);
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .widget-card-desc {
-  font-size: 0.74rem;
-  line-height: 1.46;
+  font-size: var(--text-sm);
+  line-height: 1.48;
   color: var(--text-secondary);
 }
 
@@ -1252,39 +1248,41 @@ dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 11px 14px;
-  background: var(--bg-recess);
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.setting-row:last-child {
+  border-bottom: none;
 }
 
 .setting-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .setting-label {
-  font-size: 0.81rem;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .setting-hint {
-  font-size: 0.67rem;
+  font-size: var(--text-sm);
   color: var(--emerald-text);
   font-variant-numeric: tabular-nums;
 }
 
 .setting-input,
 .setting-select {
-  width: 96px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--bg-elevated);
+  width: 104px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: var(--bg-control);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
-  font-size: 0.86rem;
+  font-size: var(--text-md);
   font-weight: 600;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -1292,7 +1290,7 @@ dialog::backdrop {
 
 .setting-select {
   text-align: left;
-  width: 106px;
+  width: 116px;
 }
 
 .setting-checkbox {
@@ -1304,14 +1302,14 @@ dialog::backdrop {
 
 .btn-primary-save {
   width: 100%;
-  margin-top: 12px;
-  padding: 13px 16px;
-  border-radius: 14px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-control);
   background: var(--emerald);
   color: #031c13;
   font-weight: 800;
-  font-size: 0.86rem;
-  transition: filter 0.15s ease, transform 0.1s ease;
+  font-size: var(--text-md);
+  transition: filter 0.15s ease, transform 0.12s ease;
 }
 
 .btn-primary-save:hover {
@@ -1323,20 +1321,18 @@ dialog::backdrop {
 }
 
 .maintenance-block {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-subtle);
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-divider);
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
 }
 
 .maintenance-title {
-  font-size: 0.65rem;
+  font-size: var(--text-sm);
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .backup-grid {
@@ -1346,45 +1342,46 @@ dialog::backdrop {
 }
 
 .btn-utility {
-  padding: 10px 12px;
-  border-radius: 11px;
-  background: var(--bg-elevated);
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--bg-control);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   text-align: center;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .btn-utility:hover {
-  background: var(--bg-elevated-hover);
+  background: var(--bg-control-hover);
   color: var(--text-primary);
+  border-color: var(--border-strong);
 }
 
 .btn-danger-outline {
   width: 100%;
-  padding: 11px 12px;
-  border-radius: 11px;
+  padding: 12px 14px;
+  border-radius: 12px;
   background: var(--crimson-soft);
   border: 1px solid var(--crimson-border);
   color: var(--crimson-text);
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
   font-weight: 700;
   transition: background-color 0.15s ease;
 }
 
 /* Confirm & Shield Dialogs */
 .confirm-sheet {
-  width: min(390px, calc(100vw - 26px));
+  width: min(400px, calc(100vw - 24px));
   text-align: center;
 }
 
 .confirm-desc {
-  font-size: 0.81rem;
+  font-size: var(--text-md);
   color: var(--text-secondary);
   line-height: 1.48;
-  margin: 10px 0 16px;
+  margin: 12px 0 18px;
 }
 
 .confirm-actions {
@@ -1394,22 +1391,20 @@ dialog::backdrop {
 }
 
 .btn-confirm-yes {
-  padding: 11px 14px;
+  padding: 12px 14px;
   border-radius: 12px;
   background: var(--crimson);
   color: #ffffff;
   font-weight: 700;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 
-/* --- Centered Trigger Selection Modal & Floating Toasts --- */
+/* --- Centered Trigger Selection Modal --- */
 .trigger-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background: rgba(0, 0, 0, 0.84);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1425,10 +1420,10 @@ dialog::backdrop {
 }
 
 .trigger-modal-card {
-  width: min(440px, 100%);
-  background: #0d121b;
+  width: min(444px, 100%);
+  background: var(--bg-chassis);
   border: 1px solid var(--border-strong);
-  border-radius: 24px;
+  border-radius: var(--radius-modal);
   padding: 22px 18px 18px;
   box-shadow: 0 28px 64px rgba(0, 0, 0, 0.95);
   display: flex;
@@ -1447,18 +1442,18 @@ dialog::backdrop {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .trigger-modal-title {
   font-family: var(--font-display);
-  font-size: 1.18rem;
+  font-size: var(--text-lg);
   font-weight: 800;
   color: var(--text-primary);
 }
 
 .trigger-modal-sub {
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -1472,11 +1467,11 @@ dialog::backdrop {
 .toast-trig-btn {
   min-height: 46px;
   padding: 12px 10px;
-  border-radius: 13px;
-  font-size: 0.85rem;
+  border-radius: var(--radius-control);
+  font-size: var(--text-md);
   font-weight: 600;
-  line-height: 1.2;
-  background: var(--bg-elevated);
+  line-height: 1.25;
+  background: var(--bg-control);
   border: 1.5px solid var(--border-subtle);
   color: var(--text-secondary);
   display: flex;
@@ -1487,11 +1482,11 @@ dialog::backdrop {
     background-color 0.15s ease,
     border-color 0.15s ease,
     color 0.15s ease,
-    transform 0.1s ease;
+    transform 0.12s ease;
 }
 
 .toast-trig-btn:hover {
-  background: var(--bg-elevated-hover);
+  background: var(--bg-control-hover);
   color: var(--text-primary);
 }
 
@@ -1501,7 +1496,6 @@ dialog::backdrop {
 
 .toast-trig-btn.trig-btn-wide {
   grid-column: 1 / -1;
-  font-size: 0.9rem;
   padding: 13px 12px;
 }
 
@@ -1522,25 +1516,25 @@ dialog::backdrop {
 
 .btn-trigger-undo {
   padding: 13px 12px;
-  border-radius: 13px;
+  border-radius: var(--radius-control);
   background: var(--crimson-soft);
   border: 1px solid var(--crimson-border);
   color: var(--crimson-text);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   font-weight: 700;
   text-align: center;
-  transition: filter 0.15s ease, transform 0.1s ease;
+  transition: filter 0.15s ease, transform 0.12s ease;
 }
 
 .btn-trigger-save {
   padding: 13px 16px;
-  border-radius: 13px;
+  border-radius: var(--radius-control);
   background: var(--emerald);
   color: #031c13;
-  font-size: 0.9rem;
+  font-size: var(--text-md);
   font-weight: 800;
   text-align: center;
-  transition: filter 0.15s ease, transform 0.1s ease;
+  transition: filter 0.15s ease, transform 0.12s ease;
 }
 
 .btn-trigger-undo:hover,
@@ -1553,6 +1547,7 @@ dialog::backdrop {
   transform: scale(0.98);
 }
 
+/* --- Floating Status & Install Toasts --- */
 .floating-toast {
   position: fixed;
   left: 50%;
@@ -1560,18 +1555,18 @@ dialog::backdrop {
   transform: translate(-50%, 135%);
   opacity: 0;
   pointer-events: none;
-  width: min(440px, calc(100vw - 24px));
-  background: #11151f;
+  width: min(444px, calc(100vw - 24px));
+  background: var(--bg-chassis);
   border: 1px solid var(--border-strong);
-  border-radius: 17px;
-  padding: 12px 14px;
+  border-radius: 18px;
+  padding: 13px 16px;
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.92);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   z-index: 60;
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
 }
 
 .floating-toast.is-visible {
@@ -1588,13 +1583,13 @@ dialog::backdrop {
 }
 
 .toast-title {
-  font-size: 0.78rem;
+  font-size: var(--text-md);
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .toast-sub {
-  font-size: 0.68rem;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -1602,25 +1597,25 @@ dialog::backdrop {
 .toast-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
 .toast-btn {
-  padding: 8px 13px;
-  border-radius: 10px;
+  padding: 9px 14px;
+  border-radius: 11px;
   background: var(--cyan);
   color: #02181e;
-  font-size: 0.72rem;
+  font-size: var(--text-sm);
   font-weight: 800;
   flex-shrink: 0;
 }
 
 .toast-dismiss-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: var(--bg-elevated);
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--bg-control);
   border: 1px solid var(--border-subtle);
   color: var(--text-muted);
   display: inline-flex;
@@ -1630,6 +1625,10 @@ dialog::backdrop {
 
 /* --- Desktop Wide Dashboard Scaling --- */
 @media (min-width: 960px) {
+  :root {
+    --text-lg: 1.125rem;
+  }
+
   body {
     align-items: center;
     padding: 28px 26px;
@@ -1649,20 +1648,12 @@ dialog::backdrop {
   }
 
   .chassis-card {
-    padding: 22px;
+    padding: 24px;
     border-radius: 24px;
   }
 
   .brand-title {
-    font-size: 1.48rem;
-  }
-
-  .step-guide-title {
-    font-size: 0.84rem;
-  }
-
-  .step-guide-sub {
-    font-size: 0.74rem;
+    font-size: 1.5rem;
   }
 
   #treeContainer {
@@ -1670,66 +1661,20 @@ dialog::backdrop {
     height: 244px;
   }
 
-  .meta-pill {
-    font-size: 0.78rem;
-    padding: 5px 12px;
-  }
-
-  .milestone-caption {
-    font-size: 0.75rem;
-  }
-
   .timer-value {
-    font-size: 3.35rem;
-  }
-
-  .timer-caption {
-    font-size: 0.74rem;
+    font-size: 3.4rem;
   }
 
   .btn-smoke-unified {
     padding: 16px 20px;
   }
 
-  .btn-main-label {
-    font-size: 1rem;
-  }
-
-  .btn-sub-label {
-    font-size: 0.76rem;
-  }
-
   .kpi-cell {
-    padding: 15px 16px;
-    border-radius: 18px;
-  }
-
-  .kpi-label {
-    font-size: 0.72rem;
+    padding: 16px 18px;
   }
 
   .kpi-value {
-    font-size: 1.36rem;
-  }
-
-  .kpi-sub {
-    font-size: 0.74rem;
-  }
-
-  .section-title {
-    font-size: 0.82rem;
-  }
-
-  .detox-list {
-    gap: 12px;
-  }
-
-  .detox-item-top {
-    font-size: 0.82rem;
-  }
-
-  .detox-pct {
-    font-size: 0.84rem;
+    font-size: 1.5rem;
   }
 
   .detox-track {
@@ -1746,10 +1691,6 @@ dialog::backdrop {
     flex: 1;
     min-height: 245px;
     height: auto;
-  }
-
-  .insights-peak {
-    font-size: 0.86rem;
   }
 }
 

@@ -9,7 +9,7 @@ import {
   formatFreedomClockMs,
   formatMoney,
 } from "./utils.js?v=20";
-import { renderSmokeChart } from "./charts.js?v=20";
+import { renderSmokeChart } from "./charts.js?v=22";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,

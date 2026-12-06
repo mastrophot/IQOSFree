@@ -219,11 +219,11 @@ function paintChart() {
   const yMax = niceCeiling(rawMax * 1.12, mode);
 
   const isWide = width >= 520;
-  const axisFontSize = isWide ? 12 : 10.5;
-  const padLeft = mode === "money" || mode === "intervals" ? (isWide ? 50 : 42) : (isWide ? 36 : 30);
+  const axisFontSize = isWide ? 12.5 : 11.5;
+  const padLeft = mode === "money" || mode === "intervals" ? (isWide ? 52 : 44) : (isWide ? 38 : 32);
   const padRight = isWide ? 14 : 10;
   const padTop = isWide ? 18 : 16;
-  const padBottom = isWide ? 32 : 26;
+  const padBottom = isWide ? 32 : 28;
   const plotW = Math.max(40, width - padLeft - padRight);
   const plotH = Math.max(40, height - padTop - padBottom);
 
@@ -243,7 +243,7 @@ function paintChart() {
     ctx.lineTo(padLeft + plotW, Math.round(y) + 0.5);
     ctx.stroke();
 
-    ctx.fillStyle = "#82828c";
+    ctx.fillStyle = "#848e9e";
     ctx.textAlign = "right";
     let tickLabel = `${Math.round(val)}`;
     if (mode === "money") {
@@ -271,7 +271,7 @@ function paintChart() {
     const centerX = padLeft + i * slotW + slotW / 2;
     const barX = Math.round(centerX - barW / 2);
 
-    ctx.fillStyle = hoverIndex === i ? "#f4f4f6" : "#82828c";
+    ctx.fillStyle = hoverIndex === i ? "#f4f5f7" : "#848e9e";
     ctx.font = hoverIndex === i
       ? `600 ${axisFontSize}px Inter, system-ui, sans-serif`
       : `500 ${axisFontSize}px Inter, system-ui, sans-serif`;
@@ -377,10 +377,10 @@ function paintChart() {
   }
 
   if (!hasAnyData) {
-    ctx.fillStyle = "#71717a";
+    ctx.fillStyle = "#848e9e";
     ctx.font = isWide
-      ? "500 13.5px Inter, system-ui, sans-serif"
-      : "500 11.5px Inter, system-ui, sans-serif";
+      ? "500 14px Inter, system-ui, sans-serif"
+      : "500 13px Inter, system-ui, sans-serif";
     ctx.textAlign = "center";
     const emptyMsg =
       mode === "intervals"
