@@ -144,3 +144,33 @@ export function formatMoney(amount, currency = "UAH", signed = false) {
   if (currency === "EUR") return `${signPrefix}€${formatted}`;
   return `${signPrefix}${formatted} ₴`;
 }
+
+export function formatExactTargetDateUk(targetMs, nowMs = Date.now()) {
+  const target = new Date(targetMs);
+  const now = new Date(nowMs);
+
+  const hh = String(target.getHours()).padStart(2, "0");
+  const mm = String(target.getMinutes()).padStart(2, "0");
+  const timePart = `о ${hh}:${mm}`;
+
+  const targetDayStart = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  const nowDayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const diffDays = Math.round((targetDayStart - nowDayStart) / 86400000);
+
+  if (diffDays === 0) return `сьогодні ${timePart}`;
+  if (diffDays === 1) return `завтра ${timePart}`;
+  if (diffDays === -1) return `вчора ${timePart}`;
+
+  if (diffDays > 1 && diffDays <= 6) {
+    const weekday = target.toLocaleDateString("uk-UA", { weekday: "short" });
+    const dayMonth = target.toLocaleDateString("uk-UA", { day: "numeric", month: "short" });
+    return `${weekday}, ${dayMonth} ${timePart}`;
+  }
+
+  const sameYear = target.getFullYear() === now.getFullYear();
+  const dateStr = target.toLocaleDateString(
+    "uk-UA",
+    sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" }
+  );
+  return `${dateStr} ${timePart}`;
+}

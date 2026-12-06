@@ -98,19 +98,53 @@ body {
   }
 }
 
-/* Zero-GPU-blur ambient bio-aurora crown */
+/* Reactive Zero-GPU-Blur Ambient Crown Aura (Composited Opacity Crossfade) */
 .site-bg {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background-color: var(--bg-canvas);
+}
+
+.site-bg::before,
+.site-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.85s ease;
+}
+
+.site-bg::before {
   background-image: radial-gradient(
-    ellipse 85% 38% at 50% 0%,
-    rgba(16, 185, 129, 0.075) 0%,
-    rgba(6, 182, 212, 0.025) 42%,
-    transparent 75%
+    ellipse 85% 40% at 50% 0%,
+    rgba(16, 185, 129, 0.1) 0%,
+    rgba(6, 182, 212, 0.035) 45%,
+    transparent 76%
   );
+  opacity: 1;
+}
+
+.site-bg::after {
+  background-image: radial-gradient(
+    ellipse 85% 40% at 50% 0%,
+    rgba(245, 158, 11, 0.11) 0%,
+    rgba(239, 68, 68, 0.03) 45%,
+    transparent 76%
+  );
+  opacity: 0;
+}
+
+body[data-aura="locked"] .site-bg::before {
+  opacity: 0;
+}
+
+body[data-aura="locked"] .site-bg::after {
+  opacity: 1;
+}
+
+body[data-aura="sleep"] .site-bg::before {
+  opacity: 0.45;
 }
 
 button,
@@ -180,6 +214,8 @@ a:focus-visible {
 
 /* Mobile Opening Viewport: Borderless Full-Bleed OLED Biometric Stage */
 .col-primary > .chassis-card {
+  position: relative;
+  overflow: hidden;
   background: var(--bg-oled);
   border: none;
   border-radius: 0;
@@ -187,8 +223,61 @@ a:focus-visible {
   padding: 14px 20px 20px;
 }
 
+/* Reactive Top Crown Glow Inside Primary Card (Fades to #000000 Above Lungs) */
+.crown-aura {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 156px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.crown-aura::before,
+.crown-aura::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.85s ease;
+}
+
+.crown-aura::before {
+  background: radial-gradient(
+    ellipse 95% 90% at 50% -12%,
+    rgba(16, 185, 129, 0.15) 0%,
+    rgba(6, 182, 212, 0.05) 48%,
+    transparent 92%
+  );
+  opacity: 1;
+}
+
+.crown-aura::after {
+  background: radial-gradient(
+    ellipse 95% 90% at 50% -12%,
+    rgba(245, 158, 11, 0.16) 0%,
+    rgba(239, 68, 68, 0.04) 48%,
+    transparent 92%
+  );
+  opacity: 0;
+}
+
+body[data-aura="locked"] .crown-aura::before {
+  opacity: 0;
+}
+
+body[data-aura="locked"] .crown-aura::after {
+  opacity: 1;
+}
+
+body[data-aura="sleep"] .crown-aura::before {
+  opacity: 0.45;
+}
+
 /* --- Header --- */
 .top-bar {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -283,6 +372,8 @@ a:focus-visible {
 
 /* --- Divider-Separated Step Guide --- */
 .step-guide-card {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -401,6 +492,35 @@ a:focus-visible {
   stroke-dasharray: 640.9;
   stroke-dashoffset: 640.9;
   transition: stroke-dashoffset 0.5s ease;
+}
+
+body[data-aura="locked"] .status-dot {
+  background: var(--amber);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+}
+
+.lungs-breathe-wrap {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+  animation: calmLungBreath 5s ease-in-out infinite;
+}
+
+body.is-bg-paused .lungs-breathe-wrap {
+  animation-play-state: paused;
+}
+
+@keyframes calmLungBreath {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  44% {
+    transform: scale(1.036);
+  }
 }
 
 #treeImage {
@@ -753,6 +873,44 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+/* Tactile Segmented Shift Quota Bar */
+.shift-quota-bar {
+  display: flex;
+  align-items: center;
+  gap: 2.5px;
+  width: 100%;
+  height: 7px;
+  margin: 2px 0;
+}
+
+.quota-seg {
+  flex: 1;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 3px;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.quota-seg.is-free {
+  background: var(--emerald);
+}
+
+.quota-seg.is-low {
+  background: var(--amber);
+}
+
+.quota-seg.is-used {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.quota-seg.is-over {
+  background: var(--crimson);
+}
+
+.quota-seg.is-future {
+  background: rgba(255, 255, 255, 0.06);
+}
+
 /* --- Section Headings --- */
 .section-head {
   display: flex;
@@ -816,7 +974,27 @@ a:focus-visible {
   padding: 9px 12px;
   border-radius: 14px;
   border: 1px solid transparent;
+  cursor: pointer;
+  user-select: none;
   transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.detox-node:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.detox-node.is-active:hover {
+  background: rgba(6, 182, 212, 0.11);
+}
+
+.detox-node.is-expanded {
+  background: rgba(255, 255, 255, 0.035);
+  border-color: var(--border-subtle);
+}
+
+.detox-node.is-active.is-expanded {
+  background: rgba(6, 182, 212, 0.1);
+  border-color: rgba(6, 182, 212, 0.34);
 }
 
 .detox-dot {
@@ -883,6 +1061,37 @@ a:focus-visible {
 
 .detox-node.is-active .detox-label strong {
   color: var(--cyan-text);
+}
+
+.detox-pct-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.detox-chevron {
+  color: var(--text-muted);
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.detox-node.is-expanded .detox-chevron {
+  transform: rotate(180deg);
+  color: var(--cyan-text);
+}
+
+.detox-eta {
+  margin-top: 3px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-divider);
+  font-size: var(--text-sm);
+  color: var(--cyan-text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.detox-node.is-done .detox-eta {
+  color: var(--emerald-text);
 }
 
 .detox-pct {

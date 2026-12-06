@@ -34,8 +34,8 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=23" />
-    <script type="module" src="js/app.js?v=23"></script>
+    <link rel="stylesheet" href="style.css?v=24" />
+    <script type="module" src="js/app.js?v=24"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -44,6 +44,7 @@
       <!-- Primary Column: Step Guide, Botanical Lungs & Single Smart Control -->
       <section class="col-primary" aria-label="Стан та дії">
         <div class="chassis-card">
+          <div class="crown-aura" aria-hidden="true"></div>
           <header class="top-bar">
             <div class="brand-group">
               <div class="brand-row">
@@ -115,13 +116,15 @@
               </svg>
               <div class="toxic-cloud" id="toxicCloud"></div>
               <div class="heal-glow" id="healGlow"></div>
-              <img
-                id="treeImage"
-                src="assets/lungs_1.webp"
-                width="212"
-                height="212"
-                alt="Ботанічні легені відновлення організму"
-              />
+              <div class="lungs-breathe-wrap">
+                <img
+                  id="treeImage"
+                  src="assets/lungs_1.webp"
+                  width="212"
+                  height="212"
+                  alt="Ботанічні легені відновлення організму"
+                />
+              </div>
             </div>
 
             <div class="tree-badges">
@@ -172,6 +175,7 @@
           <div class="kpi-cell">
             <span id="smokedTodayLabel" class="kpi-label">За поточну зміну</span>
             <span id="smokedTodayValue" class="kpi-value val-good">0 стіків</span>
+            <div id="shiftQuotaBar" class="shift-quota-bar" aria-hidden="true"></div>
             <span id="smokedTodayPlanned" class="kpi-sub">Ліміт від пробудження до сну</span>
           </div>
 
@@ -197,69 +201,93 @@
           </div>
 
           <div class="detox-timeline">
-            <div id="detoxRow-20m" class="detox-node is-active">
+            <div id="detoxRow-20m" class="detox-node is-active" role="button" tabindex="0" aria-expanded="false">
               <span class="detox-dot" aria-hidden="true"></span>
               <div class="detox-body">
                 <div class="detox-item-top">
                   <span class="detox-label"><strong>20 хв</strong> · Зняття гострого спазму судин і пульсу</span>
-                  <span id="detoxVal-20m" class="detox-pct">0%</span>
+                  <span class="detox-pct-group">
+                    <span id="detoxVal-20m" class="detox-pct">0%</span>
+                    <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </span>
                 </div>
                 <div class="detox-track"><div id="detoxBar-20m" class="detox-fill"></div></div>
+                <div id="detoxEta-20m" class="detox-eta hidden"></div>
               </div>
             </div>
 
-            <div id="detoxRow-8h" class="detox-node is-upcoming">
+            <div id="detoxRow-8h" class="detox-node is-upcoming" role="button" tabindex="0" aria-expanded="false">
               <span class="detox-dot" aria-hidden="true"></span>
               <div class="detox-body">
                 <div class="detox-item-top">
                   <span class="detox-label"><strong>8 год</strong> · Падіння вільного нікотину в плазмі на 93%</span>
-                  <span id="detoxVal-8h" class="detox-pct">0%</span>
+                  <span class="detox-pct-group">
+                    <span id="detoxVal-8h" class="detox-pct">0%</span>
+                    <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </span>
                 </div>
                 <div class="detox-track"><div id="detoxBar-8h" class="detox-fill"></div></div>
+                <div id="detoxEta-8h" class="detox-eta hidden"></div>
               </div>
             </div>
 
-            <div id="detoxRow-24h" class="detox-node is-upcoming">
+            <div id="detoxRow-24h" class="detox-node is-upcoming" role="button" tabindex="0" aria-expanded="false">
               <span class="detox-dot" aria-hidden="true"></span>
               <div class="detox-body">
                 <div class="detox-item-top">
                   <span class="detox-label"><strong>24 год</strong> · Відновлення тонусу артерій і слизової</span>
-                  <span id="detoxVal-24h" class="detox-pct">0%</span>
+                  <span class="detox-pct-group">
+                    <span id="detoxVal-24h" class="detox-pct">0%</span>
+                    <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </span>
                 </div>
                 <div class="detox-track"><div id="detoxBar-24h" class="detox-fill"></div></div>
+                <div id="detoxEta-24h" class="detox-eta hidden"></div>
               </div>
             </div>
 
-            <div id="detoxRow-72h" class="detox-node is-upcoming">
+            <div id="detoxRow-72h" class="detox-node is-upcoming" role="button" tabindex="0" aria-expanded="false">
               <span class="detox-dot" aria-hidden="true"></span>
               <div class="detox-body">
                 <div class="detox-item-top">
                   <span class="detox-label"><strong>72 год</strong> · Кров 100% без нікотину, пік ломки позаду</span>
-                  <span id="detoxVal-72h" class="detox-pct">0%</span>
+                  <span class="detox-pct-group">
+                    <span id="detoxVal-72h" class="detox-pct">0%</span>
+                    <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </span>
                 </div>
                 <div class="detox-track"><div id="detoxBar-72h" class="detox-fill"></div></div>
+                <div id="detoxEta-72h" class="detox-eta hidden"></div>
               </div>
             </div>
 
-            <div id="detoxRow-5d" class="detox-node is-upcoming">
+            <div id="detoxRow-5d" class="detox-node is-upcoming" role="button" tabindex="0" aria-expanded="false">
               <span class="detox-dot" aria-hidden="true"></span>
               <div class="detox-body">
                 <div class="detox-item-top">
                   <span class="detox-label"><strong>5 діб</strong> · Повне виведення котиніну з крові й тканин</span>
-                  <span id="detoxVal-5d" class="detox-pct">0%</span>
+                  <span class="detox-pct-group">
+                    <span id="detoxVal-5d" class="detox-pct">0%</span>
+                    <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </span>
                 </div>
                 <div class="detox-track"><div id="detoxBar-5d" class="detox-fill"></div></div>
+                <div id="detoxEta-5d" class="detox-eta hidden"></div>
               </div>
             </div>
 
-            <div id="detoxRow-42d" class="detox-node is-upcoming">
+            <div id="detoxRow-42d" class="detox-node is-upcoming" role="button" tabindex="0" aria-expanded="false">
               <span class="detox-dot" aria-hidden="true"></span>
               <div class="detox-body">
                 <div class="detox-item-top">
                   <span class="detox-label"><strong>6 тижнів</strong> · Нормалізація рецепторів мозку некурця</span>
-                  <span id="detoxVal-42d" class="detox-pct">0%</span>
+                  <span class="detox-pct-group">
+                    <span id="detoxVal-42d" class="detox-pct">0%</span>
+                    <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </span>
                 </div>
                 <div class="detox-track"><div id="detoxBar-42d" class="detox-fill"></div></div>
+                <div id="detoxEta-42d" class="detox-eta hidden"></div>
               </div>
             </div>
           </div>

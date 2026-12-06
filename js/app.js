@@ -8,8 +8,9 @@ import {
   formatCountdownMs,
   formatFreedomClockMs,
   formatMoney,
-} from "./utils.js?v=20";
-import { renderSmokeChart } from "./charts.js?v=23";
+  formatExactTargetDateUk,
+} from "./utils.js?v=24";
+import { renderSmokeChart } from "./charts.js?v=24";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -730,6 +731,9 @@ let toastTimeoutId = null;
 let lastRenderedStage = -1;
 let lastRenderedHealth = -1;
 let lastRenderedArcPct = -1;
+let lastRenderedAura = "";
+let lastRenderedQuotaKey = "";
+let expandedDetoxId = null;
 let lastNotificationPushTs = 0;
 
 const dom = {};
@@ -823,6 +827,7 @@ function cacheDom() {
 
   dom.smokedTodayLabel = document.getElementById("smokedTodayLabel");
   dom.smokedTodayValue = document.getElementById("smokedTodayValue");
+  dom.shiftQuotaBar = document.getElementById("shiftQuotaBar");
   dom.smokedTodayPlanned = document.getElementById("smokedTodayPlanned");
 
   dom.financialBalanceLabel = document.getElementById("financialBalanceLabel");
@@ -835,6 +840,7 @@ function cacheDom() {
     rowEl: document.getElementById(`detoxRow-${stage.id}`),
     valEl: document.getElementById(`detoxVal-${stage.id}`),
     barEl: document.getElementById(`detoxBar-${stage.id}`),
+    etaEl: document.getElementById(`detoxEta-${stage.id}`),
   }));
 
   dom.modeBtns = document.querySelectorAll(".mode-btn");
@@ -926,6 +932,105 @@ function cacheDom() {
   dom.statusToastAction = document.getElementById("statusToastAction");
 }
 
+function computeDetoxEtaText(item, cleanOrigin, cleanMs, now) {
+  if (!cleanOrigin) {
+    return "Відлік етапу стартує одразу після першого зафіксованого стіка";
+  }
+  const targetTs = cleanOrigin + item.ms;
+  if (cleanMs >= item.ms) {
+    return `Рубіж закрито ${formatExactTargetDateUk(targetTs, now)} · відновлено на 100%`;
+  }
+  const leftMin = Math.max(1, Math.ceil((targetTs - now) / 60000));
+  return `Закриється ${formatExactTargetDateUk(targetTs, now)} · ще ${formatMinutesToReadable(leftMin)} без стіків`;
+}
+
+function toggleDetoxStageForecast(stageId) {
+  expandedDetoxId = expandedDetoxId === stageId ? null : stageId;
+  const now = Date.now();
+  const cleanOrigin = getCleanOriginTime(appData);
+  const cleanMs = cleanOrigin ? Math.max(0, now - cleanOrigin) : 0;
+
+  for (const item of dom.detoxEls) {
+    const isExp = item.id === expandedDetoxId;
+    if (item.rowEl) {
+      item.rowEl.classList.toggle("is-expanded", isExp);
+      item.rowEl.setAttribute("aria-expanded", isExp ? "true" : "false");
+    }
+    if (item.etaEl) {
+      item.etaEl.classList.toggle("hidden", !isExp);
+      if (isExp) {
+        item.etaEl.textContent = computeDetoxEtaText(item, cleanOrigin, cleanMs, now);
+      }
+    }
+  }
+}
+
+function renderShiftQuotaSegments(isQuit, shiftInfo, effectiveDailyLimit, now) {
+  if (!dom.shiftQuotaBar) return;
+
+  if (isQuit) {
+    const quitOriginDay = appData.quitStartTime || appData.appStartDate;
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+    const states = [];
+
+    for (let i = 6; i >= 0; i--) {
+      const dayStart = todayStart.getTime() - i * 86400000;
+      const dayEnd = dayStart + 86400000;
+      if (dayEnd <= quitOriginDay) {
+        states.push("is-future");
+      } else {
+        const hadSlip = appData.smokeHistory.some(
+          (s) => s.timestamp >= Math.max(dayStart, quitOriginDay) && s.timestamp < dayEnd
+        );
+        states.push(hadSlip ? "is-over" : "is-free");
+      }
+    }
+
+    const key = `quit:${states.join(",")}`;
+    if (key === lastRenderedQuotaKey) return;
+    lastRenderedQuotaKey = key;
+
+    const frag = document.createDocumentFragment();
+    for (const cls of states) {
+      const seg = document.createElement("span");
+      seg.className = `quota-seg ${cls}`;
+      frag.appendChild(seg);
+    }
+    dom.shiftQuotaBar.replaceChildren(frag);
+    return;
+  }
+
+  const limit = Math.max(1, effectiveDailyLimit || 1);
+  const smoked = Math.max(0, shiftInfo.smokedInCurrentShift || 0);
+  const key = `prep:${smoked}:${limit}`;
+  if (key === lastRenderedQuotaKey) return;
+  lastRenderedQuotaKey = key;
+
+  const segCount = limit <= 25 ? limit : 20;
+  const frag = document.createDocumentFragment();
+
+  if (smoked > limit) {
+    for (let i = 0; i < segCount; i++) {
+      const seg = document.createElement("span");
+      seg.className = "quota-seg is-over";
+      frag.appendChild(seg);
+    }
+  } else {
+    const usedSegs = limit <= 25 ? smoked : Math.round((smoked / limit) * segCount);
+    const freeLeft = limit - smoked;
+    const freeCls = freeLeft <= 2 && limit >= 5 ? "is-low" : "is-free";
+
+    for (let i = 0; i < segCount; i++) {
+      const seg = document.createElement("span");
+      seg.className = `quota-seg ${i < usedSegs ? "is-used" : freeCls}`;
+      frag.appendChild(seg);
+    }
+  }
+
+  dom.shiftQuotaBar.replaceChildren(frag);
+}
+
 // --- 1 Hz Realtime Tick ---
 function tickRealtimeUI() {
   const now = Date.now();
@@ -933,6 +1038,19 @@ function tickRealtimeUI() {
   const bio = calculateBioCore(appData, now, prepMeta);
   const cleanOrigin = getCleanOriginTime(appData);
   const shiftInfo = prepMeta.shiftInfo;
+
+  let targetAura = "ready";
+  if (appData.phase === "quit") {
+    targetAura = "freedom";
+  } else if (prepMeta.hasFirstStick && remainingMs > 0) {
+    targetAura = "locked";
+  } else if (shiftInfo.isQuietSleepNow) {
+    targetAura = "sleep";
+  }
+  if (targetAura !== lastRenderedAura) {
+    lastRenderedAura = targetAura;
+    document.body.dataset.aura = targetAura;
+  }
 
   if (appData.phase === "quit") {
     dom.timer.textContent = formatFreedomClockMs(bio.cleanMs);
@@ -1062,6 +1180,9 @@ function tickRealtimeUI() {
         item.rowEl.classList.toggle("is-active", idx === 0);
         item.rowEl.classList.toggle("is-upcoming", idx > 0);
       }
+      if (item.etaEl && item.id === expandedDetoxId) {
+        item.etaEl.textContent = computeDetoxEtaText(item, null, 0, now);
+      }
     });
   } else {
     dom.detoxOriginBadge.textContent =
@@ -1089,6 +1210,9 @@ function tickRealtimeUI() {
         item.rowEl.classList.toggle("is-done", isDone);
         item.rowEl.classList.toggle("is-active", isActive);
         item.rowEl.classList.toggle("is-upcoming", !isDone && !isActive);
+      }
+      if (item.etaEl && item.id === expandedDetoxId) {
+        item.etaEl.textContent = computeDetoxEtaText(item, cleanOrigin, bio.cleanMs, now);
       }
     }
   }
@@ -1182,14 +1306,20 @@ function renderFullDashboard() {
     dom.smokedTodayPlanned.textContent =
       smokedTodayCalendar === 0 ? "Сьогодні: 0 стіків" : `Осічок сьогодні: ${smokedTodayCalendar}`;
   } else {
+    const freeReserve = Math.max(0, effectiveDailyLimit - shiftInfo.smokedInCurrentShift);
+    const overBy = Math.max(0, shiftInfo.smokedInCurrentShift - effectiveDailyLimit);
     dom.smokedTodayLabel.textContent = "За поточну зміну";
     dom.smokedTodayValue.textContent = `${shiftInfo.smokedInCurrentShift} ${getStickPluralForm(shiftInfo.smokedInCurrentShift)}`;
-    dom.smokedTodayValue.classList.toggle("val-bad", shiftInfo.smokedInCurrentShift > effectiveDailyLimit);
-    dom.smokedTodayValue.classList.toggle("val-good", shiftInfo.smokedInCurrentShift <= effectiveDailyLimit);
-    dom.smokedTodayPlanned.textContent = prepMeta.hasFirstStick
-      ? `Ліміт від пробудження до сну: ${effectiveDailyLimit} шт`
-      : `Ліміт 1-ї зміни: ${effectiveDailyLimit} шт`;
+    dom.smokedTodayValue.classList.toggle("val-bad", overBy > 0);
+    dom.smokedTodayValue.classList.toggle("val-good", overBy === 0);
+    dom.smokedTodayPlanned.textContent = !prepMeta.hasFirstStick
+      ? `Запас на 1-шу зміну: ${effectiveDailyLimit} шт`
+      : overBy > 0
+        ? `Перебір ліміту (${effectiveDailyLimit} шт): +${overBy}`
+        : `Вільний запас до сну: ${freeReserve} із ${effectiveDailyLimit} шт`;
   }
+
+  renderShiftQuotaSegments(isQuit, shiftInfo, effectiveDailyLimit, now);
 
   const totalSmokes = appData.smokeHistory.length;
   const rhythm = analyzeRhythmMetrics(
@@ -2231,7 +2361,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
+  dom.detoxEls.forEach((item) => {
+    if (!item.rowEl) return;
+    item.rowEl.addEventListener("click", () => toggleDetoxStageForecast(item.id));
+    item.rowEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggleDetoxStageForecast(item.id);
+      }
+    });
+  });
+
   document.addEventListener("visibilitychange", () => {
+    document.body.classList.toggle("is-bg-paused", document.hidden);
     if (document.hidden) {
       stopRealtimeTicker();
     } else {

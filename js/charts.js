@@ -2,7 +2,7 @@ import {
   formatMoney,
   getCurrencySymbol,
   getStickPluralForm,
-} from "./utils.js?v=20";
+} from "./utils.js?v=24";
 
 let chartState = null;
 let resizeObserver = null;
