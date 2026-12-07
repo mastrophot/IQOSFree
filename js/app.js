@@ -1745,23 +1745,37 @@ function renderInsightsAndTriggers(now) {
   dom.peakHourValue.textContent = peakText;
   dom.peakHourValue.classList.toggle("is-empty", !hasPeak);
 
+  const HEATMAP_PALETTE = [
+    "#86efac", // 0: 0 стіків — світло-зелений
+    "#34d399", // 1: мінімум — смарагдовий
+    "#84cc16", // 2: дуже низька — лаймовий
+    "#cde01a", // 3: низька — жовто-зелений
+    "#facc15", // 4: помірна — жовтий
+    "#f59e0b", // 5: середня — бурштиновий
+    "#f97316", // 6: підвищена — помаранчевий
+    "#f44d1f", // 7: висока — червоно-оранжевий
+    "#ef4444", // 8: дуже висока — червоний
+    "#dc0f22", // 9: пік — дуже червоний
+  ];
+
   const hasAnyBucketData = buckets.some((v) => v > 0);
   const maxBucket = Math.max(...buckets, 1);
   const frag = document.createDocumentFragment();
-  for (const val of buckets) {
+  for (let i = 0; i < buckets.length; i++) {
+    const val = buckets[i];
     const cell = document.createElement("div");
     cell.className = "heatmap-cell";
-    const ratio = val / maxBucket;
+    cell.title = `${axisLabels[i] || i}: ${val} шт`;
     if (!hasAnyBucketData) {
       cell.style.backgroundColor = "rgba(255, 255, 255, 0.05)";
     } else if (val === 0) {
-      cell.style.backgroundColor = "rgba(74, 222, 128, 0.88)";
-    } else if (ratio < 0.45) {
-      cell.style.backgroundColor = "rgba(6, 95, 70, 0.95)";
-    } else if (ratio < 0.8) {
-      cell.style.backgroundColor = `rgba(245, 158, 11, ${(0.55 + ratio * 0.4).toFixed(2)})`;
+      cell.style.backgroundColor = HEATMAP_PALETTE[0];
     } else {
-      cell.style.backgroundColor = `rgba(239, 68, 68, ${(0.7 + ratio * 0.28).toFixed(2)})`;
+      const level = Math.min(9, Math.max(1, Math.round(1 + (val / maxBucket) * 8)));
+      cell.style.backgroundColor = HEATMAP_PALETTE[level];
+      if (level === 9) {
+        cell.style.boxShadow = "0 0 6px rgba(220, 15, 34, 0.55)";
+      }
     }
     frag.appendChild(cell);
   }
