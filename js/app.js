@@ -371,7 +371,7 @@ export function getPrepStepMeta(state, now) {
         ? `Крок 1 · Ручний таймер (${state.settings.smokeIntervalMinutes} хв)`
         : "Крок 1 · Очікує першого стіка для старту",
       stepSub: hasFirstStick
-        ? `Ліміт на зміну: до ${state.settings.desiredDailySticks} шт · Сон визначається автоматично`
+        ? `Ліміт на зміну: до ${state.settings.desiredDailySticks} стіків`
         : "Натисніть кнопку нижче при першому стіку — запуститься таймер пауз",
       readyForQuit: false,
     };
@@ -402,7 +402,7 @@ export function getPrepStepMeta(state, now) {
     };
   }
 
-  let stepSub = `Ліміт на зміну бадьорості: до ${dailyLimit} шт · Сон визначається автоматично`;
+  let stepSub = `Ліміт на зміну: до ${dailyLimit} стіків`;
   if (readyForQuit) {
     stepSub = "Курс розширення пауз завершено — час прибрати девайс і перейти на 0 стіків";
   } else if (prepDay === totalDays) {
