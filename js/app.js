@@ -1682,14 +1682,12 @@ function renderInsightsAndTriggers(now) {
 
   let hasPeak = false;
   if (currentChartPeriod === "day") {
-    dom.insightsTitle.textContent = "Добовий ритм (30 дн)";
+    dom.insightsTitle.textContent = "Добовий ритм (весь час)";
     buckets = new Array(24).fill(0);
     axisLabels = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"));
 
     for (const ev of events) {
-      if (ev.timestamp >= cutoff30d) {
-        buckets[new Date(ev.timestamp).getHours()]++;
-      }
+      buckets[new Date(ev.timestamp).getHours()]++;
     }
 
     let maxSum = 0;
@@ -1706,13 +1704,10 @@ function renderInsightsAndTriggers(now) {
       peakText = `${String(bestHour).padStart(2, "0")}:00–${String(bestHour + 3).padStart(2, "0")}:00`;
     }
   } else if (currentChartPeriod === "week") {
-    dom.insightsTitle.textContent = "Тижневий ритм (90 дн)";
+    dom.insightsTitle.textContent = "Тижневий ритм (весь час)";
     const rawDays = new Array(7).fill(0);
-    const cutoff90d = now - 90 * 86400000;
     for (const ev of events) {
-      if (ev.timestamp >= cutoff90d) {
-        rawDays[new Date(ev.timestamp).getDay()]++;
-      }
+      rawDays[new Date(ev.timestamp).getDay()]++;
     }
     const order = [1, 2, 3, 4, 5, 6, 0];
     axisLabels = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
@@ -1724,7 +1719,7 @@ function renderInsightsAndTriggers(now) {
       peakText = axisLabels[buckets.indexOf(maxVal)];
     }
   } else {
-    dom.insightsTitle.textContent = "Річний ритм (12 міс)";
+    dom.insightsTitle.textContent = "Річний ритм (весь час)";
     buckets = new Array(12).fill(0);
     const months = ["Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру"];
     axisLabels = months;
