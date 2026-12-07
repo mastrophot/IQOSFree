@@ -10,7 +10,7 @@ import {
   formatMoney,
   formatExactTargetDateUk,
 } from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=28";
+import { renderSmokeChart } from "./charts.js?v=29";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -180,7 +180,9 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
   };
 }
 
-export function analyzeRhythmMetrics(smokeHistory, shiftInfo, planIntervalMinutes = 60) {
+export function analyzeRhythmMetrics(smokeHistory, shiftInfo, oldHabit = 20, planIntervalMinutes = 60) {
+  const wakingMin = shiftInfo.estimatedWakingMinutes || 960;
+  const oldBaselineMin = Math.max(10, Math.round(wakingMin / Math.max(1, oldHabit)));
   const { wakeShiftMs } = getSleepThresholdsMs(planIntervalMinutes);
 
   const shiftGapsMin = [];
@@ -210,32 +212,9 @@ export function analyzeRhythmMetrics(smokeHistory, shiftInfo, planIntervalMinute
       ? Math.round(wakingIntervals.reduce((a, b) => a + b.gapMin, 0) / wakingIntervals.length)
       : null;
 
-  let baselineAvgMin = null;
-  let deltaMin = null;
-  let baselineLabel = "З'явиться з 2-го стіка";
-
-  if (wakingIntervals.length === 1) {
-    baselineLabel = "Перша записана пауза";
-  } else if (wakingIntervals.length >= 2) {
-    const firstStickTs = smokeHistory[0].timestamp;
-    const firstDayEndTs = firstStickTs + 86400000;
-    const lastIntervalEndTs = wakingIntervals[wakingIntervals.length - 1].endTs;
-
-    if (lastIntervalEndTs <= firstDayEndTs) {
-      baselineAvgMin = Math.round(wakingIntervals[0].gapMin);
-      deltaMin = allTimeAvgMin - baselineAvgMin;
-      baselineLabel = `1-ша пауза: ${baselineAvgMin} хв`;
-    } else {
-      let day1Gaps = wakingIntervals.filter((iv) => iv.endTs <= firstDayEndTs).map((iv) => iv.gapMin);
-      if (day1Gaps.length < 2) {
-        const fallbackCount = Math.max(1, Math.min(4, Math.floor(wakingIntervals.length / 2)));
-        day1Gaps = wakingIntervals.slice(0, fallbackCount).map((iv) => iv.gapMin);
-      }
-      baselineAvgMin = Math.round(day1Gaps.reduce((a, b) => a + b, 0) / day1Gaps.length);
-      deltaMin = allTimeAvgMin - baselineAvgMin;
-      baselineLabel = `1-й день курсу: ${baselineAvgMin} хв`;
-    }
-  }
+  const baselineAvgMin = oldBaselineMin;
+  const deltaMin = allTimeAvgMin !== null ? allTimeAvgMin - oldBaselineMin : null;
+  const baselineLabel = `До старту: ~${oldBaselineMin} хв`;
 
   const evaluatedCount = Math.max(0, smokeHistory.length - 1);
   let regularCount = 0;
@@ -557,30 +536,11 @@ export function getPrepStepMeta(state, now) {
     };
   }
 
-  let nextHigher = intervalMinutes;
-  for (let s = currentStepNum + 1; s <= totalDays; s++) {
-    const cand = calcStepSchedule(s).interval;
-    if (cand > intervalMinutes) {
-      nextHigher = cand;
-      break;
-    }
-  }
-
-  let stepSub = `Пауза сьогодні ${intervalMinutes} хв`;
+  let stepSub = "";
   if (readyForQuit) {
     stepSub = `Рубіж ${endInterval} хв закріплено · час переходити на 0 стіків`;
   } else if (stepProg.isPlateauToday) {
-    stepSub =
-      nextHigher > intervalMinutes
-        ? `Плато ${intervalMinutes} хв (<60% вчасно) · далі ${nextHigher} хв`
-        : `Плато ${intervalMinutes} хв (<60% вчасно) · фінішний рубіж`;
-  } else if (currentStepNum === totalDays) {
-    stepSub = `Фінішна пауза ${intervalMinutes} хв · при ≥60% перехід на 0`;
-  } else {
-    stepSub =
-      nextHigher > intervalMinutes
-        ? `Пауза сьогодні ${intervalMinutes} хв · далі ${nextHigher} хв`
-        : `Пауза сьогодні ${intervalMinutes} хв · далі перехід на 0`;
+    stepSub = "Вчора <60% вчасно · пауза заморожена для закріплення";
   }
 
   const titleSuffix = stepProg.isPlateauToday ? " · Плато" : "";
@@ -791,57 +751,49 @@ export function calculateBioCore(state, now, prepMeta) {
   };
 }
 
-// --- Honest Pro-Rata Financial Calculation ---
+// --- Honest Actual vs Counterfactual Financial Comparison ---
 export function calculateHonestFinances(state, now, shiftInfo) {
   const { currency, packPrice, packSize, oldHabit } = state.settings;
   const pricePerStick = packSize > 0 ? packPrice / packSize : 0;
 
-  if (state.phase === "quit") {
-    const origin = state.quitStartTime || state.appStartDate;
-    const elapsedDays = Math.max(0, (now - origin) / 86400000);
-    let slipsSinceQuit = 0;
-    for (const s of state.smokeHistory) {
-      if (s.timestamp >= origin) slipsSinceQuit++;
-    }
-    const savedSinceQuit = (elapsedDays * oldHabit - slipsSinceQuit) * pricePerStick;
-
-    let totalSavedAllTime = savedSinceQuit;
-    if (state.smokeHistory.length > 0 && state.smokeHistory[0].timestamp < origin) {
-      const fullElapsedDays = Math.max(0, (now - state.smokeHistory[0].timestamp) / 86400000);
-      const postStarterSmokes = Math.max(0, state.smokeHistory.length - 1);
-      totalSavedAllTime = Math.max(
-        savedSinceQuit,
-        (fullElapsedDays * oldHabit - postStarterSmokes) * pricePerStick
-      );
-    }
-
+  if (state.smokeHistory.length === 0 && state.phase === "prep") {
     return {
-      primaryLabel: "Збережено на відмові",
-      primaryValue: formatMoney(savedSinceQuit, currency, true),
-      isGood: savedSinceQuit >= 0,
-      subText: `За весь час: ${formatMoney(totalSavedAllTime, currency, true)}`,
-    };
-  }
-
-  if (!shiftInfo.hasStarted || !shiftInfo.processStartTs) {
-    return {
-      primaryLabel: "Витрати за зміну",
+      primaryLabel: "Витрачено з сайтом",
       primaryValue: formatMoney(0, currency, false),
       isGood: true,
-      subText: "Економія рахуватиметься після 1-го стіка",
+      subText: `Без сайта було б: ${formatMoney(0, currency, false)}`,
+      subBase: `Стара норма: ${formatMoney(oldHabit * pricePerStick, currency, false)}/день`,
     };
   }
 
-  const spentThisShift = shiftInfo.smokedInCurrentShift * pricePerStick;
-  const elapsedDaysFromFirstStick = Math.max(0, (now - shiftInfo.processStartTs) / 86400000);
-  const postStarterSmokes = Math.max(0, state.smokeHistory.length - 1);
-  const netSavedTotal = (elapsedDaysFromFirstStick * oldHabit - postStarterSmokes) * pricePerStick;
+  let originTs = state.appStartDate || now;
+  if (state.smokeHistory.length > 0 && state.quitStartTime) {
+    originTs = Math.min(state.smokeHistory[0].timestamp, state.quitStartTime);
+  } else if (state.smokeHistory.length > 0) {
+    originTs = state.smokeHistory[0].timestamp;
+  } else if (state.quitStartTime) {
+    originTs = state.quitStartTime;
+  }
+
+  const elapsedDays = Math.max(0, (now - originTs) / 86400000);
+  const actualSticks = state.smokeHistory.length;
+  const hasStarterAtOrigin =
+    actualSticks > 0 && Math.abs(state.smokeHistory[0].timestamp - originTs) < 60000;
+  const withoutAppSticks = (hasStarterAtOrigin ? 1 : 0) + elapsedDays * oldHabit;
+
+  const actualSpent = actualSticks * pricePerStick;
+  const withoutAppSpent = withoutAppSticks * pricePerStick;
+  const netSaved = withoutAppSpent - actualSpent;
 
   return {
-    primaryLabel: "Витрати за зміну",
-    primaryValue: formatMoney(spentThisShift, currency, false),
-    isGood: true,
-    subText: `Баланс економії: ${formatMoney(netSavedTotal, currency, true)}`,
+    primaryLabel: "Витрачено з сайтом",
+    primaryValue: formatMoney(actualSpent, currency, false),
+    isGood: netSaved >= -0.005,
+    subText: `Без сайта було б: ${formatMoney(withoutAppSpent, currency, false)}`,
+    subBase:
+      netSaved >= -0.005
+        ? `Збережено: ${formatMoney(Math.max(0, netSaved), currency, true)}`
+        : `Перевитрата: ${formatMoney(netSaved, currency, true)}`,
   };
 }
 
@@ -959,7 +911,6 @@ function cacheDom() {
   dom.quitSlipRow = document.getElementById("quitSlipRow");
   dom.smokeButton = document.getElementById("smokeButton");
   dom.smokeButtonLabel = document.getElementById("smokeButtonLabel");
-  dom.smokeButtonSub = document.getElementById("smokeButtonSub");
   dom.quitSlipButton = document.getElementById("quitSlipButton");
 
   dom.streakCardLabel = document.getElementById("streakCardLabel");
@@ -980,6 +931,7 @@ function cacheDom() {
   dom.financialBalanceLabel = document.getElementById("financialBalanceLabel");
   dom.financialBalanceValue = document.getElementById("financialBalanceValue");
   dom.allTimeSavingsSub = document.getElementById("allTimeSavingsSub");
+  dom.financialSavedBase = document.getElementById("financialSavedBase");
 
   dom.detoxOriginBadge = document.getElementById("detoxOriginBadge");
   dom.detoxEls = DETOX_STAGES.map((stage) => {
@@ -1233,7 +1185,6 @@ function tickRealtimeUI() {
     dom.smokeButton.classList.remove("is-early-warning");
     dom.smokeButton.classList.add("is-ready");
     dom.smokeButtonLabel.textContent = "Перший стік · Почати відлік";
-    dom.smokeButtonSub.textContent = `Запустить таймер паузи на ${prepMeta.intervalMinutes} хв`;
   } else {
     dom.timer.classList.remove("is-freedom");
 
@@ -1247,7 +1198,6 @@ function tickRealtimeUI() {
       dom.smokeButton.classList.remove("is-ready");
       dom.smokeButton.classList.add("is-early-warning");
       dom.smokeButtonLabel.textContent = "Покурив стік";
-      dom.smokeButtonSub.textContent = `Пауза ще ${formatted} · зафіксується як достроковий`;
     } else {
       dom.timer.textContent = formatFreedomClockMs(elapsedMs);
       dom.timer.classList.remove("is-locked");
@@ -1259,15 +1209,12 @@ function tickRealtimeUI() {
       if (shiftInfo.willNextStickBeWakeUp) {
         dom.statusMessage.textContent = "Режим сну активний · Наступний стік відкриє нову зміну";
         dom.smokeButtonLabel.textContent = "Покурив стік · Пробудження";
-        dom.smokeButtonSub.textContent = `Нова зміна бадьорості · пауза ${prepMeta.intervalMinutes} хв`;
       } else if (shiftInfo.isQuietSleepNow) {
         dom.statusMessage.textContent = "Довга пауза / імовірний сон · Рівень нікотину падає";
         dom.smokeButtonLabel.textContent = "Покурив стік";
-        dom.smokeButtonSub.textContent = `Запустити нову паузу (${prepMeta.intervalMinutes} хв)`;
       } else {
         dom.statusMessage.textContent = "Паузу витримано · Не тягне — не куріть, час іде в плюс";
         dom.smokeButtonLabel.textContent = "Покурив стік";
-        dom.smokeButtonSub.textContent = `За графіком · наступна пауза ${prepMeta.intervalMinutes} хв`;
       }
     }
   }
@@ -1299,6 +1246,7 @@ function tickRealtimeUI() {
     const rhythm = analyzeRhythmMetrics(
       appData.smokeHistory,
       shiftInfo,
+      appData.settings.oldHabit,
       prepMeta.intervalMinutes
     );
     dom.rhythmCardLabel.textContent = "Пауза за зміну";
@@ -1353,6 +1301,9 @@ function tickRealtimeUI() {
   }
   if (dom.allTimeSavingsSub.textContent !== fin.subText) {
     dom.allTimeSavingsSub.textContent = fin.subText;
+  }
+  if (dom.financialSavedBase && dom.financialSavedBase.textContent !== fin.subBase) {
+    dom.financialSavedBase.textContent = fin.subBase;
   }
 
   // 6 HTP-Specific Clinical Recovery Timeline Nodes
@@ -1450,11 +1401,14 @@ function renderFullDashboard() {
   dom.switchPhaseLinkBtn.classList.toggle("hidden", !isQuit);
 
   if (isQuit) {
+    const quitSub = `Якір: «${appData.personalReason}»`;
     dom.stepTitleText.textContent = "Крок 2 · Повна відмова (0 стіків)";
-    dom.stepSubText.textContent = `Якір: «${appData.personalReason}»`;
+    dom.stepSubText.textContent = quitSub;
+    dom.stepSubText.classList.remove("hidden");
   } else {
     dom.stepTitleText.textContent = prepMeta.stepTitle;
     dom.stepSubText.textContent = prepMeta.stepSub;
+    dom.stepSubText.classList.toggle("hidden", !prepMeta.stepSub);
     dom.launchQuitCta.textContent = prepMeta.readyForQuit ? "Кинути зовсім →" : "Кинути зовсім";
     dom.launchQuitCta.classList.toggle("is-pulsing", prepMeta.readyForQuit);
   }
@@ -1508,6 +1462,7 @@ function renderFullDashboard() {
   const rhythm = analyzeRhythmMetrics(
     appData.smokeHistory,
     shiftInfo,
+    appData.settings.oldHabit,
     prepMeta.intervalMinutes
   );
 

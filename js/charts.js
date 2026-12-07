@@ -180,7 +180,7 @@ function paintChart() {
 
   const rect = parent.getBoundingClientRect();
   const width = Math.max(220, Math.floor(rect.width));
-  const height = Math.max(165, Math.floor(rect.height));
+  const height = Math.max(115, Math.floor(rect.height));
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
 
   if (activeCanvas.width !== Math.round(width * dpr) || activeCanvas.height !== Math.round(height * dpr)) {
@@ -222,7 +222,14 @@ function paintChart() {
   } else {
     dataMax = Math.max(0, ...smokeTotals, period === "week" ? limitValue || 0 : 0);
   }
-  const yMax = niceCeiling(dataMax * 1.12, mode);
+  let yMax;
+  let steps = 4;
+  if (mode === "sticks" && period === "day") {
+    yMax = Math.max(1, Math.ceil(dataMax));
+    steps = Math.min(4, yMax);
+  } else {
+    yMax = niceCeiling(dataMax * 1.12, mode);
+  }
 
   const isWide = width >= 520;
   const axisFontSize = isWide ? 12.5 : 11.5;
@@ -241,7 +248,6 @@ function paintChart() {
   ctx.font = `500 ${axisFontSize}px Inter, system-ui, sans-serif`;
   ctx.textBaseline = "middle";
 
-  const steps = 4;
   for (let s = 0; s <= steps; s++) {
     const ratio = s / steps;
     const val = yMax * (1 - ratio);

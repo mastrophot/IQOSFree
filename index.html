@@ -34,8 +34,8 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=37" />
-    <script type="module" src="js/app.js?v=38"></script>
+    <link rel="stylesheet" href="style.css?v=39" />
+    <script type="module" src="js/app.js?v=39"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -85,7 +85,7 @@
           <div class="step-guide-card">
             <div class="step-guide-copy">
               <span id="stepTitleText" class="step-guide-title">Крок 1 · План розширення пауз</span>
-              <span id="stepSubText" class="step-guide-sub">Плавне розширення пауз за курсом</span>
+              <span id="stepSubText" class="step-guide-sub hidden"></span>
             </div>
             <button
               type="button"
@@ -143,7 +143,6 @@
             <div id="prepSmokeRow" class="smoke-single-row">
               <button type="button" id="smokeButton" class="btn-smoke-unified is-ready">
                 <span class="btn-main-label" id="smokeButtonLabel">Перший стік · Почати відлік</span>
-                <span class="btn-sub-label" id="smokeButtonSub">Запустить таймер паузи</span>
               </button>
             </div>
 
@@ -171,7 +170,7 @@
                 <span id="rhythmCardSub">Весь час: —</span>
                 <span id="rhythmTrendBadge" class="kpi-trend hidden"></span>
               </span>
-              <span id="rhythmCardBase" class="kpi-sub-base">З'явиться з 2-го стіка</span>
+              <span id="rhythmCardBase" class="kpi-sub-base">До старту: ~45 хв</span>
             </div>
           </div>
 
@@ -183,9 +182,12 @@
           </div>
 
           <div class="kpi-cell">
-            <span id="financialBalanceLabel" class="kpi-label">Витрати за зміну</span>
+            <span id="financialBalanceLabel" class="kpi-label">Витрачено з сайтом</span>
             <span id="financialBalanceValue" class="kpi-value val-good">0.00 ₴</span>
-            <span id="allTimeSavingsSub" class="kpi-sub">Баланс економії: +0.00 ₴</span>
+            <div class="kpi-sub kpi-sub-stack">
+              <span id="allTimeSavingsSub">Без сайта було б: 0.00 ₴</span>
+              <span id="financialSavedBase" class="kpi-sub-base">Збережено: +0.00 ₴</span>
+            </div>
           </div>
         </div>
       </section>
