@@ -300,10 +300,10 @@ body[data-aura="sleep"] .crown-aura::before {
 
 .brand-title {
   font-family: var(--font-display);
-  font-size: 1.45rem;
+  font-size: clamp(2.45rem, 11vw, 2.95rem);
   font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: -0.03em;
+  line-height: 0.88;
+  letter-spacing: -0.038em;
   color: var(--text-primary);
 }
 
@@ -2221,7 +2221,7 @@ dialog::backdrop {
   }
 
   .brand-title {
-    font-size: 1.55rem;
+    font-size: 2.95rem;
   }
 
   #treeContainer {
