@@ -204,13 +204,14 @@ function getDefaultAppData() {
     },
     longestSmokeFreeStreakHours: 0,
     lastExternalBackupAt: 0,
+    triggerV6Migrated: true,
     appStartDate: now,
     settingsUpdatedAt: now,
     updatedAt: now,
   };
 }
 
-function sanitizeSmokeHistory(rawHistory) {
+function sanitizeSmokeHistory(rawHistory, migrateLegacyBoredom = false) {
   if (!Array.isArray(rawHistory)) return [];
   const seen = new Set();
   const cleaned = [];
@@ -224,7 +225,10 @@ function sanitizeSmokeHistory(rawHistory) {
     if (item && (item.type === "emergency" || item.type === "slip")) {
       type = item.type;
     }
-    const trigger = normalizeTriggerKey(item && item.trigger, type === "regular");
+    const rawTrig = item && item.trigger;
+    const mappedTrig =
+      migrateLegacyBoredom && rawTrig === "boredom" ? "craving" : rawTrig;
+    const trigger = normalizeTriggerKey(mappedTrig, type === "regular");
     cleaned.push({ timestamp: ts, type, trigger });
   }
 
@@ -236,7 +240,8 @@ export function sanitizeAppData(raw) {
   const defaults = getDefaultAppData();
   if (!raw || typeof raw !== "object") return defaults;
 
-  const history = sanitizeSmokeHistory(raw.smokeHistory);
+  const migrateLegacyBoredom = !raw.triggerV6Migrated;
+  const history = sanitizeSmokeHistory(raw.smokeHistory, migrateLegacyBoredom);
   const rawSettings = raw.settings && typeof raw.settings === "object" ? raw.settings : {};
 
   const packPrice =
@@ -328,6 +333,7 @@ export function sanitizeAppData(raw) {
     },
     longestSmokeFreeStreakHours,
     lastExternalBackupAt,
+    triggerV6Migrated: true,
     appStartDate,
     settingsUpdatedAt: Number(raw.settingsUpdatedAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now(),
@@ -851,6 +857,7 @@ function cacheDom() {
   dom.smokeChart = document.getElementById("smokeChart");
   dom.insightsTitle = document.getElementById("insightsTitle");
   dom.peakHourValue = document.getElementById("peakHourValue");
+  dom.topTriggerLabel = document.getElementById("topTriggerLabel");
   dom.topTriggerValue = document.getElementById("topTriggerValue");
   dom.activityHeatmap = document.getElementById("activityHeatmap");
   dom.heatmapLabels = document.getElementById("heatmapLabels");
@@ -1360,12 +1367,39 @@ function renderInsightsAndTriggers(now) {
   let peakText = "Збираємо дані";
 
   const events = appData.smokeHistory;
-  const triggerCounts = {};
+  const dNow = new Date(now);
   const cutoff30d = now - 30 * 86400000;
+
+  let triggerCutoff = cutoff30d;
+  let triggerHeading = "Топ причин куріння";
+
+  if (currentChartPeriod === "day") {
+    const todayStart = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate()).getTime();
+    const hasTodaySmokes = events.some((ev) => ev.timestamp >= todayStart);
+    if (hasTodaySmokes) {
+      triggerCutoff = todayStart;
+      triggerHeading = "Причини сьогодні";
+    } else {
+      triggerCutoff = cutoff30d;
+      triggerHeading = "Топ причин (30 дн)";
+    }
+  } else if (currentChartPeriod === "week") {
+    triggerCutoff = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - 6).getTime();
+    triggerHeading = "Причини за 7 днів";
+  } else {
+    triggerCutoff = new Date(dNow.getFullYear(), dNow.getMonth() - 5, 1).getTime();
+    triggerHeading = "Причини за 6 міс";
+  }
+
+  if (dom.topTriggerLabel) {
+    dom.topTriggerLabel.textContent = triggerHeading;
+  }
+
+  const triggerCounts = {};
   let triggerTotal = 0;
 
   for (const ev of events) {
-    if (ev.timestamp >= cutoff30d) {
+    if (ev.timestamp >= triggerCutoff) {
       const k = normalizeTriggerKey(ev.trigger, ev.type === "regular");
       triggerCounts[k] = (triggerCounts[k] || 0) + 1;
       triggerTotal++;
@@ -1374,12 +1408,25 @@ function renderInsightsAndTriggers(now) {
 
   if (triggerTotal > 0) {
     const sorted = Object.entries(triggerCounts).sort((a, b) => b[1] - a[1]);
-    const topItems = sorted
-      .slice(0, 2)
-      .map(([k, v]) => `${getTriggerLabel(k)} (${Math.round((v / triggerTotal) * 100)}%)`);
-    dom.topTriggerValue.textContent = topItems.join(" · ");
+    const frag = document.createDocumentFragment();
+    for (const [k, v] of sorted.slice(0, 2)) {
+      const row = document.createElement("div");
+      row.className = "trigger-stat-row";
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "trigger-stat-name";
+      nameSpan.textContent = getTriggerLabel(k);
+      const pctSpan = document.createElement("span");
+      pctSpan.className = "trigger-stat-pct";
+      pctSpan.textContent = `${Math.round((v / triggerTotal) * 100)}%`;
+      row.append(nameSpan, pctSpan);
+      frag.appendChild(row);
+    }
+    dom.topTriggerValue.replaceChildren(frag);
   } else {
-    dom.topTriggerValue.textContent = "З'явиться після записів";
+    const emptySpan = document.createElement("span");
+    emptySpan.className = "trigger-stat-empty";
+    emptySpan.textContent = "З'явиться після записів";
+    dom.topTriggerValue.replaceChildren(emptySpan);
   }
 
   if (currentChartPeriod === "day") {
@@ -2400,6 +2447,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     lastRenderedStage = -1;
     lastRenderedHealth = -1;
     lastRenderedArcPct = -1;
+  } else if (appData.onboarded || appData.smokeHistory.length > 0) {
+    await saveToAllVaults(appData, false);
   }
   renderFullDashboard();
 

@@ -1221,27 +1221,30 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 .insights-dual-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  margin-bottom: 12px;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 14px;
 }
 
 .insight-pill-card {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  min-width: 0;
+  gap: 4px;
+  min-width: 108px;
 }
 
 .insight-pill-card + .insight-pill-card {
   border-left: 1px solid var(--border-divider);
-  padding-left: 14px;
+  padding-left: 16px;
+  min-width: 0;
 }
 
 .insights-label {
   color: var(--text-muted);
   font-size: var(--text-sm);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .insights-peak {
@@ -1249,6 +1252,46 @@ body.is-bg-paused .lungs-breathe-wrap {
   font-size: var(--text-md);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trigger-stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.trigger-stat-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.trigger-stat-name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trigger-stat-pct {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--amber-text);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.trigger-stat-empty {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 /* 18px Discrete Circadian Rhythm Capsules */
