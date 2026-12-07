@@ -1682,7 +1682,7 @@ function renderInsightsAndTriggers(now) {
 
   let hasPeak = false;
   if (currentChartPeriod === "day") {
-    dom.insightsTitle.textContent = "Добовий ритм (весь час)";
+    dom.insightsTitle.textContent = "Добовий ритм";
     buckets = new Array(24).fill(0);
     axisLabels = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"));
 
@@ -1704,7 +1704,7 @@ function renderInsightsAndTriggers(now) {
       peakText = `${String(bestHour).padStart(2, "0")}:00–${String(bestHour + 3).padStart(2, "0")}:00`;
     }
   } else if (currentChartPeriod === "week") {
-    dom.insightsTitle.textContent = "Тижневий ритм (весь час)";
+    dom.insightsTitle.textContent = "Тижневий ритм";
     const rawDays = new Array(7).fill(0);
     for (const ev of events) {
       rawDays[new Date(ev.timestamp).getDay()]++;
@@ -1719,7 +1719,7 @@ function renderInsightsAndTriggers(now) {
       peakText = axisLabels[buckets.indexOf(maxVal)];
     }
   } else {
-    dom.insightsTitle.textContent = "Річний ритм (весь час)";
+    dom.insightsTitle.textContent = "Річний ритм";
     buckets = new Array(12).fill(0);
     const months = ["Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру"];
     axisLabels = months;
