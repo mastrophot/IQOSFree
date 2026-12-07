@@ -608,6 +608,12 @@ export function calculateBioCore(state, now, prepMeta) {
       ? 100
       : Math.max(5, Math.min(100, Math.round(rawTone)));
 
+  const rawLoadPct = loadRatio * 100;
+  const nicotineLoadPct =
+    !cleanOrigin || cleanMs >= NICOTINE_CUTOFF_MS || state.smokeHistory.length === 0
+      ? 0
+      : Math.min(150, Math.round(rawLoadPct));
+
   let plasmaClearPct = 100;
   if (cleanOrigin && cleanMs < NICOTINE_CUTOFF_MS && state.smokeHistory.length > 0) {
     if (activeLoad < 0.05) {
@@ -620,59 +626,53 @@ export function calculateBioCore(state, now, prepMeta) {
     }
   }
 
+  const formatPlasmaStatus = () => {
+    if (!cleanOrigin || state.smokeHistory.length === 0) {
+      return {
+        bioStatusText: "Фармакокінетика нікотину в плазмі (T½ ≈ 2 год)",
+        bioStatusTone: "hp-neutral",
+      };
+    }
+    if (rawLoadPct < 0.5 || cleanMs >= NICOTINE_CUTOFF_MS) {
+      return {
+        bioStatusText: "Нікотин у плазмі: <1% від старої норми",
+        bioStatusTone: "hp-good",
+      };
+    }
+    const tone = nicotineLoadPct <= 60 ? "hp-good" : nicotineLoadPct <= 90 ? "hp-warn" : "hp-bad";
+    return {
+      bioStatusText: `Нікотин у плазмі: ${nicotineLoadPct}% від старої норми`,
+      bioStatusTone: tone,
+    };
+  };
+
   if (state.phase === "prep") {
     if (!cleanOrigin) {
       return {
         health: 100,
+        nicotineLoadPct: 0,
         plasmaClearPct: 100,
         stage: 1,
-        title: "Бронхіальні пагони",
         arcPct: 0,
-        nextMilestoneText: "Відлік стартує після першого зафіксованого стіка",
+        bioStatusText: "Фармакокінетика нікотину в плазмі (T½ ≈ 2 год)",
+        bioStatusTone: "hp-neutral",
         cleanMs: 0,
       };
     }
 
-    const { progress, totalDays } = computePrepCourseProgress(state, now);
-    if (progress >= 0.8) {
-      const pct = Math.min(100, Math.round(((progress - 0.8) / 0.2) * 100));
-      return {
-        health,
-        plasmaClearPct,
-        stage: 3,
-        title: "Дихаючі легені",
-        arcPct: pct,
-        nextMilestoneText:
-          progress >= 0.99
-            ? "Курс пауз пройдено · Переходьте на 0 стіків для стадій 4–5"
-            : "Фінальний відрізок курсу · Стадії 4–5 відкриються на 0 стіків",
-        cleanMs,
-      };
-    }
+    const { progress } = computePrepCourseProgress(state, now);
+    const stage = progress >= 0.8 ? 3 : progress >= 0.35 ? 2 : 1;
+    const arcPct = Math.min(100, Math.round(progress * 100));
+    const { bioStatusText, bioStatusTone } = formatPlasmaStatus();
 
-    if (progress >= 0.35) {
-      const pct = Math.min(99, Math.round(((progress - 0.35) / 0.45) * 100));
-      const remHours = Math.max(1, Math.ceil((0.8 - progress) * totalDays * 24));
-      return {
-        health,
-        plasmaClearPct,
-        stage: 2,
-        title: "Молоді бронхи",
-        arcPct: pct,
-        nextMilestoneText: `Курс ${totalDays} дн · До стадії 3 (Дихаючі легені): ~${formatHoursToReadable(remHours)}`,
-        cleanMs,
-      };
-    }
-
-    const pct = Math.min(99, Math.round((progress / 0.35) * 100));
-    const remHours = Math.max(1, Math.ceil((0.35 - progress) * totalDays * 24));
     return {
       health,
+      nicotineLoadPct,
       plasmaClearPct,
-      stage: 1,
-      title: "Бронхіальні пагони",
-      arcPct: pct,
-      nextMilestoneText: `Курс ${totalDays} дн · До стадії 2 (Молоді бронхи): ~${formatHoursToReadable(remHours)}`,
+      stage,
+      arcPct,
+      bioStatusText,
+      bioStatusTone,
       cleanMs,
     };
   }
@@ -689,68 +689,40 @@ export function calculateBioCore(state, now, prepMeta) {
   const h21d = 504;
   const h56d = 1344;
 
+  let stage = 1;
+  if (cleanHours >= h56d) stage = 5;
+  else if (cleanHours >= h21d) stage = 4;
+  else if (cleanHours >= h10d || prepFloor >= 3) stage = 3;
+  else if (cleanHours >= h3d || prepFloor >= 2) stage = 2;
+
+  const arcPct = Math.min(100, Math.floor((cleanMs / RECEPTOR_NORM_MS) * 100));
+
+  let bioStatusText = "";
+  let bioStatusTone = "hp-good";
   if (cleanHours >= h56d) {
-    return {
-      health,
-      plasmaClearPct: 100,
-      stage: 5,
-      title: "Повне відновлення",
-      arcPct: 100,
-      nextMilestoneText: "Щільність β2-рецепторів мозку в нормі некурця",
-      cleanMs,
-    };
-  }
-  if (cleanHours >= h21d) {
-    const pct = Math.min(99, Math.floor(((cleanHours - h21d) / (h56d - h21d)) * 100));
-    return {
-      health,
-      plasmaClearPct: 100,
-      stage: 4,
-      title: "Чисті легені",
-      arcPct: pct,
-      nextMilestoneText: `Гостра ломка спала · До норми β2-рецепторів (8 тиж): ${formatHoursToReadable(Math.ceil(h56d - cleanHours))}`,
-      cleanMs,
-    };
-  }
-  if (cleanHours >= h10d || prepFloor >= 3) {
-    const pct =
-      cleanHours >= h10d
-        ? Math.min(99, Math.floor(((cleanHours - h10d) / (h21d - h10d)) * 100))
-        : Math.min(99, Math.floor((cleanHours / h21d) * 100));
-    return {
-      health,
-      plasmaClearPct,
-      stage: 3,
-      title: "Дихаючі легені",
-      arcPct: pct,
-      nextMilestoneText: `Котинін виведено · До спаду абстиненції (21 дн): ${formatHoursToReadable(Math.max(1, Math.ceil(h21d - cleanHours)))}`,
-      cleanMs,
-    };
-  }
-  if (cleanHours >= h3d || prepFloor >= 2) {
-    const pct =
-      cleanHours >= h3d
-        ? Math.min(99, Math.floor(((cleanHours - h3d) / (h10d - h3d)) * 100))
-        : Math.min(99, Math.floor((cleanHours / h10d) * 100));
-    return {
-      health,
-      plasmaClearPct,
-      stage: 2,
-      title: "Молоді бронхи",
-      arcPct: pct,
-      nextMilestoneText: `Вільний нікотин вийшов · До очищення від котиніну (10 діб): ${formatHoursToReadable(Math.max(1, Math.ceil(h10d - cleanHours)))}`,
-      cleanMs,
-    };
+    bioStatusText = "Кров чиста · β2-рецептори мозку в нормі некурця";
+  } else if (cleanHours >= h10d) {
+    bioStatusText = `Кров чиста · Адаптація β2-рецепторів: ${arcPct}%`;
+  } else if (cleanHours >= h3d) {
+    const cotinineCleared = Math.min(
+      99,
+      Math.floor((1 - Math.pow(0.5, cleanMs / COTININE_HALF_LIFE_MS)) * 100)
+    );
+    bioStatusText = `Нікотин виведено · Вихід котиніну: ${cotinineCleared}%`;
+  } else {
+    const st = formatPlasmaStatus();
+    bioStatusText = st.bioStatusText;
+    bioStatusTone = st.bioStatusTone;
   }
 
-  const pct = Math.min(99, Math.floor((cleanHours / h3d) * 100));
   return {
     health,
-    plasmaClearPct,
-    stage: 1,
-    title: "Бронхіальні пагони",
-    arcPct: pct,
-    nextMilestoneText: `До виходу вільного нікотину з тканин (72 год): ${formatHoursToReadable(Math.max(1, Math.ceil(h3d - cleanHours)))}`,
+    nicotineLoadPct,
+    plasmaClearPct: cleanHours >= h3d ? 100 : plasmaClearPct,
+    stage,
+    arcPct,
+    bioStatusText,
+    bioStatusTone,
     cleanMs,
   };
 }
@@ -874,11 +846,11 @@ async function maybeUpdateLiveNotificationWidget(state, force = false) {
 
     const title =
       state.phase === "quit"
-        ? `Без IQOS: ${cleanReadable} · Стадія ${bio.stage}/5`
+        ? `Без IQOS: ${cleanReadable}`
         : prepMeta.hasFirstStick
           ? `Зміна: ${prepMeta.shiftInfo.smokedInCurrentShift}/${prepMeta.dailyLimit} · Пауза ${prepMeta.intervalMinutes} хв`
           : "IQOSFree · Очікує 1-го стіка для старту";
-    const body = `Тонус легень ${bio.health}% · ${fin.subText}`;
+    const body = `${bio.bioStatusText} · ${fin.subText}`;
 
     await reg.showNotification(title, {
       body,
@@ -915,9 +887,7 @@ function cacheDom() {
   dom.toxicCloud = document.getElementById("toxicCloud");
   dom.healGlow = document.getElementById("healGlow");
   dom.treeImage = document.getElementById("treeImage");
-  dom.growthStage = document.getElementById("growthStage");
   dom.healthValue = document.getElementById("healthValue");
-  dom.nextMilestoneCaption = document.getElementById("nextMilestoneCaption");
   dom.timer = document.getElementById("timer");
   dom.statusMessage = document.getElementById("statusMessage");
 
@@ -1208,7 +1178,7 @@ function tickRealtimeUI() {
       dom.timer.textContent = formatted;
       dom.timer.classList.add("is-locked");
       dom.timer.classList.remove("is-open");
-      dom.statusMessage.textContent = `Планова пауза (${prepMeta.intervalMinutes} хв) · Кров очищується`;
+      dom.statusMessage.textContent = `Планова пауза: ${prepMeta.intervalMinutes} хв`;
 
       dom.smokeButton.classList.remove("is-ready");
       dom.smokeButton.classList.add("is-early-warning");
@@ -1253,7 +1223,7 @@ function tickRealtimeUI() {
   // KPI Card 2: Live Plasma Clearance in Phase 2, or Waking Pause Rhythm in Phase 1
   if (appData.phase === "quit") {
     const receptorPct = Math.min(100, Math.floor((bio.cleanMs / RECEPTOR_NORM_MS) * 100));
-    dom.rhythmCardLabel.textContent = "Очищення крові";
+    dom.rhythmCardLabel.textContent = "Виведення нікотину";
     dom.rhythmCardValue.textContent = `${bio.plasmaClearPct}%`;
     dom.rhythmCardValue.classList.remove("val-warn");
     dom.rhythmCardValue.classList.toggle("val-good", bio.plasmaClearPct >= 90);
@@ -1390,23 +1360,16 @@ function tickRealtimeUI() {
     const healthLevel = Math.max(1, Math.min(10, Math.ceil(bio.health / 10) || 1));
     dom.treeImage.className = `tree-lvl-${healthLevel}${bio.stage === 5 ? " tree-stage-5" : ""}`;
 
-    dom.growthStage.textContent = `Стадія ${bio.stage}/5 · ${bio.title}`;
-    dom.healthValue.textContent = `Тонус легень: ${bio.health}%`;
-
     if (dom.treeProgressArc) {
       const dashOffset = ARC_CIRCUMFERENCE * (1 - bio.arcPct / 100);
       dom.treeProgressArc.style.strokeDasharray = `${ARC_CIRCUMFERENCE.toFixed(1)}`;
       dom.treeProgressArc.style.strokeDashoffset = `${dashOffset.toFixed(1)}`;
     }
-
-    dom.healthValue.classList.remove("hp-good", "hp-warn", "hp-bad");
-    if (bio.health >= 70) dom.healthValue.classList.add("hp-good");
-    else if (bio.health >= 40) dom.healthValue.classList.add("hp-warn");
-    else dom.healthValue.classList.add("hp-bad");
   }
 
-  if (dom.nextMilestoneCaption && dom.nextMilestoneCaption.textContent !== bio.nextMilestoneText) {
-    dom.nextMilestoneCaption.textContent = bio.nextMilestoneText;
+  if (dom.healthValue.textContent !== bio.bioStatusText) {
+    dom.healthValue.textContent = bio.bioStatusText;
+    dom.healthValue.className = `meta-pill ${bio.bioStatusTone}`;
   }
 }
 
@@ -1994,7 +1957,7 @@ function openQuitLaunchModal() {
     if (prepMeta.readyForQuit) {
       dom.quitLaunchTitle.textContent = "Курс пауз пройдено · Повна відмова";
       dom.quitLaunchDesc.textContent =
-        "Час прибрати девайс і пачки з дому. Вмикаємо Крок 2: життя без стіків, фінальні стадії легень та нормалізацію рецепторів мозку (6–12 тижнів).";
+        "Час прибрати девайс і пачки з дому. Вмикаємо Крок 2: життя без стіків, виведення котиніну та нормалізацію рецепторів мозку (6–12 тижнів).";
       dom.quitCancelBtn.textContent = "Ще залишитись на таймері";
     } else if (prepMeta.hasFirstStick) {
       dom.quitLaunchTitle.textContent = "Кинути курити вже зараз?";

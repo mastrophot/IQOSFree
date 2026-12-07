@@ -601,14 +601,13 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 .meta-pill {
   font-size: var(--text-sm);
-  font-weight: 700;
-  color: var(--text-primary);
+  font-weight: 600;
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
-.tree-badges > .meta-pill + .meta-pill::before {
-  content: "·";
-  margin-right: 8px;
+.meta-pill.hp-neutral {
   color: var(--text-muted);
 }
 
@@ -622,15 +621,6 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 .meta-pill.hp-bad {
   color: var(--crimson-text);
-}
-
-.milestone-caption {
-  margin-top: 4px;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  font-weight: 500;
-  text-align: center;
-  line-height: 1.4;
 }
 
 /* Monumental Biometric Timer Readout */
