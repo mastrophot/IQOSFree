@@ -1439,20 +1439,23 @@ function renderInsightsAndTriggers(now) {
 
   dom.peakHourValue.textContent = peakText;
 
+  const hasAnyBucketData = buckets.some((v) => v > 0);
   const maxBucket = Math.max(...buckets, 1);
   const frag = document.createDocumentFragment();
   for (const val of buckets) {
     const cell = document.createElement("div");
     cell.className = "heatmap-cell";
     const ratio = val / maxBucket;
-    if (val === 0) {
+    if (!hasAnyBucketData) {
       cell.style.backgroundColor = "rgba(255, 255, 255, 0.05)";
+    } else if (val === 0) {
+      cell.style.backgroundColor = "rgba(74, 222, 128, 0.88)";
     } else if (ratio < 0.45) {
-      cell.style.backgroundColor = `rgba(6, 182, 212, ${(0.35 + ratio * 0.6).toFixed(2)})`;
+      cell.style.backgroundColor = "rgba(6, 95, 70, 0.95)";
     } else if (ratio < 0.8) {
-      cell.style.backgroundColor = `rgba(245, 158, 11, ${(0.45 + ratio * 0.45).toFixed(2)})`;
+      cell.style.backgroundColor = `rgba(245, 158, 11, ${(0.55 + ratio * 0.4).toFixed(2)})`;
     } else {
-      cell.style.backgroundColor = `rgba(239, 68, 68, ${(0.65 + ratio * 0.3).toFixed(2)})`;
+      cell.style.backgroundColor = `rgba(239, 68, 68, ${(0.7 + ratio * 0.28).toFixed(2)})`;
     }
     frag.appendChild(cell);
   }
