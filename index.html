@@ -34,8 +34,8 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=29" />
-    <script type="module" src="js/app.js?v=30"></script>
+    <link rel="stylesheet" href="style.css?v=31" />
+    <script type="module" src="js/app.js?v=31"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -337,23 +337,25 @@
           </div>
 
           <div id="insightsSection" class="insights-box">
-            <div class="insights-dual-row">
-              <div class="insight-pill-card">
-                <span id="insightsTitle" class="insights-label">Пікове вікно (30 дн)</span>
-                <span id="peakHourValue" class="insights-peak">Збираємо дані</span>
+            <div class="insights-section-block">
+              <div class="insights-block-head">
+                <span id="topTriggerLabel" class="insights-subhead">Причини сьогодні</span>
+                <span id="topTriggerMeta" class="insights-meta"></span>
               </div>
-              <div class="insight-pill-card">
-                <span id="topTriggerLabel" class="insights-label">Топ причин куріння</span>
-                <div id="topTriggerValue" class="trigger-stat-list">
-                  <span class="trigger-stat-empty">З'явиться після записів</span>
-                </div>
+              <div id="topTriggerValue" class="trigger-stat-list">
+                <span class="trigger-stat-empty">З'явиться після записів</span>
               </div>
             </div>
-            <div class="heatmap-aligned-block">
-              <div class="heatmap-row-line">
-                <span id="heatmapScopeTag" class="heatmap-scope-tag">30д</span>
-                <div id="activityHeatmap" class="heatmap-strip"></div>
+
+            <div class="insights-section-block insights-rhythm-block">
+              <div class="insights-block-head">
+                <span id="insightsTitle" class="insights-subhead">Добовий ритм (30 дн)</span>
+                <span class="insights-peak-wrap">
+                  <span id="peakPrefix" class="insights-meta">Пік</span>
+                  <strong id="peakHourValue" class="insights-peak-val">Збираємо дані</strong>
+                </span>
               </div>
+              <div id="activityHeatmap" class="heatmap-strip"></div>
               <div id="heatmapLabels" class="heatmap-labels"></div>
             </div>
           </div>

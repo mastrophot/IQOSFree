@@ -856,12 +856,13 @@ function cacheDom() {
   dom.avgSmokesPerDay = document.getElementById("avgSmokesPerDay");
   dom.smokeChart = document.getElementById("smokeChart");
   dom.insightsTitle = document.getElementById("insightsTitle");
+  dom.peakPrefix = document.getElementById("peakPrefix");
   dom.peakHourValue = document.getElementById("peakHourValue");
   dom.topTriggerLabel = document.getElementById("topTriggerLabel");
+  dom.topTriggerMeta = document.getElementById("topTriggerMeta");
   dom.topTriggerValue = document.getElementById("topTriggerValue");
   dom.activityHeatmap = document.getElementById("activityHeatmap");
   dom.heatmapLabels = document.getElementById("heatmapLabels");
-  dom.heatmapScopeTag = document.getElementById("heatmapScopeTag");
 
   dom.onboardingModal = document.getElementById("onboardingModal");
   dom.onboardModePrep = document.getElementById("onboardModePrep");
@@ -1410,20 +1411,70 @@ function renderInsightsAndTriggers(now) {
     }
   }
 
+  if (dom.topTriggerMeta) {
+    dom.topTriggerMeta.textContent =
+      triggerTotal > 0 ? `${triggerTotal} ${getStickPluralForm(triggerTotal)}` : "";
+  }
+
   if (triggerTotal > 0) {
     const sorted = Object.entries(triggerCounts).sort((a, b) => b[1] - a[1]);
+    const displayItems = [];
+    if (sorted.length <= 4) {
+      for (const [k, v] of sorted) {
+        displayItems.push({ key: k, label: getTriggerLabel(k), count: v });
+      }
+    } else {
+      for (const [k, v] of sorted.slice(0, 3)) {
+        displayItems.push({ key: k, label: getTriggerLabel(k), count: v });
+      }
+      const restCount = sorted.slice(3).reduce((acc, [, v]) => acc + v, 0);
+      displayItems.push({ key: "other", label: "Інші причини", count: restCount });
+    }
+
     const frag = document.createDocumentFragment();
-    for (const [k, v] of sorted.slice(0, 2)) {
-      const row = document.createElement("div");
-      row.className = "trigger-stat-row";
+    for (const entry of displayItems) {
+      const pct = Math.round((entry.count / triggerTotal) * 100);
+      const barWidth = Math.max(4, pct);
+      let toneClass = "is-routine";
+      if (entry.key === "craving") {
+        toneClass = "is-scheduled";
+      } else if (entry.key === "stress" || entry.key === "boredom" || entry.key === "habit") {
+        toneClass = "is-impulsive";
+      }
+
+      const itemEl = document.createElement("div");
+      itemEl.className = "trigger-meter-item";
+
+      const topRow = document.createElement("div");
+      topRow.className = "trigger-meter-top";
+
       const nameSpan = document.createElement("span");
       nameSpan.className = "trigger-stat-name";
-      nameSpan.textContent = getTriggerLabel(k);
+      nameSpan.textContent = entry.label;
+
+      const metricsSpan = document.createElement("span");
+      metricsSpan.className = "trigger-stat-metrics";
+
+      const countSpan = document.createElement("span");
+      countSpan.className = "trigger-stat-count";
+      countSpan.textContent = `${entry.count} шт`;
+
       const pctSpan = document.createElement("span");
       pctSpan.className = "trigger-stat-pct";
-      pctSpan.textContent = `${Math.round((v / triggerTotal) * 100)}%`;
-      row.append(nameSpan, pctSpan);
-      frag.appendChild(row);
+      pctSpan.textContent = `${pct}%`;
+
+      metricsSpan.append(countSpan, pctSpan);
+      topRow.append(nameSpan, metricsSpan);
+
+      const trackEl = document.createElement("div");
+      trackEl.className = "trigger-meter-track";
+      const fillEl = document.createElement("div");
+      fillEl.className = `trigger-meter-fill ${toneClass}`;
+      fillEl.style.width = `${barWidth}%`;
+      trackEl.appendChild(fillEl);
+
+      itemEl.append(topRow, trackEl);
+      frag.appendChild(itemEl);
     }
     dom.topTriggerValue.replaceChildren(frag);
   } else {
@@ -1433,9 +1484,9 @@ function renderInsightsAndTriggers(now) {
     dom.topTriggerValue.replaceChildren(emptySpan);
   }
 
+  let hasPeak = false;
   if (currentChartPeriod === "day") {
-    dom.insightsTitle.textContent = "Пікове вікно (30 дн)";
-    if (dom.heatmapScopeTag) dom.heatmapScopeTag.textContent = "30д";
+    dom.insightsTitle.textContent = "Добовий ритм (30 дн)";
     buckets = new Array(24).fill(0);
     axisLabels = ["00", "06", "12", "18", "23"];
 
@@ -1455,11 +1506,11 @@ function renderInsightsAndTriggers(now) {
       }
     }
     if (maxSum > 0) {
+      hasPeak = true;
       peakText = `${String(bestHour).padStart(2, "0")}:00–${String(bestHour + 3).padStart(2, "0")}:00`;
     }
   } else if (currentChartPeriod === "week") {
-    dom.insightsTitle.textContent = "Піковий день (90 дн)";
-    if (dom.heatmapScopeTag) dom.heatmapScopeTag.textContent = "90д";
+    dom.insightsTitle.textContent = "Тижневий ритм (90 дн)";
     const rawDays = new Array(7).fill(0);
     const cutoff90d = now - 90 * 86400000;
     for (const ev of events) {
@@ -1473,11 +1524,11 @@ function renderInsightsAndTriggers(now) {
 
     const maxVal = Math.max(...buckets, 0);
     if (maxVal > 0) {
+      hasPeak = true;
       peakText = axisLabels[buckets.indexOf(maxVal)];
     }
   } else {
-    dom.insightsTitle.textContent = "Піковий місяць";
-    if (dom.heatmapScopeTag) dom.heatmapScopeTag.textContent = "Рік";
+    dom.insightsTitle.textContent = "Річний ритм (12 міс)";
     buckets = new Array(12).fill(0);
     const months = ["Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру"];
     axisLabels = ["Січ", "Кві", "Лип", "Жов", "Гру"];
@@ -1487,11 +1538,16 @@ function renderInsightsAndTriggers(now) {
     }
     const maxVal = Math.max(...buckets, 0);
     if (maxVal > 0) {
+      hasPeak = true;
       peakText = months[buckets.indexOf(maxVal)];
     }
   }
 
+  if (dom.peakPrefix) {
+    dom.peakPrefix.classList.toggle("hidden", !hasPeak);
+  }
   dom.peakHourValue.textContent = peakText;
+  dom.peakHourValue.classList.toggle("is-empty", !hasPeak);
 
   const hasAnyBucketData = buckets.some((v) => v > 0);
   const maxBucket = Math.max(...buckets, 1);
