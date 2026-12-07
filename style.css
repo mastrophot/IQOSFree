@@ -1404,11 +1404,28 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 .heatmap-labels {
   display: flex;
-  justify-content: space-between;
-  font-size: var(--text-sm);
+  gap: 2.5px;
   color: var(--text-muted);
-  margin-top: 6px;
+  margin-top: 5px;
   font-variant-numeric: tabular-nums;
+}
+
+.heatmap-labels > span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: var(--text-sm);
+  line-height: 1.1;
+}
+
+.heatmap-labels.is-dense-24 > span {
+  font-size: 8.5px;
+  letter-spacing: -0.03em;
+}
+
+.heatmap-labels.is-dense-12 > span {
+  font-size: 10px;
+  letter-spacing: -0.02em;
 }
 
 /* --- Native Modals, iOS/Android Toggles & Custom Selects --- */
@@ -2237,6 +2254,14 @@ dialog::backdrop {
     flex: 1;
     min-height: 210px;
     height: auto;
+  }
+
+  .heatmap-labels.is-dense-24 > span {
+    font-size: 11px;
+  }
+
+  .heatmap-labels.is-dense-12 > span {
+    font-size: 12px;
   }
 }
 

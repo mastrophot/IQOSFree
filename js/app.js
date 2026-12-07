@@ -10,7 +10,7 @@ import {
   formatMoney,
   formatExactTargetDateUk,
 } from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=29";
+import { renderSmokeChart } from "./charts.js?v=30";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -650,23 +650,68 @@ export function calculateBioCore(state, now, prepMeta) {
     }
   }
 
-  const formatPlasmaStatus = () => {
+  const formatDailyPaceStatus = () => {
     if (!cleanOrigin || state.smokeHistory.length === 0) {
       return {
-        bioStatusText: "Фармакокінетика нікотину в плазмі (T½ ≈ 2 год)",
+        bioStatusText: `Стара норма: ${oldH} шт/добу · Чекаємо 1-й стік`,
         bioStatusTone: "hp-neutral",
       };
     }
-    if (rawLoadPct < 0.5 || cleanMs >= NICOTINE_CUTOFF_MS) {
+
+    const anchorTs = state.smokeHistory[0].timestamp;
+    const elapsedMs = Math.max(0, now - anchorTs);
+    const elapsedDays = elapsedMs / 86400000;
+
+    let dailyRate = null;
+    if (elapsedDays >= 1) {
+      const windowMs = Math.min(elapsedMs, 3 * 86400000);
+      const windowStart = now - windowMs;
+      let countInWindow = 0;
+      for (let i = state.smokeHistory.length - 1; i >= 0; i--) {
+        const ts = state.smokeHistory[i].timestamp;
+        if (ts > windowStart) countInWindow++;
+        else break;
+      }
+      dailyRate = countInWindow / (windowMs / 86400000);
+    } else if (state.smokeHistory.length >= 2) {
+      const planIv = (prepMeta && prepMeta.intervalMinutes) || 60;
+      const { wakeShiftMs } = getSleepThresholdsMs(planIv);
+      const gaps = [];
+      for (let i = 1; i < state.smokeHistory.length; i++) {
+        const g = state.smokeHistory[i].timestamp - state.smokeHistory[i - 1].timestamp;
+        if (g > 0 && g < wakeShiftMs) gaps.push(g / 60000);
+      }
+      if (gaps.length > 0) {
+        const avgGap = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+        dailyRate = wakingMin / avgGap;
+      }
+    }
+
+    if (dailyRate === null) {
       return {
-        bioStatusText: "Нікотин у плазмі: <1% від старої норми",
-        bioStatusTone: "hp-good",
+        bioStatusText: `Стара норма: ${oldH} шт/добу · Йде 1-ша пауза`,
+        bioStatusTone: "hp-neutral",
       };
     }
-    const tone = nicotineLoadPct <= 60 ? "hp-good" : nicotineLoadPct <= 90 ? "hp-warn" : "hp-bad";
+
+    const rateStr = dailyRate.toFixed(1).replace(/\.0$/, "");
+    const diffPct = Math.round(((dailyRate - oldH) / oldH) * 100);
+
+    if (diffPct < 0) {
+      return {
+        bioStatusText: `Темп: ${rateStr} шт/добу проти старих ${oldH} шт · −${Math.abs(diffPct)}%`,
+        bioStatusTone: diffPct <= -15 ? "hp-good" : "hp-warn",
+      };
+    }
+    if (diffPct === 0) {
+      return {
+        bioStatusText: `Темп: ${rateStr} шт/добу · на рівні старих ${oldH} шт`,
+        bioStatusTone: "hp-warn",
+      };
+    }
     return {
-      bioStatusText: `Нікотин у плазмі: ${nicotineLoadPct}% від старої норми`,
-      bioStatusTone: tone,
+      bioStatusText: `Темп: ${rateStr} шт/добу проти старих ${oldH} шт · +${diffPct}%`,
+      bioStatusTone: "hp-bad",
     };
   };
 
@@ -678,7 +723,7 @@ export function calculateBioCore(state, now, prepMeta) {
         plasmaClearPct: 100,
         stage: 1,
         arcPct: 0,
-        bioStatusText: "Фармакокінетика нікотину в плазмі (T½ ≈ 2 год)",
+        bioStatusText: `Стара норма: ${oldH} шт/добу · Чекаємо 1-й стік`,
         bioStatusTone: "hp-neutral",
         cleanMs: 0,
       };
@@ -687,7 +732,7 @@ export function calculateBioCore(state, now, prepMeta) {
     const { progress } = computePrepCourseProgress(state, now);
     const stage = progress >= 0.8 ? 3 : progress >= 0.35 ? 2 : 1;
     const arcPct = Math.min(100, Math.round(progress * 100));
-    const { bioStatusText, bioStatusTone } = formatPlasmaStatus();
+    const { bioStatusText, bioStatusTone } = formatDailyPaceStatus();
 
     return {
       health,
@@ -720,24 +765,8 @@ export function calculateBioCore(state, now, prepMeta) {
   else if (cleanHours >= h3d || prepFloor >= 2) stage = 2;
 
   const arcPct = Math.min(100, Math.floor((cleanMs / RECEPTOR_NORM_MS) * 100));
-
-  let bioStatusText = "";
-  let bioStatusTone = "hp-good";
-  if (cleanHours >= h56d) {
-    bioStatusText = "Кров чиста · β2-рецептори мозку в нормі некурця";
-  } else if (cleanHours >= h10d) {
-    bioStatusText = `Кров чиста · Адаптація β2-рецепторів: ${arcPct}%`;
-  } else if (cleanHours >= h3d) {
-    const cotinineCleared = Math.min(
-      99,
-      Math.floor((1 - Math.pow(0.5, cleanMs / COTININE_HALF_LIFE_MS)) * 100)
-    );
-    bioStatusText = `Нікотин виведено · Вихід котиніну: ${cotinineCleared}%`;
-  } else {
-    const st = formatPlasmaStatus();
-    bioStatusText = st.bioStatusText;
-    bioStatusTone = st.bioStatusTone;
-  }
+  const bioStatusText = `Темп: 0 шт/добу проти старих ${oldH} шт · −100%`;
+  const bioStatusTone = "hp-good";
 
   return {
     health,
@@ -1651,7 +1680,7 @@ function renderInsightsAndTriggers(now) {
   if (currentChartPeriod === "day") {
     dom.insightsTitle.textContent = "Добовий ритм (30 дн)";
     buckets = new Array(24).fill(0);
-    axisLabels = ["00", "06", "12", "18", "23"];
+    axisLabels = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"));
 
     for (const ev of events) {
       if (ev.timestamp >= cutoff30d) {
@@ -1694,7 +1723,7 @@ function renderInsightsAndTriggers(now) {
     dom.insightsTitle.textContent = "Річний ритм (12 міс)";
     buckets = new Array(12).fill(0);
     const months = ["Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру"];
-    axisLabels = ["Січ", "Кві", "Лип", "Жов", "Гру"];
+    axisLabels = months;
 
     for (const ev of events) {
       buckets[new Date(ev.timestamp).getMonth()]++;
@@ -1734,6 +1763,8 @@ function renderInsightsAndTriggers(now) {
   }
   dom.activityHeatmap.replaceChildren(frag);
 
+  dom.heatmapLabels.classList.toggle("is-dense-24", axisLabels.length === 24);
+  dom.heatmapLabels.classList.toggle("is-dense-12", axisLabels.length === 12);
   const labelFrag = document.createDocumentFragment();
   for (const text of axisLabels) {
     const span = document.createElement("span");

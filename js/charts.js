@@ -295,16 +295,16 @@ function paintChart() {
     const centerX = padLeft + i * slotW + slotW / 2;
     const barX = Math.round(centerX - barW / 2);
 
-    const showTickText = !isHourly || slotW >= 24 || i % 3 === 0;
-    if (showTickText) {
-      ctx.fillStyle = hoverIndex === i ? "#f4f5f7" : "#848e9e";
-      ctx.font =
-        hoverIndex === i
-          ? `600 ${axisFontSize}px Inter, system-ui, sans-serif`
-          : `500 ${axisFontSize}px Inter, system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.fillText(labels[i], centerX, padTop + plotH + (isWide ? 18 : 14));
-    }
+    const xTickFont = isHourly
+      ? Math.min(isWide ? 11 : 8.5, Math.max(7.2, slotW * 0.66))
+      : axisFontSize;
+    ctx.fillStyle = hoverIndex === i ? "#f4f5f7" : "#848e9e";
+    ctx.font =
+      hoverIndex === i
+        ? `700 ${xTickFont}px Inter, system-ui, sans-serif`
+        : `500 ${xTickFont}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.fillText(labels[i], centerX, padTop + plotH + (isWide ? 18 : 13));
 
     if (mode === "money") {
       const val = Math.max(0, moneyVals[i]);
