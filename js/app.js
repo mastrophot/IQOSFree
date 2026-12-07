@@ -462,10 +462,16 @@ export function getPrepStepMeta(state, now) {
 
   const startQuota = Math.max(3, Math.round(oldH * 0.8));
   const endQuota = 3;
-  const progressRatio = totalDays > 1 ? Math.min(1, (prepDay - 1) / (totalDays - 1)) : 1;
-  const dailyLimit = Math.max(2, Math.round(startQuota - (startQuota - endQuota) * progressRatio));
-  const rawInterval = activeWakingMin / dailyLimit;
-  const intervalMinutes = Math.max(25, Math.round(rawInterval / 5) * 5);
+  const calcDaySchedule = (dayNum) => {
+    const ratio = totalDays > 1 ? Math.min(1, (dayNum - 1) / (totalDays - 1)) : 1;
+    const limit = Math.max(2, Math.round(startQuota - (startQuota - endQuota) * ratio));
+    const interval = Math.max(25, Math.round(activeWakingMin / limit / 5) * 5);
+    return { limit, interval };
+  };
+
+  const todaySched = calcDaySchedule(prepDay);
+  const dailyLimit = todaySched.limit;
+  const intervalMinutes = todaySched.interval;
 
   const shiftInfo = analyzeWakeShiftAndWakingHours(state.smokeHistory, now, intervalMinutes);
   const readyForQuit = hasFirstStick && prepDay > totalDays;
@@ -480,16 +486,34 @@ export function getPrepStepMeta(state, now) {
       dailyLimit,
       shiftInfo,
       stepTitle: `План на ${totalDays} дн готовий · Чекаємо 1-й стік`,
-      stepSub: `Наступний стік запустить паузу на ${intervalMinutes} хв і відлік усього курсу`,
+      stepSub: `Старт із паузи ${intervalMinutes} хв із плавним ростом щодня до 0 стіків`,
       readyForQuit: false,
     };
   }
 
-  let stepSub = `Ліміт на зміну: до ${dailyLimit} стіків`;
+  let stepSub = `Пауза сьогодні ${intervalMinutes} хв`;
   if (readyForQuit) {
-    stepSub = "Курс розширення пауз завершено — час прибрати девайс і перейти на 0 стіків";
+    stepSub = "Курс розширення пауз завершено · час перейти на 0 стіків";
   } else if (prepDay === totalDays) {
-    stepSub = "Фінальний день підготовки — завтра повний перехід на 0 стіків";
+    stepSub = `Пауза сьогодні ${intervalMinutes} хв · завтра перехід на 0`;
+  } else {
+    const tomorrowInterval = calcDaySchedule(prepDay + 1).interval;
+    if (tomorrowInterval > intervalMinutes) {
+      stepSub = `Пауза сьогодні ${intervalMinutes} хв · завтра ${tomorrowInterval} хв`;
+    } else {
+      let nextHigher = intervalMinutes;
+      for (let d = prepDay + 2; d <= totalDays; d++) {
+        const cand = calcDaySchedule(d).interval;
+        if (cand > intervalMinutes) {
+          nextHigher = cand;
+          break;
+        }
+      }
+      stepSub =
+        nextHigher > intervalMinutes
+          ? `Пауза сьогодні ${intervalMinutes} хв · далі ${nextHigher} хв`
+          : `Пауза сьогодні ${intervalMinutes} хв · далі перехід на 0`;
+    }
   }
 
   return {
@@ -501,7 +525,7 @@ export function getPrepStepMeta(state, now) {
     shiftInfo,
     stepTitle: readyForQuit
       ? `Підготовку (${totalDays} дн) пройдено`
-      : `Крок 1 · День ${clampedDay}/${totalDays} (пауза ${intervalMinutes} хв)`,
+      : `Крок 1 · День ${clampedDay} із ${totalDays}`,
     stepSub,
     readyForQuit,
   };
