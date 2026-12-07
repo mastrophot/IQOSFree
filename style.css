@@ -1135,16 +1135,28 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 .detox-eta {
   margin-top: 3px;
-  padding-top: 6px;
+  padding-top: 7px;
   border-top: 1px solid var(--border-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   font-size: var(--text-sm);
+}
+
+.detox-eta-forecast {
   color: var(--cyan-text);
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.detox-node.is-done .detox-eta {
+.detox-node.is-done .detox-eta-forecast {
   color: var(--emerald-text);
+}
+
+.detox-eta-science {
+  color: var(--text-muted);
+  font-weight: 500;
+  line-height: 1.42;
 }
 
 .detox-pct {

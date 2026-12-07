@@ -21,26 +21,81 @@ import {
   decodeRecoveryInput,
 } from "./storage.js?v=20";
 
-// --- Bio-Core 6.0 Pharmacokinetic & Clinical Constants ---
-// 1. First-order plasma nicotine elimination: T1/2 = 120 min (Benowitz et al., Handb. Exp. Pharmacol., 2009)
+// --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
+// 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
 // 2. Scheduled Gradual Reduction (Cinciripini et al., J. Consult. Clin. Psychol., 1995): 7 / 14 / 21d interval expansion
-// 3. HTP endothelial FMD recovery (Nabavizadeh et al., JAHA) & SPECT beta2*-nAChR normalization (Cosgrove et al., 42d)
+// 3. Acute HTP arterial stiffness PWV/RHI 60-90 min recovery (Atherosclerosis 2024; Medicines 2022), withdrawal time-course (Hughes 2007), SPECT beta2*-nAChR normalization 6-12 wk (Cosgrove et al., 2009)
 const NICOTINE_HALF_LIFE_MIN = 120;
 const NICOTINE_HALF_LIFE_MS = NICOTINE_HALF_LIFE_MIN * 60 * 1000;
+const TISSUE_NICOTINE_HALF_LIFE_MS = 11 * 3600000;
+const COTININE_HALF_LIFE_MS = 18 * 3600000;
 const NICOTINE_CUTOFF_MS = 72 * 3600000;
 
-const RECEPTOR_NORM_DAYS = 42;
+const RECEPTOR_NORM_DAYS = 56;
 const RECEPTOR_NORM_MS = RECEPTOR_NORM_DAYS * 86400000;
 const ARC_CIRCUMFERENCE = 2 * Math.PI * 102;
 
 export const DETOX_STAGES = [
-  { id: "20m", ms: 20 * 60 * 1000 },
-  { id: "8h", ms: 8 * 60 * 60 * 1000 },
-  { id: "24h", ms: 24 * 60 * 60 * 1000 },
-  { id: "72h", ms: 72 * 60 * 60 * 1000 },
-  { id: "5d", ms: 5 * 24 * 60 * 60 * 1000 },
-  { id: "42d", ms: 42 * 24 * 60 * 60 * 1000 },
+  {
+    id: "30m",
+    ms: 30 * 60 * 1000,
+    kinetics: "window",
+    scienceNote:
+      "Після затяжок IQOS пульс і периферичний тиск пікують на 5–15 хв та повертаються до базового рівня за 25–30 хв (TID 2022, Atherosclerosis 2024).",
+  },
+  {
+    id: "90m",
+    ms: 90 * 60 * 1000,
+    kinetics: "window",
+    scienceNote:
+      "За кросовер-РКД IQOS на людях жорсткість артерій (PWV) і спазм ендотелію тримаються 60–90 хв. Коротші паузи не дають судинам розслабитись (Atherosclerosis 2024, Medicines 2022).",
+  },
+  {
+    id: "8h",
+    ms: 8 * 60 * 60 * 1000,
+    kinetics: "exp",
+    halfLifeMs: NICOTINE_HALF_LIFE_MS,
+    chemLabel: "Із плазми вже виведено",
+    scienceNote:
+      "Виведення першого порядку з плазми має середній T½ ≈ 2 год: за 8 год без нових стіків минає 4 періоди напіврозпаду й концентрація в плазмі падає на 93.8% (Benowitz 2009).",
+  },
+  {
+    id: "72h",
+    ms: 72 * 60 * 60 * 1000,
+    kinetics: "exp",
+    halfLifeMs: TISSUE_NICOTINE_HALF_LIFE_MS,
+    chemLabel: "Із тканин вимито",
+    scienceNote:
+      "Повільна тканинна фаза (T½ ≈ 11 год) вимиває >99% вільного нікотину за 72 год, але симптоми абстиненції пікують упродовж усього 1-го тижня і спадають за 2–4 тижні (Hughes 2007).",
+  },
+  {
+    id: "10d",
+    ms: 10 * 24 * 60 * 60 * 1000,
+    kinetics: "exp",
+    halfLifeMs: COTININE_HALF_LIFE_MS,
+    chemLabel: "Маса котиніну знизилась на",
+    scienceNote:
+      "Метаболіт котинін має T½ = 16–20 год: до порогу некурця в плазмі (<3 нг/мл) падає за 5–6 діб, а повне очищення сечі й тканин займає 7–10 діб (Benowitz 2009).",
+  },
+  {
+    id: "56d",
+    ms: 56 * 24 * 60 * 60 * 1000,
+    kinetics: "window",
+    scienceNote:
+      "За SPECT-скануванням мозку людей підвищена щільність β2-нікотинових рецепторів зберігається до 4 тижнів і вирівнюється з некурцями у вікні 6–12 тижнів, хоча умовні рефлекси тривають довше (Cosgrove 2009).",
+  },
 ];
+
+export function computeDetoxStagePct(stage, cleanMs) {
+  if (!cleanMs || cleanMs <= 0) return 0;
+  if (cleanMs >= stage.ms) return 100;
+  if (stage.kinetics === "exp" && stage.halfLifeMs > 0) {
+    const clearedNow = 1 - Math.pow(0.5, cleanMs / stage.halfLifeMs);
+    const clearedAtTarget = 1 - Math.pow(0.5, stage.ms / stage.halfLifeMs);
+    return Math.min(99, Math.max(0, Math.floor((clearedNow / clearedAtTarget) * 100)));
+  }
+  return Math.min(99, Math.max(0, Math.floor((cleanMs / stage.ms) * 100)));
+}
 
 const DEFAULT_REASON = "Чиста голова, здорові судини і свобода від девайса";
 
@@ -598,7 +653,7 @@ export function calculateBioCore(state, now, prepMeta) {
     };
   }
 
-  // Phase 2: Full Abstinence (0 sticks) — 42-day SPECT receptor normalization
+  // Phase 2: Full Abstinence (0 sticks) — 8-week (6-12 wk midpoint) SPECT receptor normalization
   const hasSlipInQuit = state.smokeHistory.some(
     (s) => state.quitStartTime && s.timestamp > state.quitStartTime
   );
@@ -606,37 +661,37 @@ export function calculateBioCore(state, now, prepMeta) {
 
   const cleanHours = cleanMs / 3600000;
   const h3d = 72;
-  const h7d = 168;
+  const h10d = 240;
   const h21d = 504;
-  const h42d = 1008;
+  const h56d = 1344;
 
-  if (cleanHours >= h42d) {
+  if (cleanHours >= h56d) {
     return {
       health,
       plasmaClearPct: 100,
       stage: 5,
       title: "Повне відновлення",
       arcPct: 100,
-      nextMilestoneText: "Щільність нікотинових рецепторів мозку в нормі некурця",
+      nextMilestoneText: "Щільність β2-рецепторів мозку в нормі некурця",
       cleanMs,
     };
   }
   if (cleanHours >= h21d) {
-    const pct = Math.min(99, Math.floor(((cleanHours - h21d) / (h42d - h21d)) * 100));
+    const pct = Math.min(99, Math.floor(((cleanHours - h21d) / (h56d - h21d)) * 100));
     return {
       health,
       plasmaClearPct: 100,
       stage: 4,
       title: "Чисті легені",
       arcPct: pct,
-      nextMilestoneText: `Автоматизми згасли · До повної норми рецепторів (42 дн): ${formatHoursToReadable(Math.ceil(h42d - cleanHours))}`,
+      nextMilestoneText: `Гостра ломка спала · До норми β2-рецепторів (8 тиж): ${formatHoursToReadable(Math.ceil(h56d - cleanHours))}`,
       cleanMs,
     };
   }
-  if (cleanHours >= h7d || prepFloor >= 3) {
+  if (cleanHours >= h10d || prepFloor >= 3) {
     const pct =
-      cleanHours >= h7d
-        ? Math.min(99, Math.floor(((cleanHours - h7d) / (h21d - h7d)) * 100))
+      cleanHours >= h10d
+        ? Math.min(99, Math.floor(((cleanHours - h10d) / (h21d - h10d)) * 100))
         : Math.min(99, Math.floor((cleanHours / h21d) * 100));
     return {
       health,
@@ -644,22 +699,22 @@ export function calculateBioCore(state, now, prepMeta) {
       stage: 3,
       title: "Дихаючі легені",
       arcPct: pct,
-      nextMilestoneText: `До стадії 4 (Чисті легені, 21 дн без нікотину): ${formatHoursToReadable(Math.max(1, Math.ceil(h21d - cleanHours)))}`,
+      nextMilestoneText: `Котинін виведено · До спаду абстиненції (21 дн): ${formatHoursToReadable(Math.max(1, Math.ceil(h21d - cleanHours)))}`,
       cleanMs,
     };
   }
   if (cleanHours >= h3d || prepFloor >= 2) {
     const pct =
       cleanHours >= h3d
-        ? Math.min(99, Math.floor(((cleanHours - h3d) / (h7d - h3d)) * 100))
-        : Math.min(99, Math.floor((cleanHours / h7d) * 100));
+        ? Math.min(99, Math.floor(((cleanHours - h3d) / (h10d - h3d)) * 100))
+        : Math.min(99, Math.floor((cleanHours / h10d) * 100));
     return {
       health,
       plasmaClearPct,
       stage: 2,
       title: "Молоді бронхи",
       arcPct: pct,
-      nextMilestoneText: `До стадії 3 (Дихаючі легені, 7 дн без нікотину): ${formatHoursToReadable(Math.max(1, Math.ceil(h7d - cleanHours)))}`,
+      nextMilestoneText: `Вільний нікотин вийшов · До очищення від котиніну (10 діб): ${formatHoursToReadable(Math.max(1, Math.ceil(h10d - cleanHours)))}`,
       cleanMs,
     };
   }
@@ -671,7 +726,7 @@ export function calculateBioCore(state, now, prepMeta) {
     stage: 1,
     title: "Бронхіальні пагони",
     arcPct: pct,
-    nextMilestoneText: `До повного очищення крові від нікотину (72 год): ${formatHoursToReadable(Math.max(1, Math.ceil(h3d - cleanHours)))}`,
+    nextMilestoneText: `До виходу вільного нікотину з тканин (72 год): ${formatHoursToReadable(Math.max(1, Math.ceil(h3d - cleanHours)))}`,
     cleanMs,
   };
 }
@@ -871,13 +926,19 @@ function cacheDom() {
   dom.allTimeSavingsSub = document.getElementById("allTimeSavingsSub");
 
   dom.detoxOriginBadge = document.getElementById("detoxOriginBadge");
-  dom.detoxEls = DETOX_STAGES.map((stage) => ({
-    ...stage,
-    rowEl: document.getElementById(`detoxRow-${stage.id}`),
-    valEl: document.getElementById(`detoxVal-${stage.id}`),
-    barEl: document.getElementById(`detoxBar-${stage.id}`),
-    etaEl: document.getElementById(`detoxEta-${stage.id}`),
-  }));
+  dom.detoxEls = DETOX_STAGES.map((stage) => {
+    const scienceEl = document.getElementById(`detoxScience-${stage.id}`);
+    if (scienceEl) scienceEl.textContent = stage.scienceNote;
+    return {
+      ...stage,
+      rowEl: document.getElementById(`detoxRow-${stage.id}`),
+      valEl: document.getElementById(`detoxVal-${stage.id}`),
+      barEl: document.getElementById(`detoxBar-${stage.id}`),
+      etaEl: document.getElementById(`detoxEta-${stage.id}`),
+      forecastEl: document.getElementById(`detoxForecast-${stage.id}`),
+      scienceEl,
+    };
+  });
 
   dom.modeBtns = document.querySelectorAll(".mode-btn");
   dom.statsTabs = document.querySelectorAll(".stats-tab");
@@ -980,10 +1041,14 @@ function computeDetoxEtaText(item, cleanOrigin, cleanMs, now) {
   }
   const targetTs = cleanOrigin + item.ms;
   if (cleanMs >= item.ms) {
-    return `Рубіж закрито ${formatExactTargetDateUk(targetTs, now)} · відновлено на 100%`;
+    return `Рубіж досягнуто ${formatExactTargetDateUk(targetTs, now)}`;
+  }
+  if (item.kinetics === "exp" && item.halfLifeMs > 0) {
+    const clearedPct = ((1 - Math.pow(0.5, cleanMs / item.halfLifeMs)) * 100).toFixed(1);
+    return `${item.chemLabel} ${clearedPct}% · рубіж ${formatExactTargetDateUk(targetTs, now)}`;
   }
   const leftMin = Math.max(1, Math.ceil((targetTs - now) / 60000));
-  return `Закриється ${formatExactTargetDateUk(targetTs, now)} · ще ${formatMinutesToReadable(leftMin)} без стіків`;
+  return `Завершення вікна ${formatExactTargetDateUk(targetTs, now)} · ще ${formatMinutesToReadable(leftMin)}`;
 }
 
 function toggleDetoxStageForecast(stageId) {
@@ -1000,8 +1065,8 @@ function toggleDetoxStageForecast(stageId) {
     }
     if (item.etaEl) {
       item.etaEl.classList.toggle("hidden", !isExp);
-      if (isExp) {
-        item.etaEl.textContent = computeDetoxEtaText(item, cleanOrigin, cleanMs, now);
+      if (isExp && item.forecastEl) {
+        item.forecastEl.textContent = computeDetoxEtaText(item, cleanOrigin, cleanMs, now);
       }
     }
   }
@@ -1173,7 +1238,7 @@ function tickRealtimeUI() {
     dom.rhythmCardValue.classList.toggle("val-cyan", bio.plasmaClearPct < 90);
     dom.rhythmCardSub.textContent = `Рецептори мозку: ${receptorPct}%`;
     if (dom.rhythmTrendBadge) dom.rhythmTrendBadge.className = "kpi-trend hidden";
-    if (dom.rhythmCardBase) dom.rhythmCardBase.textContent = "Норма некурця за 42 дні";
+    if (dom.rhythmCardBase) dom.rhythmCardBase.textContent = "Вікно норми: 6–12 тижнів";
   } else {
     const rhythm = analyzeRhythmMetrics(
       appData.smokeHistory,
@@ -1249,8 +1314,8 @@ function tickRealtimeUI() {
         item.rowEl.classList.toggle("is-active", idx === 0);
         item.rowEl.classList.toggle("is-upcoming", idx > 0);
       }
-      if (item.etaEl && item.id === expandedDetoxId) {
-        item.etaEl.textContent = computeDetoxEtaText(item, null, 0, now);
+      if (item.forecastEl && item.id === expandedDetoxId) {
+        item.forecastEl.textContent = computeDetoxEtaText(item, null, 0, now);
       }
     });
   } else {
@@ -1263,7 +1328,7 @@ function tickRealtimeUI() {
 
     let foundActive = false;
     for (const item of dom.detoxEls) {
-      const pct = Math.min(100, Math.floor((bio.cleanMs / item.ms) * 100));
+      const pct = computeDetoxStagePct(item, bio.cleanMs);
       const pctText = `${pct}%`;
       const isDone = pct === 100;
       const isActive = !isDone && !foundActive;
@@ -1280,8 +1345,8 @@ function tickRealtimeUI() {
         item.rowEl.classList.toggle("is-active", isActive);
         item.rowEl.classList.toggle("is-upcoming", !isDone && !isActive);
       }
-      if (item.etaEl && item.id === expandedDetoxId) {
-        item.etaEl.textContent = computeDetoxEtaText(item, cleanOrigin, bio.cleanMs, now);
+      if (item.forecastEl && item.id === expandedDetoxId) {
+        item.forecastEl.textContent = computeDetoxEtaText(item, cleanOrigin, bio.cleanMs, now);
       }
     }
   }
@@ -1911,7 +1976,7 @@ function openQuitLaunchModal() {
     if (prepMeta.readyForQuit) {
       dom.quitLaunchTitle.textContent = "Курс пауз пройдено · Повна відмова";
       dom.quitLaunchDesc.textContent =
-        "Час прибрати девайс і пачки з дому. Вмикаємо Крок 2 — життя без стіків, фінальні стадії легень та 6-тижневе відновлення рецепторів.";
+        "Час прибрати девайс і пачки з дому. Вмикаємо Крок 2: життя без стіків, фінальні стадії легень та нормалізацію рецепторів мозку (6–12 тижнів).";
       dom.quitCancelBtn.textContent = "Ще залишитись на таймері";
     } else if (prepMeta.hasFirstStick) {
       dom.quitLaunchTitle.textContent = "Кинути курити вже зараз?";
