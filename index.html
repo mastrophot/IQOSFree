@@ -34,8 +34,8 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=40" />
-    <script type="module" src="js/app.js?v=40"></script>
+    <link rel="stylesheet" href="style.css?v=41" />
+    <script type="module" src="js/app.js?v=41"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -502,7 +502,7 @@
     </dialog>
 
     <!-- Data Vault & Android Screen Modal -->
-    <dialog id="vaultModal" class="modal-sheet" aria-labelledby="vaultModalTitle">
+    <dialog id="vaultModal" class="modal-sheet modal-sheet-sticky" aria-labelledby="vaultModalTitle">
       <div class="modal-head">
         <h2 id="vaultModalTitle" class="modal-title">Сейф прогресу та Екран</h2>
         <button type="button" id="closeVaultModalBtn" class="icon-btn" aria-label="Закрити">
@@ -516,27 +516,37 @@
       <div class="widget-cards-stack">
         <div class="widget-option-card">
           <div class="widget-card-top">
-            <span class="widget-card-title">1. Захист даних на 40+ днів</span>
-            <span id="persistProtectionBadge" class="meta-pill hp-good">3 контури активні</span>
+            <span class="widget-card-title">Резервна копія прогресу</span>
+            <span id="persistProtectionBadge" class="meta-pill hp-good">Захищено ОС · 3 контури</span>
           </div>
           <p class="widget-card-desc">
-            Прогрес синхронно дублюється у <strong>IndexedDB</strong>, <strong>localStorage</strong> та ізольований кеш-сейф. Для 100% страховки при зміні телефона раз на тиждень кидайте 1-секундний бекап собі у «Збережене» в Telegram.
+            Уся історія автоматично дублюється у трьох незалежних сховищах на пристрої. Щоб не втратити дані при зміні телефона, збережіть копію в Telegram, файл або код:
           </p>
           <div class="backup-grid">
             <button type="button" id="shareCloudBackupBtn" class="btn-primary-save btn-no-margin">
-              У Telegram / Файл
+              У Telegram
             </button>
             <button type="button" id="copyRecoveryCodeBtn" class="btn-utility">
               Скопіювати код
             </button>
           </div>
 
+          <div class="backup-grid">
+            <button type="button" id="exportBackupButton" class="btn-utility">
+              Завантажити .json
+            </button>
+            <button type="button" id="importBackupButton" class="btn-utility">
+              Імпорт .json
+            </button>
+          </div>
+          <input type="file" id="importBackupInput" accept="application/json,.json" class="hidden" />
+
           <div class="restore-code-row">
             <input
               type="text"
               id="pasteRecoveryInput"
               class="reason-text-input"
-              placeholder="Вставте код IQOS6:... / IQOS5:..."
+              placeholder="Вставте код IQOS6:... або JSON"
             />
             <button type="button" id="restoreFromCodeBtn" class="btn-utility">
               Відновити
@@ -546,13 +556,13 @@
 
         <div class="widget-option-card">
           <div class="widget-card-top">
-            <span class="widget-card-title">2. Ярлики та статус на екрані Android</span>
+            <span class="widget-card-title">Екран телефона та сповіщення</span>
           </div>
-          <p class="widget-card-desc">
-            Додайте сайт на головний екран через Chrome — це вмикає вічний захист пам'яті в ОС і дозволяє затиснути іконку пальцем, щоб витягнути ярлик <strong>Покурив стік</strong> прямо на робочий стіл.
+          <p id="vaultScreenDesc" class="widget-card-desc">
+            Додайте застосунок на головний екран — це захистить пам'ять від автоочищення ОС і дасть швидкий ярлик «Покурив стік» при затисканні іконки.
           </p>
           <button type="button" id="installPwaFromVaultBtn" class="btn-utility btn-full">
-            Додати іконку та ярлики на головний екран
+            Додати іконку на головний екран
           </button>
           <button type="button" id="liveNotifToggleBtn" class="btn-utility btn-full">
             Увімкнути живий статус на екрані блокування
@@ -562,7 +572,7 @@
     </dialog>
 
     <!-- Settings Modal -->
-    <dialog id="settingsModal" class="modal-sheet" aria-labelledby="settingsTitle">
+    <dialog id="settingsModal" class="modal-sheet modal-sheet-sticky" aria-labelledby="settingsTitle">
       <div class="modal-head">
         <h2 id="settingsTitle" class="modal-title">Налаштування</h2>
         <button type="button" id="closeSettingsButton" class="icon-btn" aria-label="Закрити налаштування">
@@ -620,19 +630,19 @@
           <input type="checkbox" id="autoStepProtocolToggle" class="setting-checkbox" checked />
         </div>
 
-        <div class="setting-row">
+        <div id="autoStepDurationRow" class="setting-row">
           <div class="setting-meta">
             <label for="prepDurationSelect" class="setting-label">Крок сходинок до 140 хв</label>
             <span class="setting-hint">Без прив'язки до дати · уся історія зберігається</span>
           </div>
           <select id="prepDurationSelect" class="setting-select">
-            <option value="7">7 сходинок (+15 хв)</option>
-            <option value="14" selected>14 сходинок (+8 хв)</option>
-            <option value="21">21 сходинка (+5 хв)</option>
+            <option value="7">7 кроків · +15 хв</option>
+            <option value="14" selected>14 кроків · +8 хв</option>
+            <option value="21">21 крок · +5 хв</option>
           </select>
         </div>
 
-        <div class="setting-row">
+        <div id="manualDailyLimitRow" class="setting-row hidden">
           <div class="setting-meta">
             <label for="desiredDailySticks" class="setting-label">Ручний ліміт (шт/день)</label>
             <span id="desiredDailySticksMoney" class="setting-hint">0.00 ₴/день</span>
@@ -640,7 +650,7 @@
           <input type="number" id="desiredDailySticks" min="0" step="1" class="setting-input" />
         </div>
 
-        <div class="setting-row">
+        <div id="manualIntervalRow" class="setting-row hidden">
           <div class="setting-meta">
             <label for="smokeIntervalMinutes" class="setting-label">Ручний інтервал (хв)</label>
           </div>
@@ -653,21 +663,11 @@
       </button>
 
       <div class="maintenance-block">
-        <span class="maintenance-title">Керування маршрутом та файлами</span>
+        <span class="maintenance-title">Керування курсом та даними</span>
 
         <button type="button" id="reopenWizardBtn" class="btn-utility">
           Змінити режим старту (Майстер плану)
         </button>
-
-        <div class="backup-grid">
-          <button type="button" id="exportBackupButton" class="btn-utility">
-            Завантажити (.json)
-          </button>
-          <button type="button" id="importBackupButton" class="btn-utility">
-            Імпорт файлу (.json)
-          </button>
-        </div>
-        <input type="file" id="importBackupInput" accept="application/json,.json" class="hidden" />
 
         <button type="button" id="hardRefreshButton" class="btn-utility">
           Оновити версію сайту (прогрес збережеться)

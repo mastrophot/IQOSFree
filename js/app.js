@@ -1026,6 +1026,7 @@ function cacheDom() {
   dom.copyRecoveryCodeBtn = document.getElementById("copyRecoveryCodeBtn");
   dom.pasteRecoveryInput = document.getElementById("pasteRecoveryInput");
   dom.restoreFromCodeBtn = document.getElementById("restoreFromCodeBtn");
+  dom.vaultScreenDesc = document.getElementById("vaultScreenDesc");
   dom.installPwaFromVaultBtn = document.getElementById("installPwaFromVaultBtn");
   dom.liveNotifToggleBtn = document.getElementById("liveNotifToggleBtn");
 
@@ -1038,10 +1039,13 @@ function cacheDom() {
   dom.packSize = document.getElementById("packSize");
   dom.oldHabit = document.getElementById("oldHabit");
   dom.oldHabitMoney = document.getElementById("oldHabitMoney");
+  dom.autoStepDurationRow = document.getElementById("autoStepDurationRow");
   dom.prepDurationSelect = document.getElementById("prepDurationSelect");
   dom.autoStepProtocolToggle = document.getElementById("autoStepProtocolToggle");
+  dom.manualDailyLimitRow = document.getElementById("manualDailyLimitRow");
   dom.desiredDailySticks = document.getElementById("desiredDailySticks");
   dom.desiredDailySticksMoney = document.getElementById("desiredDailySticksMoney");
+  dom.manualIntervalRow = document.getElementById("manualIntervalRow");
   dom.smokeIntervalMinutes = document.getElementById("smokeIntervalMinutes");
   dom.reopenWizardBtn = document.getElementById("reopenWizardBtn");
   dom.exportBackupButton = document.getElementById("exportBackupButton");
@@ -2080,18 +2084,42 @@ function openSlipShieldModal() {
 }
 
 // --- Data Vault & Android Screen Modal ---
+function isRunningStandalonePwa() {
+  return (
+    (window.matchMedia &&
+      (window.matchMedia("(display-mode: standalone)").matches ||
+        window.matchMedia("(display-mode: fullscreen)").matches ||
+        window.matchMedia("(display-mode: minimal-ui)").matches)) ||
+    window.navigator.standalone === true
+  );
+}
+
+function syncVaultStandaloneUI() {
+  const standalone = isRunningStandalonePwa();
+  if (dom.installPwaFromVaultBtn) {
+    dom.installPwaFromVaultBtn.classList.toggle("hidden", standalone);
+  }
+  if (dom.vaultScreenDesc) {
+    dom.vaultScreenDesc.textContent = standalone
+      ? "Застосунок уже на головному екрані. Затисніть іконку IQOSFree на робочому столі, щоб витягнути швидкий ярлик «Покурив стік»."
+      : "Додайте застосунок на головний екран — це захистить пам'ять від автоочищення ОС і дасть швидкий ярлик «Покурив стік» при затисканні іконки.";
+  }
+}
+
 async function openVaultModal() {
   const res = await requestPersistentStorageProtection();
   isStoragePersisted = res.persisted;
+  const standalone = isRunningStandalonePwa();
 
-  if (isStoragePersisted) {
-    dom.persistProtectionBadge.textContent = "Захищено ОС · Вічне зберігання";
+  if (isStoragePersisted || standalone) {
+    dom.persistProtectionBadge.textContent = "Захищено ОС · 3 контури";
     dom.persistProtectionBadge.className = "meta-pill hp-good";
   } else {
-    dom.persistProtectionBadge.textContent = "3 контури активні · Додайте на екран";
+    dom.persistProtectionBadge.textContent = "3 контури локально";
     dom.persistProtectionBadge.className = "meta-pill hp-warn";
   }
 
+  syncVaultStandaloneUI();
   updateLiveNotifButtonUI();
   dom.pasteRecoveryInput.value = "";
   dom.vaultModal.showModal();
@@ -2296,6 +2324,22 @@ function updateSettingsMoneyPreviews() {
   dom.desiredDailySticks.disabled = autoOn;
   dom.smokeIntervalMinutes.disabled = autoOn;
   dom.prepDurationSelect.disabled = !autoOn;
+  if (dom.autoStepDurationRow) dom.autoStepDurationRow.classList.toggle("hidden", !autoOn);
+  if (dom.manualDailyLimitRow) dom.manualDailyLimitRow.classList.toggle("hidden", autoOn);
+  if (dom.manualIntervalRow) dom.manualIntervalRow.classList.toggle("hidden", autoOn);
+
+  const startQuota = Math.max(4, Math.round(Math.max(1, oldHabit || 20) * 0.8));
+  const startIv = Math.max(25, Math.round(960 / startQuota / 5) * 5);
+  const endIv = Math.max(SGR_TARGET_CEILING_MIN, startIv + 30);
+  const spanIv = endIv - startIv;
+  for (const opt of dom.prepDurationSelect.options) {
+    const steps = Number(opt.value);
+    if (steps > 1) {
+      const perStep = Math.max(2, Math.round(spanIv / (steps - 1)));
+      const noun = steps === 21 ? "крок" : "кроків";
+      opt.textContent = `${steps} ${noun} · +${perStep} хв`;
+    }
+  }
 }
 
 function populateSettingsForm() {
@@ -2401,6 +2445,7 @@ async function handleImportFile(event) {
     lastRenderedHealth = -1;
     lastRenderedArcPct = -1;
     await saveToAllVaults(appData, true);
+    if (dom.vaultModal && dom.vaultModal.open) dom.vaultModal.close();
     closeSettingsModal();
     renderFullDashboard();
     showStatusToast("Дані відновлено", `Записів стіків: ${appData.smokeHistory.length}`);
@@ -2470,12 +2515,20 @@ const PWA_DISMISSED_KEY = "iqosfree_pwa_dismissed_v3";
 let deferredInstallPrompt = null;
 
 function setupPwaAndServiceWorker() {
+  syncVaultStandaloneUI();
+
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;
-    if (appData.onboarded && localStorage.getItem(PWA_DISMISSED_KEY) !== "1") {
+    if (!isRunningStandalonePwa() && appData.onboarded && localStorage.getItem(PWA_DISMISSED_KEY) !== "1") {
       dom.pwaInstallBanner.classList.add("is-visible");
     }
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    dom.pwaInstallBanner.classList.remove("is-visible");
+    syncVaultStandaloneUI();
   });
 
   const triggerPwaInstall = async () => {

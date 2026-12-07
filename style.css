@@ -1442,6 +1442,7 @@ dialog::backdrop {
   width: min(476px, calc(100vw - 24px));
   max-height: calc(100dvh - 28px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--bg-chassis);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
@@ -1452,12 +1453,20 @@ dialog::backdrop {
     0 28px 60px rgba(0, 0, 0, 0.95);
 }
 
+.modal-sheet-sticky {
+  padding-top: 0;
+}
+
 .modal-head {
+  position: sticky;
+  top: 0;
+  z-index: 8;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 14px;
-  margin-bottom: 4px;
+  margin: 0 -20px 4px;
+  padding: 18px 20px 14px;
+  background: var(--bg-chassis);
   border-bottom: 1px solid var(--border-divider);
 }
 
@@ -1608,6 +1617,7 @@ dialog::backdrop {
 .compact-field .setting-input,
 .compact-field .setting-select {
   width: 100%;
+  min-width: 0;
   text-align: left;
 }
 
@@ -1685,7 +1695,6 @@ dialog::backdrop {
   flex-direction: column;
   gap: 8px;
   padding: 14px 0;
-  border-bottom: 1px solid var(--border-divider);
 }
 
 .widget-option-card {
@@ -1741,11 +1750,11 @@ dialog::backdrop {
   justify-content: space-between;
   gap: 14px;
   padding: 13px 0;
-  border-bottom: 1px solid var(--border-divider);
+  border-top: 1px solid var(--border-divider);
 }
 
-.setting-row:last-child {
-  border-bottom: none;
+.setting-row:first-child {
+  border-top: none;
 }
 
 .setting-meta {
@@ -1763,7 +1772,8 @@ dialog::backdrop {
 
 .setting-hint {
   font-size: var(--text-sm);
-  color: var(--emerald-text);
+  line-height: 1.38;
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1796,8 +1806,11 @@ dialog::backdrop {
 }
 
 .setting-select {
-  width: 132px;
-  padding: 0 34px 0 12px;
+  width: auto;
+  min-width: 122px;
+  flex-shrink: 0;
+  padding: 0 32px 0 12px;
+  font-size: 0.875rem;
   text-align: left;
   appearance: none;
   -webkit-appearance: none;
