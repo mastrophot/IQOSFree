@@ -404,14 +404,14 @@
         </div>
 
         <div id="onboardPrepDurationRow" class="sub-selector-box">
-          <span class="sub-selector-label">Тривалість плавного переходу до 0 стіків:</span>
+          <span class="sub-selector-label">Темп розширення пауз до рубежу 140 хв:</span>
           <div class="pill-choice-row">
-            <button type="button" class="prep-dur-btn" data-days="7">7 днів · Інтенсив</button>
-            <button type="button" class="prep-dur-btn active" data-days="14">14 днів · Оптимально</button>
-            <button type="button" class="prep-dur-btn" data-days="21">21 день · М'яко</button>
+            <button type="button" class="prep-dur-btn" data-days="7">7 сходинок · Інтенсив</button>
+            <button type="button" class="prep-dur-btn active" data-days="14">14 сходинок · Оптимально</button>
+            <button type="button" class="prep-dur-btn" data-days="21">21 сходинка · М'яко (+5 хв)</button>
           </div>
           <span class="sub-selector-note">
-            Таймер і весь процес стартують після першого зафіксованого стіка. Сон визначається автоматично за довгими паузами, а перший стік після сну відкриває нову зміну.
+            Без фіксованого дедлайну в календарі: перехід на нову сходинку лише після доби з Вчасно ≥ 60%, при зривах вмикається плато без відкату назад.
           </span>
         </div>
       </div>
@@ -612,21 +612,21 @@
 
         <div class="setting-row">
           <div class="setting-meta">
-            <label for="autoStepProtocolToggle" class="setting-label">Авто-розширення пауз SGR</label>
-            <span class="setting-hint">Плавний розрахунок від годин бадьорості</span>
+            <label for="autoStepProtocolToggle" class="setting-label">Адаптивні сходинки SGR</label>
+            <span class="setting-hint">Ріст пауз до 140 хв із плато при Вчасно &lt; 60%</span>
           </div>
           <input type="checkbox" id="autoStepProtocolToggle" class="setting-checkbox" checked />
         </div>
 
         <div class="setting-row">
           <div class="setting-meta">
-            <label for="prepDurationSelect" class="setting-label">Тривалість плавного курсу</label>
-            <span class="setting-hint">Зміна курсу зберігає всю поточну серію й історію</span>
+            <label for="prepDurationSelect" class="setting-label">Крок сходинок до 140 хв</label>
+            <span class="setting-hint">Без прив'язки до дати · уся історія зберігається</span>
           </div>
           <select id="prepDurationSelect" class="setting-select">
-            <option value="7">7 днів</option>
-            <option value="14" selected>14 днів</option>
-            <option value="21">21 день</option>
+            <option value="7">7 сходинок (+15 хв)</option>
+            <option value="14" selected>14 сходинок (+8 хв)</option>
+            <option value="21">21 сходинка (+5 хв)</option>
           </select>
         </div>
 
