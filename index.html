@@ -34,8 +34,8 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=31" />
-    <script type="module" src="js/app.js?v=31"></script>
+    <link rel="stylesheet" href="style.css?v=32" />
+    <script type="module" src="js/app.js?v=32"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -172,9 +172,15 @@
           </div>
 
           <div class="kpi-cell">
-            <span id="rhythmCardLabel" class="kpi-label">Середня пауза</span>
+            <span id="rhythmCardLabel" class="kpi-label">Пауза за зміну</span>
             <span id="rhythmCardValue" class="kpi-value val-cyan">Ціль 90 хв</span>
-            <span id="rhythmCardSub" class="kpi-sub">Дисципліна за графіком</span>
+            <div class="kpi-sub kpi-sub-stack">
+              <span class="kpi-sub-row">
+                <span id="rhythmCardSub">Весь час: —</span>
+                <span id="rhythmTrendBadge" class="kpi-trend hidden"></span>
+              </span>
+              <span id="rhythmCardBase" class="kpi-sub-base">З'явиться з 2-го стіка</span>
+            </div>
           </div>
 
           <div class="kpi-cell">
@@ -309,12 +315,6 @@
                 </svg>
                 Аналітика ритму та витрат
               </h2>
-
-              <div class="stats-summary-strip">
-                <span>Стіків <strong id="totalSmokesAllTime">0</strong></span>
-                <span>Вчасно <strong id="onScheduleRateVal" class="text-cyan">—</strong></span>
-                <span>Доба <strong id="avgSmokesPerDay">0.0</strong></span>
-              </div>
             </div>
 
             <div class="segmented-controls">
@@ -329,6 +329,13 @@
                 <button type="button" data-period="week" class="seg-btn stats-tab">Тиж</button>
                 <button type="button" data-period="all" class="seg-btn stats-tab">6 міс</button>
               </div>
+            </div>
+
+            <div class="stats-summary-strip" aria-live="polite">
+              <span id="statsPeriodTag" class="stats-period-tag">Сьогодні:</span>
+              <span>Стіків <strong id="totalSmokesAllTime">0</strong></span>
+              <span>Пауза <strong id="avgPausePeriod">—</strong></span>
+              <span>Вчасно <strong id="onScheduleRateVal" class="text-cyan">—</strong></span>
             </div>
           </div>
 

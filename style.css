@@ -875,12 +875,54 @@ body.is-bg-paused .lungs-breathe-wrap {
   color: var(--cyan-text);
 }
 
+.kpi-value.val-warn {
+  color: var(--amber-text);
+}
+
 .kpi-sub {
   margin-top: auto;
   padding-top: 2px;
   font-size: var(--text-sm);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.kpi-sub-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kpi-sub-row {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.kpi-sub-base {
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kpi-trend {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-trend.is-up {
+  color: var(--emerald-text);
+}
+
+.kpi-trend.is-down {
+  color: var(--crimson-text);
+}
+
+.kpi-trend.is-flat {
+  color: var(--text-secondary);
 }
 
 /* Tactile Segmented Shift Quota Bar */
@@ -1162,12 +1204,18 @@ body.is-bg-paused .lungs-breathe-wrap {
 }
 
 .stats-summary-strip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   font-size: var(--text-sm);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.stats-period-tag {
+  color: var(--text-secondary);
+  font-weight: 600;
 }
 
 .stats-summary-strip strong {

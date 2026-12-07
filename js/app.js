@@ -123,13 +123,11 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
   };
 }
 
-export function analyzeRhythmMetrics(smokeHistory, shiftInfo, oldHabit = 20, planIntervalMinutes = 60) {
-  const wakingMin = shiftInfo.estimatedWakingMinutes || 960;
-  const oldBaselineMin = Math.max(10, Math.round(wakingMin / Math.max(1, oldHabit)));
+export function analyzeRhythmMetrics(smokeHistory, shiftInfo, planIntervalMinutes = 60) {
   const { wakeShiftMs } = getSleepThresholdsMs(planIntervalMinutes);
 
   const shiftGapsMin = [];
-  const allWakingGapsMin = [];
+  const wakingIntervals = [];
 
   for (let i = 1; i < smokeHistory.length; i++) {
     const prevTs = smokeHistory[i - 1].timestamp;
@@ -138,21 +136,48 @@ export function analyzeRhythmMetrics(smokeHistory, shiftInfo, oldHabit = 20, pla
 
     if (gapMs > 0 && gapMs < wakeShiftMs) {
       const gapMin = gapMs / 60000;
-      allWakingGapsMin.push(gapMin);
+      wakingIntervals.push({ startTs: prevTs, endTs: curTs, gapMin });
       if (!shiftInfo.willNextStickBeWakeUp && prevTs >= shiftInfo.currentShiftStartTs) {
         shiftGapsMin.push(gapMin);
       }
     }
   }
 
-  let avgPauseMin = null;
-  let isRecentFallback = false;
-  if (shiftGapsMin.length > 0) {
-    avgPauseMin = Math.round(shiftGapsMin.reduce((a, b) => a + b, 0) / shiftGapsMin.length);
-  } else if (allWakingGapsMin.length > 0) {
-    const recent = allWakingGapsMin.slice(-15);
-    avgPauseMin = Math.round(recent.reduce((a, b) => a + b, 0) / recent.length);
-    isRecentFallback = true;
+  const shiftAvgMin =
+    shiftGapsMin.length > 0
+      ? Math.round(shiftGapsMin.reduce((a, b) => a + b, 0) / shiftGapsMin.length)
+      : null;
+
+  const allTimeAvgMin =
+    wakingIntervals.length > 0
+      ? Math.round(wakingIntervals.reduce((a, b) => a + b.gapMin, 0) / wakingIntervals.length)
+      : null;
+
+  let baselineAvgMin = null;
+  let deltaMin = null;
+  let baselineLabel = "З'явиться з 2-го стіка";
+
+  if (wakingIntervals.length === 1) {
+    baselineLabel = "Перша записана пауза";
+  } else if (wakingIntervals.length >= 2) {
+    const firstStickTs = smokeHistory[0].timestamp;
+    const firstDayEndTs = firstStickTs + 86400000;
+    const lastIntervalEndTs = wakingIntervals[wakingIntervals.length - 1].endTs;
+
+    if (lastIntervalEndTs <= firstDayEndTs) {
+      baselineAvgMin = Math.round(wakingIntervals[0].gapMin);
+      deltaMin = allTimeAvgMin - baselineAvgMin;
+      baselineLabel = `1-ша пауза: ${baselineAvgMin} хв`;
+    } else {
+      let day1Gaps = wakingIntervals.filter((iv) => iv.endTs <= firstDayEndTs).map((iv) => iv.gapMin);
+      if (day1Gaps.length < 2) {
+        const fallbackCount = Math.max(1, Math.min(4, Math.floor(wakingIntervals.length / 2)));
+        day1Gaps = wakingIntervals.slice(0, fallbackCount).map((iv) => iv.gapMin);
+      }
+      baselineAvgMin = Math.round(day1Gaps.reduce((a, b) => a + b, 0) / day1Gaps.length);
+      deltaMin = allTimeAvgMin - baselineAvgMin;
+      baselineLabel = `1-й день курсу: ${baselineAvgMin} хв`;
+    }
   }
 
   const evaluatedCount = Math.max(0, smokeHistory.length - 1);
@@ -163,9 +188,12 @@ export function analyzeRhythmMetrics(smokeHistory, shiftInfo, oldHabit = 20, pla
   const onSchedulePct = evaluatedCount > 0 ? Math.round((regularCount / evaluatedCount) * 100) : null;
 
   return {
-    oldBaselineMin,
-    avgPauseMin,
-    isRecentFallback,
+    shiftAvgMin,
+    allTimeAvgMin,
+    baselineAvgMin,
+    deltaMin,
+    baselineLabel,
+    wakingIntervals,
     evaluatedCount,
     regularCount,
     onSchedulePct,
@@ -830,6 +858,8 @@ function cacheDom() {
   dom.rhythmCardLabel = document.getElementById("rhythmCardLabel");
   dom.rhythmCardValue = document.getElementById("rhythmCardValue");
   dom.rhythmCardSub = document.getElementById("rhythmCardSub");
+  dom.rhythmTrendBadge = document.getElementById("rhythmTrendBadge");
+  dom.rhythmCardBase = document.getElementById("rhythmCardBase");
 
   dom.smokedTodayLabel = document.getElementById("smokedTodayLabel");
   dom.smokedTodayValue = document.getElementById("smokedTodayValue");
@@ -851,9 +881,10 @@ function cacheDom() {
 
   dom.modeBtns = document.querySelectorAll(".mode-btn");
   dom.statsTabs = document.querySelectorAll(".stats-tab");
+  dom.statsPeriodTag = document.getElementById("statsPeriodTag");
   dom.totalSmokesAllTime = document.getElementById("totalSmokesAllTime");
+  dom.avgPausePeriod = document.getElementById("avgPausePeriod");
   dom.onScheduleRateVal = document.getElementById("onScheduleRateVal");
-  dom.avgSmokesPerDay = document.getElementById("avgSmokesPerDay");
   dom.smokeChart = document.getElementById("smokeChart");
   dom.insightsTitle = document.getElementById("insightsTitle");
   dom.peakPrefix = document.getElementById("peakPrefix");
@@ -1137,28 +1168,55 @@ function tickRealtimeUI() {
     const receptorPct = Math.min(100, Math.floor((bio.cleanMs / RECEPTOR_NORM_MS) * 100));
     dom.rhythmCardLabel.textContent = "Очищення крові";
     dom.rhythmCardValue.textContent = `${bio.plasmaClearPct}%`;
+    dom.rhythmCardValue.classList.remove("val-warn");
     dom.rhythmCardValue.classList.toggle("val-good", bio.plasmaClearPct >= 90);
     dom.rhythmCardValue.classList.toggle("val-cyan", bio.plasmaClearPct < 90);
-    dom.rhythmCardSub.textContent = `Рецептори мозку: ${receptorPct}% (з 42 дн)`;
+    dom.rhythmCardSub.textContent = `Рецептори мозку: ${receptorPct}%`;
+    if (dom.rhythmTrendBadge) dom.rhythmTrendBadge.className = "kpi-trend hidden";
+    if (dom.rhythmCardBase) dom.rhythmCardBase.textContent = "Норма некурця за 42 дні";
   } else {
     const rhythm = analyzeRhythmMetrics(
       appData.smokeHistory,
       shiftInfo,
-      appData.settings.oldHabit,
       prepMeta.intervalMinutes
     );
-    dom.rhythmCardLabel.textContent = "Середня пауза";
-    if (rhythm.avgPauseMin !== null) {
-      dom.rhythmCardValue.textContent = `${rhythm.avgPauseMin} хв`;
-      const beatOld = rhythm.avgPauseMin > rhythm.oldBaselineMin;
-      dom.rhythmCardValue.classList.toggle("val-good", beatOld);
-      dom.rhythmCardValue.classList.toggle("val-cyan", !beatOld);
-      dom.rhythmCardSub.textContent = `Було ~${rhythm.oldBaselineMin} хв · Вчасно: ${rhythm.onSchedulePct}%`;
+    dom.rhythmCardLabel.textContent = "Пауза за зміну";
+
+    if (rhythm.shiftAvgMin !== null) {
+      dom.rhythmCardValue.textContent = `${rhythm.shiftAvgMin} хв`;
+      const isGrowingOrHolding =
+        rhythm.allTimeAvgMin === null || rhythm.shiftAvgMin >= rhythm.allTimeAvgMin;
+      dom.rhythmCardValue.classList.remove("val-cyan");
+      dom.rhythmCardValue.classList.toggle("val-good", isGrowingOrHolding);
+      dom.rhythmCardValue.classList.toggle("val-warn", !isGrowingOrHolding);
     } else {
       dom.rhythmCardValue.textContent = `Ціль ${prepMeta.intervalMinutes} хв`;
-      dom.rhythmCardValue.classList.remove("val-good");
+      dom.rhythmCardValue.classList.remove("val-good", "val-warn");
       dom.rhythmCardValue.classList.add("val-cyan");
-      dom.rhythmCardSub.textContent = `Стара норма: ~${rhythm.oldBaselineMin} хв між стіками`;
+    }
+
+    dom.rhythmCardSub.textContent =
+      rhythm.allTimeAvgMin !== null ? `Весь час: ${rhythm.allTimeAvgMin} хв` : "Весь час: —";
+
+    if (dom.rhythmTrendBadge) {
+      if (rhythm.deltaMin !== null) {
+        if (rhythm.deltaMin > 0) {
+          dom.rhythmTrendBadge.textContent = `↑ +${rhythm.deltaMin}`;
+          dom.rhythmTrendBadge.className = "kpi-trend is-up";
+        } else if (rhythm.deltaMin < 0) {
+          dom.rhythmTrendBadge.textContent = `↓ −${Math.abs(rhythm.deltaMin)}`;
+          dom.rhythmTrendBadge.className = "kpi-trend is-down";
+        } else {
+          dom.rhythmTrendBadge.textContent = "0";
+          dom.rhythmTrendBadge.className = "kpi-trend is-flat";
+        }
+      } else {
+        dom.rhythmTrendBadge.className = "kpi-trend hidden";
+      }
+    }
+
+    if (dom.rhythmCardBase) {
+      dom.rhythmCardBase.textContent = rhythm.baselineLabel;
     }
   }
 
@@ -1333,20 +1391,60 @@ function renderFullDashboard() {
 
   renderShiftQuotaSegments(isQuit, shiftInfo, effectiveDailyLimit, now);
 
-  const totalSmokes = appData.smokeHistory.length;
   const rhythm = analyzeRhythmMetrics(
     appData.smokeHistory,
     shiftInfo,
-    appData.settings.oldHabit,
     prepMeta.intervalMinutes
   );
 
   const processOrigin = shiftInfo.processStartTs || appData.quitStartTime || now;
-  const activeDaysExact = Math.max(1, (now - processOrigin) / 86400000);
+  const dNow = new Date(now);
+  let periodCutoff = 0;
+  let periodTag = "Весь час:";
 
-  dom.totalSmokesAllTime.textContent = String(totalSmokes);
-  dom.onScheduleRateVal.textContent = rhythm.onSchedulePct !== null ? `${rhythm.onSchedulePct}%` : "—";
-  dom.avgSmokesPerDay.textContent = totalSmokes > 0 ? (totalSmokes / activeDaysExact).toFixed(1) : "0.0";
+  if (currentChartPeriod === "day") {
+    periodCutoff = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate()).getTime();
+    periodTag = "Сьогодні:";
+  } else if (currentChartPeriod === "week") {
+    periodCutoff = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - 6).getTime();
+    periodTag = "7 днів:";
+  } else {
+    const cutoff6m = new Date(dNow.getFullYear(), dNow.getMonth() - 5, 1).getTime();
+    const isAllWithin6m =
+      appData.smokeHistory.length === 0 || appData.smokeHistory[0].timestamp >= cutoff6m;
+    periodCutoff = isAllWithin6m ? 0 : cutoff6m;
+    periodTag = isAllWithin6m ? "Весь час:" : "6 міс:";
+  }
+
+  let periodSticks = 0;
+  let periodEvaluated = 0;
+  let periodRegular = 0;
+  for (let i = 0; i < appData.smokeHistory.length; i++) {
+    const s = appData.smokeHistory[i];
+    if (s.timestamp >= periodCutoff) {
+      periodSticks++;
+      if (i >= 1) {
+        periodEvaluated++;
+        if (s.type === "regular") periodRegular++;
+      }
+    }
+  }
+
+  const periodPauses = rhythm.wakingIntervals.filter((iv) => iv.endTs >= periodCutoff);
+  const periodPauseAvg =
+    periodPauses.length > 0
+      ? Math.round(periodPauses.reduce((a, b) => a + b.gapMin, 0) / periodPauses.length)
+      : null;
+  const periodOnSchedulePct =
+    periodEvaluated > 0 ? Math.round((periodRegular / periodEvaluated) * 100) : null;
+
+  if (dom.statsPeriodTag) dom.statsPeriodTag.textContent = periodTag;
+  dom.totalSmokesAllTime.textContent = String(periodSticks);
+  if (dom.avgPausePeriod) {
+    dom.avgPausePeriod.textContent = periodPauseAvg !== null ? `${periodPauseAvg} хв` : "—";
+  }
+  dom.onScheduleRateVal.textContent =
+    periodOnSchedulePct !== null ? `${periodOnSchedulePct}%` : "—";
 
   dom.storageStatusText.textContent = isStoragePersisted
     ? "Потрійний сейф · Вічне зберігання"
