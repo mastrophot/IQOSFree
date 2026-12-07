@@ -1171,10 +1171,27 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 .stats-title-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.stats-log-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.stats-log-btn:hover {
+  background: var(--bg-control-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
 }
 
 .stats-summary-strip {
@@ -1742,6 +1759,158 @@ dialog::backdrop {
   background: var(--emerald-soft);
   border-color: var(--emerald-border);
   color: var(--emerald-text);
+}
+
+/* --- Recent Sticks History Log Modal --- */
+.history-presets-row {
+  display: flex;
+  gap: 6px;
+}
+
+.history-preset-btn {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.history-preset-btn:hover,
+.history-preset-btn:active {
+  background: var(--bg-control-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.history-add-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-dt-input {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  color-scheme: dark;
+}
+
+.history-trig-select {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+}
+
+.recent-sticks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recent-stick-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recent-stick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.recent-stick-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.recent-stick-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.recent-stick-time {
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.recent-stick-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber-text);
+  border: 1px solid var(--amber-border);
+}
+
+.recent-stick-sub {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.recent-stick-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-mini {
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--bg-control-hover);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.btn-mini:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.btn-mini-save {
+  background: var(--emerald-soft);
+  border-color: var(--emerald-border);
+  color: var(--emerald-text);
+}
+
+.btn-mini-danger {
+  background: var(--crimson-soft);
+  border-color: var(--crimson-border);
+  color: var(--crimson-text);
+}
+
+.recent-stick-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.recent-stick-edit-row .history-dt-input {
+  height: 36px;
+  padding: 0 10px;
+  font-size: var(--text-sm);
+  flex: 1;
+  min-width: 0;
 }
 
 .setting-row {

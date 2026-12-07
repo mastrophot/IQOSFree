@@ -1030,6 +1030,16 @@ function cacheDom() {
   dom.installPwaFromVaultBtn = document.getElementById("installPwaFromVaultBtn");
   dom.liveNotifToggleBtn = document.getElementById("liveNotifToggleBtn");
 
+  dom.openHistoryLogBtn = document.getElementById("openHistoryLogBtn");
+  dom.historyLogModal = document.getElementById("historyLogModal");
+  dom.closeHistoryLogBtn = document.getElementById("closeHistoryLogBtn");
+  dom.historyPresetBtns = document.querySelectorAll(".history-preset-btn");
+  dom.addStickTimeInput = document.getElementById("addStickTimeInput");
+  dom.addStickTriggerSelect = document.getElementById("addStickTriggerSelect");
+  dom.addBackdatedStickBtn = document.getElementById("addBackdatedStickBtn");
+  dom.historyLogCountMeta = document.getElementById("historyLogCountMeta");
+  dom.recentSticksList = document.getElementById("recentSticksList");
+
   dom.settingsModal = document.getElementById("settingsModal");
   dom.closeSettingsButton = document.getElementById("closeSettingsButton");
   dom.saveSettingsButton = document.getElementById("saveSettingsButton");
@@ -2134,6 +2144,232 @@ async function openVaultModal() {
   dom.vaultModal.showModal();
 }
 
+// --- Recent Sticks History & Backdate Log Modal ---
+function toLocalDateTimeInputValue(ts) {
+  const d = new Date(ts);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatRecentStickTimeLabel(ts, now) {
+  const d = new Date(ts);
+  const n = new Date(now);
+  const pad = (v) => String(v).padStart(2, "0");
+  const timeStr = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const sameDay =
+    d.getFullYear() === n.getFullYear() &&
+    d.getMonth() === n.getMonth() &&
+    d.getDate() === n.getDate();
+  if (sameDay) return `${timeStr} · сьогодні`;
+  const yest = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1);
+  const isYest =
+    d.getFullYear() === yest.getFullYear() &&
+    d.getMonth() === yest.getMonth() &&
+    d.getDate() === yest.getDate();
+  if (isYest) return `${timeStr} · вчора`;
+  return `${timeStr} · ${pad(d.getDate())}.${pad(d.getMonth() + 1)}`;
+}
+
+function syncAfterHistoryMutation() {
+  appData.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
+  appData.lastSmokeTime =
+    appData.smokeHistory.length > 0
+      ? appData.smokeHistory[appData.smokeHistory.length - 1].timestamp
+      : null;
+  if (appData.smokeHistory.length > 0) {
+    appData.prepStartDate = appData.smokeHistory[0].timestamp;
+  }
+  lastRenderedStage = -1;
+  lastRenderedHealth = -1;
+  lastRenderedArcPct = -1;
+  persistState(appData, true);
+  renderFullDashboard();
+}
+
+function renderRecentSticksList() {
+  const total = appData.smokeHistory.length;
+  if (dom.historyLogCountMeta) {
+    dom.historyLogCountMeta.textContent = total > 0 ? `Усього ${total} шт` : "";
+  }
+
+  if (total === 0) {
+    const empty = document.createElement("span");
+    empty.className = "trigger-stat-empty";
+    empty.textContent = "Записів ще немає";
+    dom.recentSticksList.replaceChildren(empty);
+    return;
+  }
+
+  const now = Date.now();
+  const startIdx = Math.max(0, total - 5);
+  const frag = document.createDocumentFragment();
+
+  for (let idx = total - 1; idx >= startIdx; idx--) {
+    const item = appData.smokeHistory[idx];
+    const card = document.createElement("div");
+    card.className = "recent-stick-item";
+
+    const row = document.createElement("div");
+    row.className = "recent-stick-row";
+
+    const main = document.createElement("div");
+    main.className = "recent-stick-main";
+
+    const top = document.createElement("div");
+    top.className = "recent-stick-top";
+
+    const timeEl = document.createElement("span");
+    timeEl.className = "recent-stick-time";
+    timeEl.textContent = formatRecentStickTimeLabel(item.timestamp, now);
+    top.appendChild(timeEl);
+
+    if (item.type === "emergency" || item.type === "slip") {
+      const badge = document.createElement("span");
+      badge.className = "recent-stick-badge";
+      badge.textContent = item.type === "slip" ? "осічка" : "достроковий";
+      top.appendChild(badge);
+    }
+
+    const sub = document.createElement("span");
+    sub.className = "recent-stick-sub";
+    sub.textContent = getTriggerLabel(item.trigger);
+
+    main.append(top, sub);
+
+    const actions = document.createElement("div");
+    actions.className = "recent-stick-actions";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "btn-mini";
+    editBtn.textContent = "Час";
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn-mini btn-mini-danger";
+    delBtn.textContent = "✕";
+    delBtn.setAttribute("aria-label", "Видалити запис");
+
+    const editRow = document.createElement("div");
+    editRow.className = "recent-stick-edit-row hidden";
+
+    const dtInput = document.createElement("input");
+    dtInput.type = "datetime-local";
+    dtInput.className = "reason-text-input history-dt-input";
+    dtInput.value = toLocalDateTimeInputValue(item.timestamp);
+    dtInput.max = toLocalDateTimeInputValue(Date.now());
+
+    const saveEditBtn = document.createElement("button");
+    saveEditBtn.type = "button";
+    saveEditBtn.className = "btn-mini btn-mini-save";
+    saveEditBtn.textContent = "Ок";
+
+    editRow.append(dtInput, saveEditBtn);
+
+    editBtn.addEventListener("click", () => {
+      const willOpen = editRow.classList.contains("hidden");
+      editRow.classList.toggle("hidden", !willOpen);
+      if (willOpen) {
+        dtInput.max = toLocalDateTimeInputValue(Date.now());
+        dtInput.focus();
+      }
+    });
+
+    saveEditBtn.addEventListener("click", () => {
+      const parsedTs = new Date(dtInput.value).getTime();
+      if (!Number.isFinite(parsedTs) || parsedTs <= 0) {
+        showStatusToast("Невірний час", "Оберіть коректну дату й час");
+        return;
+      }
+      if (parsedTs > Date.now() + 60000) {
+        showStatusToast("Час у майбутньому", "Неможливо записати стік наперед");
+        return;
+      }
+      let finalTs = parsedTs;
+      while (
+        appData.smokeHistory.some((ev, i) => i !== idx && ev.timestamp === finalTs)
+      ) {
+        finalTs += 1000;
+      }
+      appData.smokeHistory[idx].timestamp = finalTs;
+      syncAfterHistoryMutation();
+      renderRecentSticksList();
+      showStatusToast("Час оновлено", "Таймер та статистику перераховано");
+    });
+
+    delBtn.addEventListener("click", async () => {
+      const ok = await askConfirm(
+        "Видалити цей запис?",
+        `Стік ${formatRecentStickTimeLabel(item.timestamp, Date.now())} буде видалено з історії.`,
+        "Видалити"
+      );
+      if (!ok) return;
+      appData.smokeHistory.splice(idx, 1);
+      syncAfterHistoryMutation();
+      renderRecentSticksList();
+      showStatusToast("Запис видалено", "Таймер та графіки оновлено");
+    });
+
+    actions.append(editBtn, delBtn);
+    row.append(main, actions);
+    card.append(row, editRow);
+    frag.appendChild(card);
+  }
+
+  dom.recentSticksList.replaceChildren(frag);
+}
+
+function openHistoryLogModal() {
+  const now = Date.now();
+  dom.addStickTimeInput.max = toLocalDateTimeInputValue(now);
+  dom.addStickTimeInput.value = toLocalDateTimeInputValue(now - 15 * 60000);
+  dom.addStickTriggerSelect.value = "craving";
+  renderRecentSticksList();
+  dom.historyLogModal.showModal();
+}
+
+function handleAddBackdatedStick() {
+  const parsedTs = new Date(dom.addStickTimeInput.value).getTime();
+  const now = Date.now();
+  if (!Number.isFinite(parsedTs) || parsedTs <= 0) {
+    showStatusToast("Оберіть час", "Вкажіть коректну дату та час стіка");
+    return;
+  }
+  if (parsedTs > now + 60000) {
+    showStatusToast("Час у майбутньому", "Неможливо додати стік наперед");
+    return;
+  }
+
+  let finalTs = Math.min(parsedTs, now);
+  while (appData.smokeHistory.some((ev) => ev.timestamp === finalTs)) {
+    finalTs += 1000;
+  }
+
+  const trigger = normalizeTriggerKey(dom.addStickTriggerSelect.value, true);
+  let stickType = "regular";
+  if (appData.phase === "quit" && appData.quitStartTime && finalTs >= appData.quitStartTime) {
+    stickType = "slip";
+  } else {
+    const prevStick = [...appData.smokeHistory]
+      .filter((ev) => ev.timestamp < finalTs)
+      .sort((a, b) => b.timestamp - a.timestamp)[0];
+    if (prevStick) {
+      const prepMeta = getPrepStepMeta(appData, finalTs);
+      const gapMs = finalTs - prevStick.timestamp;
+      if (gapMs < prepMeta.intervalMinutes * 60000) {
+        stickType = "emergency";
+      }
+    }
+  }
+
+  appData.onboarded = true;
+  appData.smokeHistory.push({ timestamp: finalTs, type: stickType, trigger });
+  syncAfterHistoryMutation();
+  dom.addStickTimeInput.max = toLocalDateTimeInputValue(Date.now());
+  renderRecentSticksList();
+  showStatusToast("Стік додано заднім числом", "Таймер та графіки перераховано");
+}
+
 async function handleShareCloudBackup() {
   const dateTag = new Date().toISOString().slice(0, 10);
   const code = await encodeRecoveryString(appData);
@@ -2701,6 +2937,21 @@ document.addEventListener("DOMContentLoaded", async () => {
   dom.vaultModal.addEventListener("click", (e) => {
     if (e.target === dom.vaultModal) dom.vaultModal.close();
   });
+
+  dom.openHistoryLogBtn.addEventListener("click", openHistoryLogModal);
+  dom.closeHistoryLogBtn.addEventListener("click", () => dom.historyLogModal.close());
+  dom.historyLogModal.addEventListener("click", (e) => {
+    if (e.target === dom.historyLogModal) dom.historyLogModal.close();
+  });
+  dom.historyPresetBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const offsetMin = Number(btn.dataset.offsetMin) || 15;
+      const targetTs = Date.now() - offsetMin * 60000;
+      dom.addStickTimeInput.max = toLocalDateTimeInputValue(Date.now());
+      dom.addStickTimeInput.value = toLocalDateTimeInputValue(targetTs);
+    });
+  });
+  dom.addBackdatedStickBtn.addEventListener("click", handleAddBackdatedStick);
   dom.shareCloudBackupBtn.addEventListener("click", handleShareCloudBackup);
   dom.copyRecoveryCodeBtn.addEventListener("click", handleCopyRecoveryCode);
   dom.restoreFromCodeBtn.addEventListener("click", handleRestoreFromCode);
