@@ -2751,15 +2751,29 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
+  let lastWakeTs = 0;
+  const wakeRealtimeDashboard = () => {
+    if (document.hidden) return;
+    document.body.classList.remove("is-bg-paused");
+    startRealtimeTicker();
+    const now = Date.now();
+    if (now - lastWakeTs < 250) return;
+    lastWakeTs = now;
+    renderFullDashboard();
+    maybeUpdateLiveNotificationWidget(appData);
+  };
+
   document.addEventListener("visibilitychange", () => {
-    document.body.classList.toggle("is-bg-paused", document.hidden);
     if (document.hidden) {
+      document.body.classList.add("is-bg-paused");
       stopRealtimeTicker();
     } else {
-      renderFullDashboard();
-      startRealtimeTicker();
+      wakeRealtimeDashboard();
     }
   });
+  window.addEventListener("pageshow", wakeRealtimeDashboard);
+  window.addEventListener("focus", wakeRealtimeDashboard);
+  document.addEventListener("resume", wakeRealtimeDashboard);
 
   renderFullDashboard();
   startRealtimeTicker();
