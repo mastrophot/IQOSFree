@@ -19,7 +19,7 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=20";
+} from "./storage.js?v=21";
 
 // --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
 // 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
@@ -2127,9 +2127,9 @@ async function openVaultModal() {
 
 async function handleShareCloudBackup() {
   const dateTag = new Date().toISOString().slice(0, 10);
-  const code = encodeRecoveryString(appData);
+  const code = await encodeRecoveryString(appData);
   const payloadObj = {
-    schema: "iqosfree-v6",
+    schema: "iqosfree-v7",
     exportedAt: new Date().toISOString(),
     recoveryCode: code,
     data: appData,
@@ -2166,13 +2166,13 @@ async function handleShareCloudBackup() {
 }
 
 async function handleCopyRecoveryCode() {
-  const code = encodeRecoveryString(appData);
+  const code = await encodeRecoveryString(appData);
   appData.lastExternalBackupAt = Date.now();
   persistState(appData, false);
 
   try {
     await navigator.clipboard.writeText(code);
-    showStatusToast("Код скопійовано у буфер", "Перешліть його собі у «Збережене» в Telegram");
+    showStatusToast("Код скопійовано у буфер", `${code.length} симв. · перешліть собі у Telegram`);
   } catch {
     dom.pasteRecoveryInput.value = code;
     dom.pasteRecoveryInput.select();
@@ -2183,12 +2183,12 @@ async function handleCopyRecoveryCode() {
 async function handleRestoreFromCode() {
   const raw = dom.pasteRecoveryInput.value.trim();
   if (!raw) {
-    showStatusToast("Поле порожнє", "Вставте код IQOS6:... / IQOS5:... або JSON резервної копії");
+    showStatusToast("Поле порожнє", "Вставте код IQOS7:... / IQOS6:... або JSON резервної копії");
     return;
   }
 
   try {
-    const parsed = decodeRecoveryInput(raw);
+    const parsed = await decodeRecoveryInput(raw);
     const candidate = parsed && parsed.data && typeof parsed.data === "object" ? parsed.data : parsed;
     if (!candidate || (!Array.isArray(candidate.smokeHistory) && !candidate.settings)) {
       showStatusToast("Невірний код", "Рядок не містить даних IQOSFree");
@@ -2395,14 +2395,14 @@ function handleSaveSettings() {
   showStatusToast("Збережено", "Курс, стадію легень та інтервали адаптовано без втрати прогресу");
 }
 
-function handleExportBackup() {
+async function handleExportBackup() {
   appData.lastExternalBackupAt = Date.now();
   persistState(appData, false);
 
   const payload = {
-    schema: "iqosfree-v6",
+    schema: "iqosfree-v7",
     exportedAt: new Date().toISOString(),
-    recoveryCode: encodeRecoveryString(appData),
+    recoveryCode: await encodeRecoveryString(appData),
     data: appData,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -2425,7 +2425,7 @@ async function handleImportFile(event) {
 
   try {
     const text = await file.text();
-    const parsed = decodeRecoveryInput(text);
+    const parsed = await decodeRecoveryInput(text);
     const candidate = parsed && parsed.data && typeof parsed.data === "object" ? parsed.data : parsed;
     if (!candidate || (!Array.isArray(candidate.smokeHistory) && !candidate.settings)) {
       showStatusToast("Некоректний файл", "JSON не містить даних IQOSFree");

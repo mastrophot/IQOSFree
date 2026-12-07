@@ -231,22 +231,256 @@ export async function requestPersistentStorageProtection() {
   }
 }
 
-export function encodeRecoveryString(state) {
-  const payload = JSON.stringify({ schema: "iqosfree-v6", data: state });
-  const bytes = new TextEncoder().encode(payload);
+const CURRENCY_TABLE = ["UAH", "USD", "EUR"];
+const TYPE_TABLE = ["regular", "emergency", "slip"];
+const TRIGGER_TABLE = [
+  "craving",
+  "wake",
+  "meal",
+  "stress",
+  "boredom",
+  "focus",
+  "reward",
+  "bed",
+  "habit",
+];
+
+function writeVarint(out, value) {
+  let v = Math.max(0, Math.floor(Number(value) || 0));
+  while (v >= 0x80) {
+    out.push((v % 0x80) | 0x80);
+    v = Math.floor(v / 0x80);
+  }
+  out.push(v);
+}
+
+function readVarint(bytes, cursor) {
+  let result = 0;
+  let multiplier = 1;
+  while (cursor.offset < bytes.length) {
+    const byte = bytes[cursor.offset++];
+    result += (byte & 0x7f) * multiplier;
+    if ((byte & 0x80) === 0) return result;
+    multiplier *= 128;
+    if (multiplier > Number.MAX_SAFE_INTEGER) throw new Error("Varint overflow");
+  }
+  throw new Error("Truncated varint");
+}
+
+function toBase64Url(bytes) {
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return `IQOS6:${btoa(binary)}`;
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export function decodeRecoveryInput(rawText) {
+function fromBase64Url(str) {
+  let b64 = str.replace(/-/g, "+").replace(/_/g, "/");
+  while (b64.length % 4 !== 0) b64 += "=";
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function compressDeflateRaw(bytes) {
+  if (typeof CompressionStream === "undefined") return null;
+  const cs = new CompressionStream("deflate-raw");
+  const writer = cs.writable.getWriter();
+  writer.write(bytes);
+  writer.close();
+  const buf = await new Response(cs.readable).arrayBuffer();
+  return new Uint8Array(buf);
+}
+
+async function decompressDeflateRaw(bytes) {
+  if (typeof DecompressionStream === "undefined") {
+    throw new Error("DecompressionStream not supported");
+  }
+  const ds = new DecompressionStream("deflate-raw");
+  const writer = ds.writable.getWriter();
+  writer.write(bytes);
+  writer.close();
+  const buf = await new Response(ds.readable).arrayBuffer();
+  return new Uint8Array(buf);
+}
+
+function packStateBinary(state) {
+  const out = [];
+  const s = (state && state.settings) || {};
+  const history = Array.isArray(state && state.smokeHistory)
+    ? [...state.smokeHistory]
+        .filter((x) => x && Number.isFinite(Number(x.timestamp)) && Number(x.timestamp) > 0)
+        .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
+    : [];
+
+  const curIdx = Math.max(0, CURRENCY_TABLE.indexOf(s.currency || "UAH")) & 0x03;
+  const hasQuit = Number.isFinite(Number(state && state.quitStartTime)) && Number(state.quitStartTime) > 0;
+  const hasPrep = Number.isFinite(Number(state && state.prepStartDate)) && Number(state.prepStartDate) > 0;
+  const hasAppStart = Number.isFinite(Number(state && state.appStartDate)) && Number(state.appStartDate) > 0;
+
+  let flags = (curIdx << 6);
+  if (state && state.phase === "quit") flags |= 1;
+  if (s.autoStepProtocol !== false) flags |= 2;
+  if (s.liveNotificationWidget) flags |= 4;
+  if (hasQuit) flags |= 8;
+  if (hasPrep) flags |= 16;
+  if (hasAppStart) flags |= 32;
+
+  out.push(1); // binary format v1
+  out.push(flags);
+
+  writeVarint(out, Math.round(Math.max(0, Number(s.packPrice) || 0) * 100));
+  writeVarint(out, Math.max(1, Math.round(Number(s.packSize) || 20)));
+  writeVarint(out, Math.max(1, Math.round(Number(s.oldHabit) || 20)));
+  writeVarint(out, Math.max(1, Math.round(Number(s.prepDurationDays) || 14)));
+  writeVarint(out, Math.max(5, Math.round(Number(s.smokeIntervalMinutes) || 90)));
+  writeVarint(out, Math.max(0, Math.round(Number(s.desiredDailySticks) || 12)));
+  writeVarint(out, Math.round(Math.max(0, Number(state && state.longestSmokeFreeStreakHours) || 0) * 60));
+
+  if (hasQuit) writeVarint(out, Math.round(Number(state.quitStartTime) / 60000));
+  if (hasPrep) writeVarint(out, Math.round(Number(state.prepStartDate) / 60000));
+  if (hasAppStart) writeVarint(out, Math.round(Number(state.appStartDate) / 60000));
+
+  const reasonBytes = new TextEncoder().encode(String((state && state.personalReason) || "").slice(0, 90));
+  writeVarint(out, reasonBytes.length);
+  for (let i = 0; i < reasonBytes.length; i++) out.push(reasonBytes[i]);
+
+  writeVarint(out, history.length);
+  if (history.length > 0) {
+    let prevMin = Math.round(Number(history[0].timestamp) / 60000);
+    writeVarint(out, prevMin);
+    for (let i = 0; i < history.length; i++) {
+      const item = history[i];
+      const curMin = Math.round(Number(item.timestamp) / 60000);
+      if (i > 0) {
+        const deltaMin = Math.max(0, curMin - prevMin);
+        writeVarint(out, deltaMin);
+        prevMin = prevMin + deltaMin;
+      }
+      const typeIdx = Math.max(0, TYPE_TABLE.indexOf(item.type));
+      const trigIdx = Math.max(0, TRIGGER_TABLE.indexOf(item.trigger));
+      out.push(((typeIdx & 0x03) << 4) | (trigIdx & 0x0f));
+    }
+  }
+
+  return new Uint8Array(out);
+}
+
+function unpackStateBinary(bytes) {
+  if (!bytes || bytes.length < 3) throw new Error("Invalid IQOS7 payload");
+  const cursor = { offset: 0 };
+  const version = bytes[cursor.offset++];
+  if (version !== 1) throw new Error(`Unsupported IQOS7 version: ${version}`);
+
+  const flags = bytes[cursor.offset++];
+  const phase = (flags & 1) ? "quit" : "prep";
+  const autoStepProtocol = Boolean(flags & 2);
+  const liveNotificationWidget = Boolean(flags & 4);
+  const hasQuit = Boolean(flags & 8);
+  const hasPrep = Boolean(flags & 16);
+  const hasAppStart = Boolean(flags & 32);
+  const currency = CURRENCY_TABLE[(flags >> 6) & 0x03] || "UAH";
+
+  const packPrice = readVarint(bytes, cursor) / 100;
+  const packSize = readVarint(bytes, cursor);
+  const oldHabit = readVarint(bytes, cursor);
+  const prepDurationDays = readVarint(bytes, cursor);
+  const smokeIntervalMinutes = readVarint(bytes, cursor);
+  const desiredDailySticks = readVarint(bytes, cursor);
+  const longestSmokeFreeStreakHours = readVarint(bytes, cursor) / 60;
+
+  const quitStartTime = hasQuit ? readVarint(bytes, cursor) * 60000 : null;
+  const prepStartDate = hasPrep ? readVarint(bytes, cursor) * 60000 : null;
+  const appStartDate = hasAppStart ? readVarint(bytes, cursor) * 60000 : Date.now();
+
+  const reasonLen = readVarint(bytes, cursor);
+  if (cursor.offset + reasonLen > bytes.length) throw new Error("Truncated reason");
+  const personalReason = new TextDecoder().decode(bytes.subarray(cursor.offset, cursor.offset + reasonLen));
+  cursor.offset += reasonLen;
+
+  const count = readVarint(bytes, cursor);
+  const smokeHistory = [];
+  if (count > 0) {
+    let curMin = readVarint(bytes, cursor);
+    let lastTs = 0;
+    for (let i = 0; i < count; i++) {
+      if (i > 0) {
+        curMin += readVarint(bytes, cursor);
+      }
+      if (cursor.offset >= bytes.length) throw new Error("Truncated history");
+      const meta = bytes[cursor.offset++];
+      const type = TYPE_TABLE[(meta >> 4) & 0x03] || "regular";
+      const trigger = TRIGGER_TABLE[meta & 0x0f] || "craving";
+      let ts = curMin * 60000;
+      if (ts <= lastTs) ts = lastTs + 1000;
+      lastTs = ts;
+      smokeHistory.push({ timestamp: ts, type, trigger });
+    }
+  }
+
+  return {
+    schema: "iqosfree-v7",
+    data: {
+      onboarded: true,
+      phase,
+      prepStartDate,
+      quitStartTime,
+      lastSmokeTime: smokeHistory.length > 0 ? smokeHistory[smokeHistory.length - 1].timestamp : null,
+      personalReason,
+      smokeHistory,
+      urgeHistory: [],
+      settings: {
+        currency,
+        packPrice,
+        packSize,
+        oldHabit,
+        prepDurationDays,
+        smokeIntervalMinutes,
+        desiredDailySticks,
+        autoStepProtocol,
+        liveNotificationWidget,
+      },
+      longestSmokeFreeStreakHours,
+      triggerV6Migrated: true,
+      appStartDate,
+      updatedAt: Date.now(),
+    },
+  };
+}
+
+export async function encodeRecoveryString(state) {
+  const rawBytes = packStateBinary(state);
+  try {
+    const compressed = await compressDeflateRaw(rawBytes);
+    if (compressed && compressed.length < rawBytes.length) {
+      return `IQOS7:${toBase64Url(compressed)}`;
+    }
+  } catch {}
+  return `IQOS7R:${toBase64Url(rawBytes)}`;
+}
+
+export async function decodeRecoveryInput(rawText) {
   const trimmed = String(rawText || "").trim();
   if (!trimmed) throw new Error("Empty input");
 
-  if (trimmed.startsWith("IQOS6:") || trimmed.startsWith("IQOS5:")) {
-    const b64 = trimmed.slice(6).trim();
+  const compact = trimmed.replace(/\s+/g, "");
+  if (compact.startsWith("IQOS7:")) {
+    const compressed = fromBase64Url(compact.slice(6));
+    const rawBytes = await decompressDeflateRaw(compressed);
+    return unpackStateBinary(rawBytes);
+  }
+
+  if (compact.startsWith("IQOS7R:")) {
+    const rawBytes = fromBase64Url(compact.slice(7));
+    return unpackStateBinary(rawBytes);
+  }
+
+  if (compact.startsWith("IQOS6:") || compact.startsWith("IQOS5:")) {
+    const b64 = compact.slice(6);
     const binary = atob(b64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
