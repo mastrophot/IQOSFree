@@ -33,6 +33,8 @@ const NICOTINE_CUTOFF_MS = 72 * 3600000;
 
 const RECEPTOR_NORM_DAYS = 56;
 const RECEPTOR_NORM_MS = RECEPTOR_NORM_DAYS * 86400000;
+const PLATEAU_ADHERENCE_MIN = 0.6;
+const SGR_TARGET_CEILING_MIN = 140;
 const ARC_CIRCUMFERENCE = 2 * Math.PI * 102;
 
 export const DETOX_STAGES = [
@@ -423,7 +425,63 @@ export function sanitizeAppData(raw) {
   };
 }
 
-// --- Personalized SGR Schedule Anchored to First Stick & Adaptive Waking Hours ---
+// --- Adaptive Linear-Minute SGR with 140m Ceiling & One-Way Plateau ---
+export function evaluateAdaptiveStepProgression(smokeHistory, anchorStart, now) {
+  if (!anchorStart || !smokeHistory || smokeHistory.length === 0) {
+    return {
+      completedCalendarDays: 0,
+      advancedSteps: 0,
+      plateauDays: 0,
+      isPlateauToday: false,
+    };
+  }
+
+  const completedCalendarDays = Math.max(0, Math.floor(Math.max(0, now - anchorStart) / 86400000));
+  if (completedCalendarDays === 0) {
+    return {
+      completedCalendarDays: 0,
+      advancedSteps: 0,
+      plateauDays: 0,
+      isPlateauToday: false,
+    };
+  }
+
+  const evalByDay = new Array(completedCalendarDays).fill(0);
+  const regByDay = new Array(completedCalendarDays).fill(0);
+
+  for (let i = 1; i < smokeHistory.length; i++) {
+    const s = smokeHistory[i];
+    const dayIdx = Math.floor((s.timestamp - anchorStart) / 86400000);
+    if (dayIdx >= 0 && dayIdx < completedCalendarDays) {
+      evalByDay[dayIdx]++;
+      if (s.type === "regular") regByDay[dayIdx]++;
+    }
+  }
+
+  let advancedSteps = 0;
+  let plateauDays = 0;
+  let isPlateauToday = false;
+
+  for (let d = 0; d < completedCalendarDays; d++) {
+    const ev = evalByDay[d];
+    const passed = ev === 0 || regByDay[d] / ev >= PLATEAU_ADHERENCE_MIN;
+    if (passed) {
+      advancedSteps++;
+      if (d === completedCalendarDays - 1) isPlateauToday = false;
+    } else {
+      plateauDays++;
+      if (d === completedCalendarDays - 1) isPlateauToday = true;
+    }
+  }
+
+  return {
+    completedCalendarDays,
+    advancedSteps,
+    plateauDays,
+    isPlateauToday,
+  };
+}
+
 export function getPrepStepMeta(state, now) {
   const totalDays = state.settings.prepDurationDays || 14;
   const oldH = Math.max(4, state.settings.oldHabit || 20);
@@ -460,22 +518,30 @@ export function getPrepStepMeta(state, now) {
     };
   }
 
-  const startQuota = Math.max(3, Math.round(oldH * 0.8));
-  const endQuota = 3;
-  const calcDaySchedule = (dayNum) => {
-    const ratio = totalDays > 1 ? Math.min(1, (dayNum - 1) / (totalDays - 1)) : 1;
-    const limit = Math.max(2, Math.round(startQuota - (startQuota - endQuota) * ratio));
-    const interval = Math.max(25, Math.round(activeWakingMin / limit / 5) * 5);
+  const startQuota = Math.max(4, Math.round(oldH * 0.8));
+  const startInterval = Math.max(25, Math.round(activeWakingMin / startQuota / 5) * 5);
+  const endInterval = Math.max(SGR_TARGET_CEILING_MIN, startInterval + 30);
+
+  const calcStepSchedule = (stepNum) => {
+    const clamped = Math.max(1, Math.min(totalDays, stepNum));
+    const ratio = totalDays > 1 ? (clamped - 1) / (totalDays - 1) : 1;
+    const interval = Math.max(
+      25,
+      Math.round((startInterval + (endInterval - startInterval) * ratio) / 5) * 5
+    );
+    const limit = Math.max(3, Math.round(activeWakingMin / interval));
     return { limit, interval };
   };
 
-  const todaySched = calcDaySchedule(prepDay);
+  const stepProg = evaluateAdaptiveStepProgression(state.smokeHistory, anchorStart, now);
+  const currentStepNum = Math.min(totalDays, stepProg.advancedSteps + 1);
+  const readyForQuit = hasFirstStick && stepProg.advancedSteps >= totalDays;
+
+  const todaySched = calcStepSchedule(currentStepNum);
   const dailyLimit = todaySched.limit;
   const intervalMinutes = todaySched.interval;
 
   const shiftInfo = analyzeWakeShiftAndWakingHours(state.smokeHistory, now, intervalMinutes);
-  const readyForQuit = hasFirstStick && prepDay > totalDays;
-  const clampedDay = Math.min(prepDay, totalDays);
 
   if (!hasFirstStick) {
     return {
@@ -485,47 +551,52 @@ export function getPrepStepMeta(state, now) {
       intervalMinutes,
       dailyLimit,
       shiftInfo,
-      stepTitle: `План на ${totalDays} дн готовий · Чекаємо 1-й стік`,
-      stepSub: `Старт із паузи ${intervalMinutes} хв із плавним ростом щодня до 0 стіків`,
+      stepTitle: `План на ${totalDays} кроків готовий · Чекаємо 1-й стік`,
+      stepSub: `Рівномірно від ${startInterval} хв до ${endInterval} хв із плато без відкатів`,
       readyForQuit: false,
     };
   }
 
-  let stepSub = `Пауза сьогодні ${intervalMinutes} хв`;
-  if (readyForQuit) {
-    stepSub = "Курс розширення пауз завершено · час перейти на 0 стіків";
-  } else if (prepDay === totalDays) {
-    stepSub = `Пауза сьогодні ${intervalMinutes} хв · завтра перехід на 0`;
-  } else {
-    const tomorrowInterval = calcDaySchedule(prepDay + 1).interval;
-    if (tomorrowInterval > intervalMinutes) {
-      stepSub = `Пауза сьогодні ${intervalMinutes} хв · завтра ${tomorrowInterval} хв`;
-    } else {
-      let nextHigher = intervalMinutes;
-      for (let d = prepDay + 2; d <= totalDays; d++) {
-        const cand = calcDaySchedule(d).interval;
-        if (cand > intervalMinutes) {
-          nextHigher = cand;
-          break;
-        }
-      }
-      stepSub =
-        nextHigher > intervalMinutes
-          ? `Пауза сьогодні ${intervalMinutes} хв · далі ${nextHigher} хв`
-          : `Пауза сьогодні ${intervalMinutes} хв · далі перехід на 0`;
+  let nextHigher = intervalMinutes;
+  for (let s = currentStepNum + 1; s <= totalDays; s++) {
+    const cand = calcStepSchedule(s).interval;
+    if (cand > intervalMinutes) {
+      nextHigher = cand;
+      break;
     }
   }
 
+  let stepSub = `Пауза сьогодні ${intervalMinutes} хв`;
+  if (readyForQuit) {
+    stepSub = `Рубіж ${endInterval} хв закріплено · час переходити на 0 стіків`;
+  } else if (stepProg.isPlateauToday) {
+    stepSub =
+      nextHigher > intervalMinutes
+        ? `Плато ${intervalMinutes} хв (<60% вчасно) · далі ${nextHigher} хв`
+        : `Плато ${intervalMinutes} хв (<60% вчасно) · фінішний рубіж`;
+  } else if (currentStepNum === totalDays) {
+    stepSub = `Фінішна пауза ${intervalMinutes} хв · при ≥60% перехід на 0`;
+  } else {
+    stepSub =
+      nextHigher > intervalMinutes
+        ? `Пауза сьогодні ${intervalMinutes} хв · далі ${nextHigher} хв`
+        : `Пауза сьогодні ${intervalMinutes} хв · далі перехід на 0`;
+  }
+
+  const titleSuffix = stepProg.isPlateauToday ? " · Плато" : "";
+
   return {
     hasFirstStick: true,
-    prepDay: clampedDay,
+    prepDay: currentStepNum,
     totalDays,
     intervalMinutes,
     dailyLimit,
     shiftInfo,
+    isPlateauToday: stepProg.isPlateauToday,
+    plateauDays: stepProg.plateauDays,
     stepTitle: readyForQuit
-      ? `Підготовку (${totalDays} дн) пройдено`
-      : `Крок 1 · День ${clampedDay} із ${totalDays}`,
+      ? `Усі ${totalDays} сходинок (${endInterval} хв) пройдено`
+      : `Крок 1 · Сходинка ${currentStepNum} із ${totalDays}${titleSuffix}`,
     stepSub,
     readyForQuit,
   };
@@ -550,24 +621,17 @@ function computePrepCourseProgress(state, now) {
   const anchorTs = state.smokeHistory[0].timestamp;
   const endRef =
     state.phase === "quit" && state.quitStartTime ? Math.min(now, state.quitStartTime) : now;
-  const elapsedDays = Math.max(0, (endRef - anchorTs) / 86400000);
-  const timeProgress = Math.min(1, elapsedDays / totalDays);
 
-  let adherenceFactor = 1;
-  if (elapsedDays >= 0.15) {
-    const oldH = Math.max(4, state.settings.oldHabit || 20);
-    let smokesInPrep = 0;
-    for (let i = 1; i < state.smokeHistory.length; i++) {
-      if (state.smokeHistory[i].timestamp <= endRef) smokesInPrep++;
-    }
-    const expectedOld = elapsedDays * oldH;
-    const ratio = smokesInPrep / Math.max(1, expectedOld);
-    if (ratio > 0.85) {
-      adherenceFactor = Math.max(0.25, 1 - (ratio - 0.85) * 1.5);
-    }
-  }
-
-  const progress = Math.max(0, Math.min(1, timeProgress * adherenceFactor));
+  const stepProg = evaluateAdaptiveStepProgression(state.smokeHistory, anchorTs, endRef);
+  const currentDayFraction = Math.min(
+    1,
+    Math.max(0, (endRef - (anchorTs + stepProg.completedCalendarDays * 86400000)) / 86400000)
+  );
+  const effectiveCompleted = Math.min(
+    totalDays,
+    stepProg.advancedSteps + (stepProg.isPlateauToday ? 0 : currentDayFraction * 0.85)
+  );
+  const progress = Math.max(0, Math.min(1, effectiveCompleted / totalDays));
   const earnedStage = progress >= 0.8 ? 3 : progress >= 0.35 ? 2 : 1;
   return { progress, earnedStage, totalDays };
 }
@@ -1961,7 +2025,7 @@ function openQuitLaunchModal() {
       dom.quitCancelBtn.textContent = "Ще залишитись на таймері";
     } else if (prepMeta.hasFirstStick) {
       dom.quitLaunchTitle.textContent = "Кинути курити вже зараз?";
-      dom.quitLaunchDesc.textContent = `Зараз триває день ${prepMeta.prepDay} із ${prepMeta.totalDays} плавного курсу. Ця дія достроково вимкне таймер пауз і запустить Крок 2 — повну відмову (0 стіків).`;
+      dom.quitLaunchDesc.textContent = `Зараз активна сходинка ${prepMeta.prepDay} із ${prepMeta.totalDays} адаптивного курсу. Ця дія достроково вимкне таймер пауз і запустить Крок 2: повну відмову (0 стіків).`;
       dom.quitCancelBtn.textContent = "Продовжити курс за таймером";
     } else {
       dom.quitLaunchTitle.textContent = "Кинути курити без підготовки?";
