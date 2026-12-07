@@ -307,29 +307,6 @@ body[data-aura="sleep"] .crown-aura::before {
   color: var(--text-primary);
 }
 
-.status-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-  font-weight: 500;
-  transition: color 0.15s ease;
-}
-
-.status-btn:hover {
-  color: var(--text-primary);
-}
-
-.status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--emerald);
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
-  flex-shrink: 0;
-}
-
 .header-actions {
   display: inline-flex;
   align-items: center;
@@ -500,11 +477,6 @@ body[data-aura="sleep"] .crown-aura::before {
   stroke-dasharray: 640.9;
   stroke-dashoffset: 640.9;
   transition: stroke-dashoffset 0.5s ease;
-}
-
-body[data-aura="locked"] .status-dot {
-  background: var(--amber);
-  box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
 }
 
 .lungs-breathe-wrap {

@@ -878,8 +878,6 @@ async function closeLiveNotificationWidget() {
 }
 
 function cacheDom() {
-  dom.storageStatusBtn = document.getElementById("storageStatusBtn");
-  dom.storageStatusText = document.getElementById("storageStatusText");
   dom.openVaultModalBtn = document.getElementById("openVaultModalBtn");
   dom.openSettingsButton = document.getElementById("openSettingsButton");
 
@@ -1510,10 +1508,6 @@ function renderFullDashboard() {
   }
   dom.onScheduleRateVal.textContent =
     periodOnSchedulePct !== null ? `${periodOnSchedulePct}%` : "—";
-
-  dom.storageStatusText.textContent = isStoragePersisted
-    ? "Потрійний сейф · Вічне зберігання"
-    : "Потрійний сейф · Автозбереження";
 
   renderSmokeChart(
     dom.smokeChart,
@@ -2604,7 +2598,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   dom.openVaultModalBtn.addEventListener("click", openVaultModal);
-  dom.storageStatusBtn.addEventListener("click", openVaultModal);
   dom.closeVaultModalBtn.addEventListener("click", () => dom.vaultModal.close());
   dom.vaultModal.addEventListener("click", (e) => {
     if (e.target === dom.vaultModal) dom.vaultModal.close();
