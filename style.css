@@ -404,24 +404,32 @@ body[data-aura="sleep"] .crown-aura::before {
 
 .step-cta-btn {
   flex-shrink: 0;
-  padding: 9px 14px;
+  padding: 8px 13px;
   border-radius: 999px;
-  background: var(--emerald-soft);
-  border: 1px solid var(--emerald-border);
-  color: var(--emerald-text);
+  background: var(--bg-control);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
   font-size: var(--text-sm);
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
-  transition: filter 0.15s ease, transform 0.12s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    filter 0.15s ease,
+    transform 0.12s ease;
 }
 
 .step-cta-btn:hover {
-  filter: brightness(1.12);
+  background: var(--bg-control-hover);
+  color: var(--text-primary);
 }
 
 .step-cta-btn.is-pulsing {
   background: var(--emerald);
+  border-color: var(--emerald);
   color: #031c13;
+  font-weight: 700;
 }
 
 .step-link-btn {

@@ -876,6 +876,8 @@ function cacheDom() {
   dom.onboardStartBtn = document.getElementById("onboardStartBtn");
 
   dom.quitLaunchModal = document.getElementById("quitLaunchModal");
+  dom.quitLaunchTitle = document.getElementById("quitLaunchTitle");
+  dom.quitLaunchDesc = document.getElementById("quitLaunchDesc");
   dom.quitKeepStreakBtn = document.getElementById("quitKeepStreakBtn");
   dom.quitKeepStreakSub = document.getElementById("quitKeepStreakSub");
   dom.quitFreshNowBtn = document.getElementById("quitFreshNowBtn");
@@ -1280,6 +1282,7 @@ function renderFullDashboard() {
   } else {
     dom.stepTitleText.textContent = prepMeta.stepTitle;
     dom.stepSubText.textContent = prepMeta.stepSub;
+    dom.launchQuitCta.textContent = prepMeta.readyForQuit ? "Кинути зовсім →" : "Кинути зовсім";
     dom.launchQuitCta.classList.toggle("is-pulsing", prepMeta.readyForQuit);
   }
 
@@ -1747,11 +1750,31 @@ function openQuitLaunchModal() {
   if (appData.phase === "quit") return;
 
   const now = Date.now();
+  const prepMeta = getPrepStepMeta(appData, now);
   const origin = getCleanOriginTime(appData);
+
+  if (dom.quitLaunchTitle && dom.quitLaunchDesc) {
+    if (prepMeta.readyForQuit) {
+      dom.quitLaunchTitle.textContent = "Курс пауз пройдено · Повна відмова";
+      dom.quitLaunchDesc.textContent =
+        "Час прибрати девайс і пачки з дому. Вмикаємо Крок 2 — життя без стіків, фінальні стадії легень та 6-тижневе відновлення рецепторів.";
+      dom.quitCancelBtn.textContent = "Ще залишитись на таймері";
+    } else if (prepMeta.hasFirstStick) {
+      dom.quitLaunchTitle.textContent = "Кинути курити вже зараз?";
+      dom.quitLaunchDesc.textContent = `Зараз триває день ${prepMeta.prepDay} із ${prepMeta.totalDays} плавного курсу. Ця дія достроково вимкне таймер пауз і запустить Крок 2 — повну відмову (0 стіків).`;
+      dom.quitCancelBtn.textContent = "Продовжити курс за таймером";
+    } else {
+      dom.quitLaunchTitle.textContent = "Кинути курити без підготовки?";
+      dom.quitLaunchDesc.textContent =
+        "Замість плавного курсу пауз одразу ввімкнеться Крок 2 — секундомір повної свободи від стіків та відновлення рецепторів.";
+      dom.quitCancelBtn.textContent = "Залишити плавний старт";
+    }
+  }
+
   if (origin && now - origin > 60000) {
     const mins = Math.floor((now - origin) / 60000);
     dom.quitKeepStreakBtn.classList.remove("hidden");
-    dom.quitKeepStreakSub.textContent = `Зберегти вже витримані ${formatMinutesToReadable(mins)}`;
+    dom.quitKeepStreakSub.textContent = `Вже без стіків: ${formatMinutesToReadable(mins)}`;
   } else {
     dom.quitKeepStreakBtn.classList.add("hidden");
   }

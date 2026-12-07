@@ -34,8 +34,8 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=28" />
-    <script type="module" src="js/app.js?v=28"></script>
+    <link rel="stylesheet" href="style.css?v=29" />
+    <script type="module" src="js/app.js?v=29"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -91,11 +91,16 @@
               <span id="stepTitleText" class="step-guide-title">Крок 1 · План розширення пауз</span>
               <span id="stepSubText" class="step-guide-sub">Сон визначається автоматично за довгою паузою</span>
             </div>
-            <button type="button" id="launchQuitCta" class="step-cta-btn">
-              До 0 стіків →
+            <button
+              type="button"
+              id="launchQuitCta"
+              class="step-cta-btn"
+              title="Достроково завершити курс пауз і перейти на повну відмову"
+            >
+              Кинути зовсім
             </button>
-            <button type="button" id="switchPhaseLinkBtn" class="step-link-btn hidden" title="Повернути режим таймера">
-              Таймер
+            <button type="button" id="switchPhaseLinkBtn" class="step-link-btn hidden" title="Повернути режим таймера пауз">
+              На таймер
             </button>
           </div>
 
@@ -438,13 +443,13 @@
 
     <!-- Quit Phase Launch Modal -->
     <dialog id="quitLaunchModal" class="modal-sheet confirm-sheet" aria-labelledby="quitLaunchTitle">
-      <h3 id="quitLaunchTitle" class="modal-title">Перехід до Повної відмови</h3>
-      <p class="confirm-desc">
-        Відкриваються фінальні стадії відновлення легень та 6-тижнева нормалізація рецепторів мозку. Фізично приберіть девайс і пачки з дому сьогодні.
+      <h3 id="quitLaunchTitle" class="modal-title">Кинути курити вже зараз?</h3>
+      <p id="quitLaunchDesc" class="confirm-desc">
+        Ця дія вимкне режим таймера пауз і запустить фінальний Крок 2 — повну відмову без стіків та 6-тижневе відновлення рецепторів мозку.
       </p>
       <div class="stack-actions">
         <button type="button" id="quitKeepStreakBtn" class="btn-primary-save hidden">
-          <span class="btn-main-label">Зберегти поточну паузу</span>
+          <span class="btn-main-label">Кинути й зберегти поточну паузу</span>
           <span id="quitKeepStreakSub" class="btn-sub-dark">Продовжити вже накопичені години без нікотину</span>
         </button>
 
@@ -453,7 +458,7 @@
         </button>
 
         <button type="button" id="quitCancelBtn" class="btn-utility">
-          Ще залишитись на таймері
+          Продовжити курс за таймером
         </button>
       </div>
     </dialog>
