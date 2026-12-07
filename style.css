@@ -831,10 +831,10 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 .kpi-cell {
   background: var(--bg-chassis);
-  padding: 16px 17px;
+  padding: 16px 16px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 6px;
   min-width: 0;
 }
@@ -868,6 +868,8 @@ body.is-bg-paused .lungs-breathe-wrap {
 }
 
 .kpi-sub {
+  margin-top: auto;
+  padding-top: 2px;
   font-size: var(--text-sm);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -1048,6 +1050,7 @@ body.is-bg-paused .lungs-breathe-wrap {
   color: var(--text-secondary);
   font-weight: 500;
   line-height: 1.38;
+  text-wrap: pretty;
 }
 
 .detox-label strong {
@@ -1294,12 +1297,35 @@ body.is-bg-paused .lungs-breathe-wrap {
   color: var(--text-muted);
 }
 
-/* 18px Discrete Circadian Rhythm Capsules */
+/* 18px Discrete Circadian Rhythm Capsules Aligned 1:1 With Chart Plot */
+.heatmap-aligned-block {
+  display: flex;
+  flex-direction: column;
+  padding-right: var(--chart-pad-right, 10px);
+}
+
+.heatmap-row-line {
+  display: flex;
+  align-items: center;
+}
+
+.heatmap-scope-tag {
+  width: var(--chart-pad-left, 32px);
+  padding-right: 6px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
 .heatmap-strip {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 18px;
   display: flex;
-  gap: 3px;
+  gap: 2.5px;
 }
 
 .heatmap-cell {
@@ -1311,6 +1337,7 @@ body.is-bg-paused .lungs-breathe-wrap {
 .heatmap-labels {
   display: flex;
   justify-content: space-between;
+  padding-left: var(--chart-pad-left, 32px);
   font-size: var(--text-sm);
   color: var(--text-muted);
   margin-top: 6px;

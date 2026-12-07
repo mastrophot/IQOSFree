@@ -139,7 +139,7 @@ function niceCeiling(maxVal, mode = "sticks") {
   }
 
   const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
-  const candidates = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+  const candidates = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10];
 
   for (const c of candidates) {
     const step = c * magnitude;
@@ -210,24 +210,29 @@ function paintChart() {
   } = chartState;
 
   const smokeTotals = regularCounts.map((v, i) => v + emergencyCounts[i]);
-  let rawMax = 1;
+  let dataMax = 0;
   if (mode === "money") {
-    rawMax = Math.max(
+    dataMax = Math.max(
+      0,
       ...moneyVals.map((v) => Math.max(0, v)),
-      !isSavingsMoneyMode && period === "week" ? limitValue || 0 : 0,
-      0.8
+      !isSavingsMoneyMode && period === "week" ? limitValue || 0 : 0
     );
   } else if (mode === "intervals") {
-    rawMax = Math.max(...avgIntervalsMin, targetIntervalMin || 60, 60);
+    dataMax = Math.max(0, ...avgIntervalsMin, targetIntervalMin || 0);
   } else {
-    rawMax = Math.max(...smokeTotals, period === "week" ? limitValue || 0 : 0, 4);
+    dataMax = Math.max(0, ...smokeTotals, period === "week" ? limitValue || 0 : 0);
   }
-  const yMax = niceCeiling(rawMax * 1.12, mode);
+  const yMax = niceCeiling(dataMax * 1.12, mode);
 
   const isWide = width >= 520;
   const axisFontSize = isWide ? 12.5 : 11.5;
   const padLeft = mode === "money" || mode === "intervals" ? (isWide ? 52 : 44) : (isWide ? 38 : 32);
   const padRight = isWide ? 14 : 10;
+  const statsCard = activeCanvas.closest("#statisticsSection");
+  if (statsCard) {
+    statsCard.style.setProperty("--chart-pad-left", `${padLeft}px`);
+    statsCard.style.setProperty("--chart-pad-right", `${padRight}px`);
+  }
   const padTop = isWide ? 18 : 16;
   const padBottom = isWide ? 32 : 28;
   const plotW = Math.max(40, width - padLeft - padRight);

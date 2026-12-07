@@ -34,8 +34,8 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="style.css?v=27" />
-    <script type="module" src="js/app.js?v=27"></script>
+    <link rel="stylesheet" href="style.css?v=28" />
+    <script type="module" src="js/app.js?v=28"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -195,7 +195,7 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
               </svg>
-              Біологічне відновлення (до 6 тижнів)
+              Біологічне відновлення
             </h2>
             <span id="detoxOriginBadge" class="mini-status-pill">Старт після 1-го стіка</span>
           </div>
@@ -220,7 +220,7 @@
               <span class="detox-dot" aria-hidden="true"></span>
               <div class="detox-body">
                 <div class="detox-item-top">
-                  <span class="detox-label"><strong>8 год</strong> · Падіння вільного нікотину в плазмі на 93%</span>
+                  <span class="detox-label"><strong>8 год</strong> · Падіння нікотину в плазмі на&nbsp;93%</span>
                   <span class="detox-pct-group">
                     <span id="detoxVal-8h" class="detox-pct">0%</span>
                     <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -250,7 +250,7 @@
               <span class="detox-dot" aria-hidden="true"></span>
               <div class="detox-body">
                 <div class="detox-item-top">
-                  <span class="detox-label"><strong>72 год</strong> · Кров 100% без нікотину, пік ломки позаду</span>
+                  <span class="detox-label"><strong>72 год</strong> · 100% вихід нікотину, пік ломки позаду</span>
                   <span class="detox-pct-group">
                     <span id="detoxVal-72h" class="detox-pct">0%</span>
                     <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -280,7 +280,7 @@
               <span class="detox-dot" aria-hidden="true"></span>
               <div class="detox-body">
                 <div class="detox-item-top">
-                  <span class="detox-label"><strong>6 тижнів</strong> · Нормалізація рецепторів мозку некурця</span>
+                  <span class="detox-label"><strong>6 тижнів</strong> · Рецептори мозку на рівні некурця</span>
                   <span class="detox-pct-group">
                     <span id="detoxVal-42d" class="detox-pct">0%</span>
                     <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -334,7 +334,7 @@
           <div id="insightsSection" class="insights-box">
             <div class="insights-dual-row">
               <div class="insight-pill-card">
-                <span id="insightsTitle" class="insights-label">Пікове вікно куріння</span>
+                <span id="insightsTitle" class="insights-label">Пікове вікно (30 дн)</span>
                 <span id="peakHourValue" class="insights-peak">Збираємо дані</span>
               </div>
               <div class="insight-pill-card">
@@ -344,8 +344,13 @@
                 </div>
               </div>
             </div>
-            <div id="activityHeatmap" class="heatmap-strip"></div>
-            <div id="heatmapLabels" class="heatmap-labels"></div>
+            <div class="heatmap-aligned-block">
+              <div class="heatmap-row-line">
+                <span id="heatmapScopeTag" class="heatmap-scope-tag">30д</span>
+                <div id="activityHeatmap" class="heatmap-strip"></div>
+              </div>
+              <div id="heatmapLabels" class="heatmap-labels"></div>
+            </div>
           </div>
         </div>
       </section>

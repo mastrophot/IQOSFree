@@ -10,7 +10,7 @@ import {
   formatMoney,
   formatExactTargetDateUk,
 } from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=25";
+import { renderSmokeChart } from "./charts.js?v=28";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -861,6 +861,7 @@ function cacheDom() {
   dom.topTriggerValue = document.getElementById("topTriggerValue");
   dom.activityHeatmap = document.getElementById("activityHeatmap");
   dom.heatmapLabels = document.getElementById("heatmapLabels");
+  dom.heatmapScopeTag = document.getElementById("heatmapScopeTag");
 
   dom.onboardingModal = document.getElementById("onboardingModal");
   dom.onboardModePrep = document.getElementById("onboardModePrep");
@@ -1320,10 +1321,10 @@ function renderFullDashboard() {
     dom.smokedTodayValue.classList.toggle("val-bad", overBy > 0);
     dom.smokedTodayValue.classList.toggle("val-good", overBy === 0);
     dom.smokedTodayPlanned.textContent = !prepMeta.hasFirstStick
-      ? `Запас на 1-шу зміну: ${effectiveDailyLimit} шт`
+      ? `Запас 1-ї зміни: ${effectiveDailyLimit}\u00A0шт`
       : overBy > 0
-        ? `Перебір ліміту (${effectiveDailyLimit} шт): +${overBy}`
-        : `Вільний запас до сну: ${freeReserve} із ${effectiveDailyLimit} шт`;
+        ? `Перебір ліміту (${effectiveDailyLimit}\u00A0шт): +${overBy}`
+        : `Запас до сну: ${freeReserve} із ${effectiveDailyLimit}\u00A0шт`;
   }
 
   renderShiftQuotaSegments(isQuit, shiftInfo, effectiveDailyLimit, now);
@@ -1430,9 +1431,10 @@ function renderInsightsAndTriggers(now) {
   }
 
   if (currentChartPeriod === "day") {
-    dom.insightsTitle.textContent = "Пікове вікно куріння";
+    dom.insightsTitle.textContent = "Пікове вікно (30 дн)";
+    if (dom.heatmapScopeTag) dom.heatmapScopeTag.textContent = "30д";
     buckets = new Array(24).fill(0);
-    axisLabels = ["00:00", "06:00", "12:00", "18:00", "23:59"];
+    axisLabels = ["00", "06", "12", "18", "23"];
 
     for (const ev of events) {
       if (ev.timestamp >= cutoff30d) {
@@ -1453,7 +1455,8 @@ function renderInsightsAndTriggers(now) {
       peakText = `${String(bestHour).padStart(2, "0")}:00–${String(bestHour + 3).padStart(2, "0")}:00`;
     }
   } else if (currentChartPeriod === "week") {
-    dom.insightsTitle.textContent = "Найважчий день";
+    dom.insightsTitle.textContent = "Піковий день (90 дн)";
+    if (dom.heatmapScopeTag) dom.heatmapScopeTag.textContent = "90д";
     const rawDays = new Array(7).fill(0);
     const cutoff90d = now - 90 * 86400000;
     for (const ev of events) {
@@ -1471,6 +1474,7 @@ function renderInsightsAndTriggers(now) {
     }
   } else {
     dom.insightsTitle.textContent = "Піковий місяць";
+    if (dom.heatmapScopeTag) dom.heatmapScopeTag.textContent = "Рік";
     buckets = new Array(12).fill(0);
     const months = ["Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру"];
     axisLabels = ["Січ", "Кві", "Лип", "Жов", "Гру"];
