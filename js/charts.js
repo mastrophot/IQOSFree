@@ -181,39 +181,116 @@ function drawRoundedRect(ctx, x, y, w, h, radii) {
   ctx.fill();
 }
 
-function drawLollipopStem(ctx, cx, baseY, yTop, yPrimaryTop, isAlert, isHourly, isHovered) {
-  const x = Math.round(cx) + 0.5;
-  ctx.lineWidth = isHourly ? 2 : 2.5;
-  ctx.lineCap = "round";
+function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
+  if (!slots || slots.length === 0) return;
 
-  if (yPrimaryTop < baseY) {
-    ctx.strokeStyle = "rgba(52, 211, 153, 0.78)";
+  // 1. Primary (green) stepped area fill
+  ctx.beginPath();
+  ctx.moveTo(slots[0].x1, baseY);
+  for (const s of slots) {
+    ctx.lineTo(s.x1, s.yPrimary);
+    ctx.lineTo(s.x2, s.yPrimary);
+  }
+  ctx.lineTo(slots[slots.length - 1].x2, baseY);
+  ctx.closePath();
+
+  const gradGreen = ctx.createLinearGradient(0, padTop, 0, baseY);
+  gradGreen.addColorStop(0, "rgba(16, 185, 129, 0.34)");
+  gradGreen.addColorStop(1, "rgba(16, 185, 129, 0.05)");
+  ctx.fillStyle = gradGreen;
+  ctx.fill();
+
+  // 2. Stacked alert (red) stepped band between yPrimary and yTop
+  const hasAnyAlert = slots.some((s) => s.yTop < s.yPrimary - 0.1);
+  if (hasAnyAlert) {
     ctx.beginPath();
-    ctx.moveTo(x, baseY);
-    ctx.lineTo(x, yPrimaryTop);
+    ctx.moveTo(slots[0].x1, slots[0].yTop);
+    for (const s of slots) {
+      ctx.lineTo(s.x1, s.yTop);
+      ctx.lineTo(s.x2, s.yTop);
+    }
+    for (let i = slots.length - 1; i >= 0; i--) {
+      ctx.lineTo(slots[i].x2, slots[i].yPrimary);
+      ctx.lineTo(slots[i].x1, slots[i].yPrimary);
+    }
+    ctx.closePath();
+
+    const gradRed = ctx.createLinearGradient(0, padTop, 0, baseY);
+    gradRed.addColorStop(0, "rgba(239, 68, 68, 0.42)");
+    gradRed.addColorStop(1, "rgba(239, 68, 68, 0.14)");
+    ctx.fillStyle = gradRed;
+    ctx.fill();
+  }
+
+  // 3. Crisp stepped top contour lines (green for normal boundary, red for alert top)
+  ctx.lineWidth = 1.8;
+  ctx.lineJoin = "miter";
+  ctx.lineCap = "butt";
+
+  // Green stepped contour
+  ctx.beginPath();
+  let greenOpen = false;
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (s.yPrimary < baseY - 0.1) {
+      if (!greenOpen) {
+        ctx.moveTo(s.x1, baseY);
+        ctx.lineTo(s.x1, s.yPrimary);
+        greenOpen = true;
+      } else {
+        ctx.lineTo(s.x1, s.yPrimary);
+      }
+      ctx.lineTo(s.x2, s.yPrimary);
+    } else if (greenOpen) {
+      ctx.lineTo(s.x1, baseY);
+      greenOpen = false;
+    }
+  }
+  if (greenOpen) {
+    ctx.lineTo(slots[slots.length - 1].x2, baseY);
+  }
+  ctx.strokeStyle = "#34d399";
+  ctx.stroke();
+
+  // Red stepped contour over alert segments
+  if (hasAnyAlert) {
+    ctx.beginPath();
+    let redOpen = false;
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      if (s.yTop < s.yPrimary - 0.1) {
+        if (!redOpen) {
+          ctx.moveTo(s.x1, s.yPrimary);
+          ctx.lineTo(s.x1, s.yTop);
+          redOpen = true;
+        } else {
+          ctx.lineTo(s.x1, s.yTop);
+        }
+        ctx.lineTo(s.x2, s.yTop);
+      } else if (redOpen) {
+        ctx.lineTo(s.x1, slots[i - 1].yPrimary);
+        redOpen = false;
+      }
+    }
+    if (redOpen) {
+      ctx.lineTo(slots[slots.length - 1].x2, slots[slots.length - 1].yPrimary);
+    }
+    ctx.strokeStyle = "#f87171";
     ctx.stroke();
   }
 
-  if (isAlert && yTop < yPrimaryTop) {
-    ctx.strokeStyle = "rgba(248, 113, 113, 0.86)";
-    ctx.beginPath();
-    ctx.moveTo(x, yPrimaryTop);
-    ctx.lineTo(x, yTop);
-    ctx.stroke();
+  // 4. Subtle hover top marker on active slot
+  if (hoverIndex !== null && hoverIndex >= 0) {
+    const active = slots.find((s) => s.idx === hoverIndex);
+    if (active && active.yTop < baseY - 0.1) {
+      ctx.strokeStyle = active.yTop < active.yPrimary - 0.1 ? "#fca5a5" : "#6ee7b7";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(active.x1, active.yTop);
+      ctx.lineTo(active.x2, active.yTop);
+      ctx.stroke();
+    }
   }
-
-  const baseR = isHourly ? 3.5 : 4.5;
-  const r = isHovered ? baseR + 1.3 : baseR;
-
-  ctx.beginPath();
-  ctx.arc(x, yTop, r + 2.4, 0, Math.PI * 2);
-  ctx.fillStyle = isAlert ? "rgba(239, 68, 68, 0.24)" : "rgba(52, 211, 153, 0.18)";
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(x, yTop, r, 0, Math.PI * 2);
-  ctx.fillStyle = isAlert ? "#f87171" : "#34d399";
-  ctx.fill();
 }
 
 function paintChart() {
@@ -347,9 +424,12 @@ function paintChart() {
 
   let hasAnyData = false;
   const baseY = padTop + plotH;
+  const stepSlots = [];
 
   for (let i = 0; i < count; i++) {
-    const centerX = padLeft + i * slotW + slotW / 2;
+    const x1 = padLeft + i * slotW;
+    const x2 = x1 + slotW;
+    const centerX = x1 + slotW / 2;
 
     const xTickFont = isHourly
       ? Math.min(isWide ? 11 : 8.5, Math.max(7.2, slotW * 0.66))
@@ -364,32 +444,36 @@ function paintChart() {
 
     const slotLimit =
       Array.isArray(limitValues) && limitValues[i] != null ? limitValues[i] : limitValue;
-    const isHov = hoverIndex === i;
+
+    let primaryVal = 0;
+    let totalVal = 0;
 
     if (mode === "money") {
       const val = Math.max(0, moneyVals[i]);
-      if (val <= 0) continue;
-      hasAnyData = true;
-      const yTop = baseY - (Math.min(yMax, val) / yMax) * plotH;
+      totalVal = val;
       const over = !isSavingsMoneyMode && period === "week" && slotLimit > 0 && val > slotLimit + 1e-6;
-      drawLollipopStem(ctx, centerX, baseY, yTop, over ? baseY : yTop, over, isHourly, isHov);
+      primaryVal = over ? 0 : val;
     } else if (mode === "intervals") {
       const ivVal = avgIntervalsMin[i];
-      if (ivVal <= 0) continue;
-      hasAnyData = true;
-      const yTop = baseY - (Math.min(yMax, ivVal) / yMax) * plotH;
-      const missed = ivVal < (targetIntervalMin || 45);
-      drawLollipopStem(ctx, centerX, baseY, yTop, missed ? baseY : yTop, missed, isHourly, isHov);
+      totalVal = ivVal;
+      const missed = ivVal > 0 && ivVal < (targetIntervalMin || 45);
+      primaryVal = missed ? 0 : ivVal;
     } else {
       const regV = regularCounts[i];
       const emV = emergencyCounts[i];
-      const totalSmoke = regV + emV;
-      if (totalSmoke <= 0) continue;
-      hasAnyData = true;
-      const yTop = baseY - (Math.min(yMax, totalSmoke) / yMax) * plotH;
-      const yReg = baseY - (Math.min(yMax, regV) / yMax) * plotH;
-      drawLollipopStem(ctx, centerX, baseY, yTop, yReg, emV > 0, isHourly, isHov);
+      primaryVal = regV;
+      totalVal = regV + emV;
     }
+
+    if (totalVal > 0) hasAnyData = true;
+
+    const yPrimary = baseY - (Math.min(yMax, primaryVal) / yMax) * plotH;
+    const yTop = baseY - (Math.min(yMax, totalVal) / yMax) * plotH;
+    stepSlots.push({ x1, x2, yPrimary, yTop, idx: i });
+  }
+
+  if (hasAnyData) {
+    drawStackedStepArea(ctx, stepSlots, baseY, padTop, hoverIndex);
   }
 
   // Reference line: Target Interval on intervals view, or Daily Limit on week sticks/money view
