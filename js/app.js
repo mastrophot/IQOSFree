@@ -10,7 +10,7 @@ import {
   formatMoney,
   formatExactTargetDateUk,
 } from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=33";
+import { renderSmokeChart } from "./charts.js?v=34";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -453,7 +453,9 @@ export function evaluateAdaptiveStepProgression(smokeHistory, anchorStart, now, 
       ev++;
       if (sticks[j].type === "regular") reg++;
     }
-    const passed = ev === 0 || reg / ev >= PLATEAU_ADHERENCE_MIN;
+    // Stub session with 0 evaluated pauses (e.g. 1 starter stick right before sleep) does not advance a step
+    if (ev === 0) continue;
+    const passed = reg / ev >= PLATEAU_ADHERENCE_MIN;
     if (passed) {
       advancedSteps++;
       if (sIdx === completedCount - 1) isPlateauToday = false;
