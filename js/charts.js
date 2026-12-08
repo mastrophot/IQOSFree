@@ -181,20 +181,71 @@ function drawRoundedRect(ctx, x, y, w, h, radii) {
   ctx.fill();
 }
 
+function traceMonotoneCubic(ctx, pts) {
+  const n = pts.length;
+  if (n === 0) return;
+  ctx.moveTo(pts[0].x, pts[0].y);
+  if (n === 1) return;
+  if (n === 2) {
+    ctx.lineTo(pts[1].x, pts[1].y);
+    return;
+  }
+
+  // Fritsch-Carlson monotone cubic Hermite spline (passes through 100% of points with zero overshoot)
+  const dx = new Array(n - 1);
+  const dy = new Array(n - 1);
+  const m = new Array(n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    dx[i] = pts[i + 1].x - pts[i].x;
+    dy[i] = pts[i + 1].y - pts[i].y;
+    m[i] = dx[i] !== 0 ? dy[i] / dx[i] : 0;
+  }
+
+  const tangents = new Array(n);
+  tangents[0] = m[0];
+  tangents[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (m[i - 1] * m[i] <= 0) {
+      tangents[i] = 0;
+    } else {
+      tangents[i] = (m[i - 1] + m[i]) / 2;
+    }
+  }
+
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) {
+      tangents[i] = 0;
+      tangents[i + 1] = 0;
+    } else {
+      const a = tangents[i] / m[i];
+      const b = tangents[i + 1] / m[i];
+      const h = Math.hypot(a, b);
+      if (h > 3) {
+        const scale = 3 / h;
+        tangents[i] = scale * a * m[i];
+        tangents[i + 1] = scale * b * m[i];
+      }
+    }
+  }
+
+  for (let i = 0; i < n - 1; i++) {
+    const step = dx[i] / 3;
+    const cp1x = pts[i].x + step;
+    const cp1y = pts[i].y + tangents[i] * step;
+    const cp2x = pts[i + 1].x - step;
+    const cp2y = pts[i + 1].y - tangents[i + 1] * step;
+    ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, pts[i + 1].x, pts[i + 1].y);
+  }
+}
+
 function drawSplineSegment(ctx, pts, baseY, padTop, isHourly, hoverIndex) {
   if (!pts || pts.length === 0) return;
 
   if (pts.length >= 2) {
     ctx.beginPath();
-    ctx.moveTo(pts[0].x, baseY);
-    ctx.lineTo(pts[0].x, pts[0].y);
-    for (let i = 0; i < pts.length - 1; i++) {
-      const mx = (pts[i].x + pts[i + 1].x) / 2;
-      const my = (pts[i].y + pts[i + 1].y) / 2;
-      ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
-    }
-    ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+    traceMonotoneCubic(ctx, pts);
     ctx.lineTo(pts[pts.length - 1].x, baseY);
+    ctx.lineTo(pts[0].x, baseY);
     ctx.closePath();
 
     const grad = ctx.createLinearGradient(0, padTop, 0, baseY);
@@ -204,13 +255,7 @@ function drawSplineSegment(ctx, pts, baseY, padTop, isHourly, hoverIndex) {
     ctx.fill();
 
     ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 0; i < pts.length - 1; i++) {
-      const mx = (pts[i].x + pts[i + 1].x) / 2;
-      const my = (pts[i].y + pts[i + 1].y) / 2;
-      ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
-    }
-    ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+    traceMonotoneCubic(ctx, pts);
     ctx.strokeStyle = "#34d399";
     ctx.lineWidth = 2;
     ctx.lineJoin = "round";
@@ -221,13 +266,13 @@ function drawSplineSegment(ctx, pts, baseY, padTop, isHourly, hoverIndex) {
   for (const p of pts) {
     if (p.val <= 0) continue;
     const isHov = hoverIndex === p.idx;
-    const baseR = isHourly ? (p.isAlert ? 3.3 : 2.5) : (p.isAlert ? 4.2 : 3.4);
+    const baseR = isHourly ? (p.isAlert ? 3.2 : 2.3) : (p.isAlert ? 4.0 : 3.2);
     const r = isHov ? baseR + 1.4 : baseR;
 
     if (p.isAlert || isHov) {
       ctx.beginPath();
-      ctx.arc(p.x, p.y, r + 2.6, 0, Math.PI * 2);
-      ctx.fillStyle = p.isAlert ? "rgba(239, 68, 68, 0.24)" : "rgba(52, 211, 153, 0.24)";
+      ctx.arc(p.x, p.y, r + 2.4, 0, Math.PI * 2);
+      ctx.fillStyle = p.isAlert ? "rgba(239, 68, 68, 0.26)" : "rgba(52, 211, 153, 0.26)";
       ctx.fill();
     }
 
