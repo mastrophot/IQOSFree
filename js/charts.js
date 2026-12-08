@@ -339,8 +339,8 @@ function paintChart() {
   const isHourly = count > 12;
   const slotW = plotW / count;
   const barW = isHourly
-    ? Math.min(isWide ? 20 : 12, Math.max(5, Math.floor(slotW * 0.68)))
-    : Math.min(isWide ? 34 : 24, Math.max(10, Math.floor(slotW * 0.5)));
+    ? Math.min(isWide ? 14 : 9, Math.max(4, Math.floor(slotW * 0.58)))
+    : Math.min(isWide ? 20 : 14, Math.max(8, Math.floor(slotW * 0.34)));
   chartState.geometry = { padLeft, padTop, plotW, plotH, slotW };
 
   if (hoverIndex !== null && hoverIndex >= 0 && hoverIndex < count) {
@@ -367,7 +367,7 @@ function paintChart() {
     ctx.textAlign = "center";
     ctx.fillText(labels[i], centerX, padTop + plotH + (isWide ? 18 : 13));
 
-    const barRadius = isHourly ? 3 : 5;
+    const barRadius = barW / 2;
     const slotLimit =
       Array.isArray(limitValues) && limitValues[i] != null ? limitValues[i] : limitValue;
 
@@ -380,11 +380,11 @@ function paintChart() {
       const over = !isSavingsMoneyMode && period === "week" && slotLimit > 0 && val > slotLimit + 1e-6;
       const grad = ctx.createLinearGradient(0, y, 0, padTop + plotH);
       if (over) {
-        grad.addColorStop(0, "#f87171");
-        grad.addColorStop(1, "rgba(220, 38, 38, 0.58)");
+        grad.addColorStop(0, "#fb7185");
+        grad.addColorStop(1, "rgba(225, 29, 72, 0.72)");
       } else {
         grad.addColorStop(0, "#34d399");
-        grad.addColorStop(1, "rgba(5, 150, 105, 0.52)");
+        grad.addColorStop(1, "rgba(16, 185, 129, 0.72)");
       }
       ctx.fillStyle = grad;
       traceTopRoundedBar(ctx, barX, y, barW, h, barRadius);
@@ -399,10 +399,10 @@ function paintChart() {
       const grad = ctx.createLinearGradient(0, y, 0, padTop + plotH);
       if (hitTarget) {
         grad.addColorStop(0, "#34d399");
-        grad.addColorStop(1, "rgba(5, 150, 105, 0.52)");
+        grad.addColorStop(1, "rgba(16, 185, 129, 0.72)");
       } else {
-        grad.addColorStop(0, "#22d3ee");
-        grad.addColorStop(1, "rgba(8, 145, 178, 0.52)");
+        grad.addColorStop(0, "#38bdf8");
+        grad.addColorStop(1, "rgba(14, 165, 233, 0.72)");
       }
       ctx.fillStyle = grad;
       traceTopRoundedBar(ctx, barX, y, barW, h, barRadius);
@@ -416,42 +416,19 @@ function paintChart() {
 
       const totalH = Math.max(3, (totalSmoke / yMax) * plotH);
       const yTop = padTop + plotH - totalH;
-      const emH = emV > 0 ? Math.max(2.5, (emV / totalSmoke) * totalH) : 0;
-      const regH = Math.max(0, totalH - emH);
       const overLimit = period === "week" && slotLimit > 0 && totalSmoke > slotLimit + 1e-6;
 
-      ctx.save();
+      const grad = ctx.createLinearGradient(0, yTop, 0, padTop + plotH);
+      if (overLimit) {
+        grad.addColorStop(0, "#fbbf24");
+        grad.addColorStop(1, "rgba(245, 158, 11, 0.74)");
+      } else {
+        grad.addColorStop(0, "#34d399");
+        grad.addColorStop(1, "rgba(16, 185, 129, 0.72)");
+      }
+      ctx.fillStyle = grad;
       traceTopRoundedBar(ctx, barX, yTop, barW, totalH, barRadius);
-      ctx.clip();
-
-      if (regH > 0) {
-        const yReg = padTop + plotH - regH;
-        const gradReg = ctx.createLinearGradient(0, yReg, 0, padTop + plotH);
-        if (overLimit) {
-          gradReg.addColorStop(0, "#fbbf24");
-          gradReg.addColorStop(1, "rgba(217, 119, 6, 0.62)");
-        } else {
-          gradReg.addColorStop(0, "#34d399");
-          gradReg.addColorStop(1, "rgba(5, 150, 105, 0.52)");
-        }
-        ctx.fillStyle = gradReg;
-        ctx.fillRect(barX, yReg, barW, regH);
-      }
-
-      if (emH > 0) {
-        const gradEm = ctx.createLinearGradient(0, yTop, 0, yTop + emH);
-        gradEm.addColorStop(0, "#f87171");
-        gradEm.addColorStop(1, "#dc2626");
-        ctx.fillStyle = gradEm;
-        ctx.fillRect(barX, yTop, barW, emH);
-
-        if (regH > 0) {
-          ctx.fillStyle = "#090d14";
-          ctx.fillRect(barX, Math.round(yTop + emH) - 1, barW, 1.5);
-        }
-      }
-
-      ctx.restore();
+      ctx.fill();
     }
   }
 

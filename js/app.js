@@ -10,7 +10,7 @@ import {
   formatMoney,
   formatExactTargetDateUk,
 } from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=32";
+import { renderSmokeChart } from "./charts.js?v=33";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -1570,7 +1570,8 @@ function renderFullDashboard() {
         weeklyLimits.push(null);
       } else {
         const refTs = i === 0 ? now : Math.min(now, dayEnd - 1);
-        const dayMeta = getPrepStepMeta(appData, refTs);
+        const histUpToDay = appData.smokeHistory.filter((s) => s.timestamp <= refTs);
+        const dayMeta = getPrepStepMeta({ ...appData, smokeHistory: histUpToDay }, refTs);
         weeklyLimits.push(dayMeta.dailyLimit);
       }
     }
