@@ -416,36 +416,36 @@ function paintChart() {
 
       const totalH = Math.max(3, (totalSmoke / yMax) * plotH);
       const yTop = padTop + plotH - totalH;
-      const overLimit = period === "week" && slotLimit > 0 && totalSmoke > slotLimit + 1e-6;
-      const lowAdherence = emV > 0 && regV / totalSmoke < 0.6;
+      const emH = emV > 0 ? Math.max(2.5, (emV / totalSmoke) * totalH) : 0;
+      const regH = Math.max(0, totalH - emH);
 
-      let topCol = "#34d399";
-      let botCol = "rgba(16, 185, 129, 0.72)";
+      ctx.save();
+      traceTopRoundedBar(ctx, barX, yTop, barW, totalH, barRadius);
+      ctx.clip();
 
-      if (period === "day") {
-        if (emV > 0 && regV === 0) {
-          topCol = "#f87171";
-          botCol = "rgba(220, 38, 38, 0.74)";
-        } else if (emV > 0) {
-          topCol = "#fbbf24";
-          botCol = "rgba(245, 158, 11, 0.74)";
-        }
-      } else {
-        if (overLimit && lowAdherence) {
-          topCol = "#f87171";
-          botCol = "rgba(220, 38, 38, 0.74)";
-        } else if (overLimit || lowAdherence) {
-          topCol = "#fbbf24";
-          botCol = "rgba(245, 158, 11, 0.74)";
+      if (regH > 0) {
+        const yReg = padTop + plotH - regH;
+        const gradReg = ctx.createLinearGradient(0, yReg, 0, padTop + plotH);
+        gradReg.addColorStop(0, "#34d399");
+        gradReg.addColorStop(1, "rgba(16, 185, 129, 0.72)");
+        ctx.fillStyle = gradReg;
+        ctx.fillRect(barX, yReg, barW, regH);
+      }
+
+      if (emH > 0) {
+        const gradEm = ctx.createLinearGradient(0, yTop, 0, yTop + emH);
+        gradEm.addColorStop(0, "#f87171");
+        gradEm.addColorStop(1, "#dc2626");
+        ctx.fillStyle = gradEm;
+        ctx.fillRect(barX, yTop, barW, emH);
+
+        if (regH > 0) {
+          ctx.fillStyle = "#090d14";
+          ctx.fillRect(barX, Math.round(yTop + emH) - 1, barW, 1.5);
         }
       }
 
-      const grad = ctx.createLinearGradient(0, yTop, 0, padTop + plotH);
-      grad.addColorStop(0, topCol);
-      grad.addColorStop(1, botCol);
-      ctx.fillStyle = grad;
-      traceTopRoundedBar(ctx, barX, yTop, barW, totalH, barRadius);
-      ctx.fill();
+      ctx.restore();
     }
   }
 
