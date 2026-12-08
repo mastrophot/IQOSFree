@@ -1562,15 +1562,16 @@ function renderFullDashboard() {
   } else {
     const freeReserve = Math.max(0, effectiveDailyLimit - shiftInfo.smokedInCurrentShift);
     const overBy = Math.max(0, shiftInfo.smokedInCurrentShift - effectiveDailyLimit);
-    dom.smokedTodayLabel.textContent = "За поточну сесію";
-    dom.smokedTodayValue.textContent = `${shiftInfo.smokedInCurrentShift} ${getStickPluralForm(shiftInfo.smokedInCurrentShift)}`;
+    dom.smokedTodayLabel.textContent = "Залишок на сесію";
+    dom.smokedTodayValue.textContent =
+      overBy > 0
+        ? `+${overBy} перебір`
+        : `${freeReserve} ${getStickPluralForm(freeReserve)}`;
     dom.smokedTodayValue.classList.toggle("val-bad", overBy > 0);
     dom.smokedTodayValue.classList.toggle("val-good", overBy === 0);
     dom.smokedTodayPlanned.textContent = !prepMeta.hasFirstStick
-      ? `Запас 1-ї сесії: ${effectiveDailyLimit}\u00A0шт`
-      : overBy > 0
-        ? `Перебір ліміту (${effectiveDailyLimit}\u00A0шт): +${overBy}`
-        : `Запас до сну: ${freeReserve} із ${effectiveDailyLimit}\u00A0шт`;
+      ? `Викурено: 0 із ${effectiveDailyLimit}\u00A0шт`
+      : `Викурено: ${shiftInfo.smokedInCurrentShift} із ${effectiveDailyLimit}\u00A0шт`;
   }
 
   renderShiftQuotaSegments(isQuit, shiftInfo, effectiveDailyLimit, now);
