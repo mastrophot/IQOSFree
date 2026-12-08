@@ -1274,7 +1274,7 @@ body.is-bg-paused .lungs-breathe-wrap {
   border-top: 1px solid var(--border-divider);
 }
 
-.insights-rhythm-block {
+.insights-section-block + .insights-section-block {
   margin-top: 14px;
 }
 
