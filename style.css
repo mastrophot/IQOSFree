@@ -1278,6 +1278,28 @@ body.is-bg-paused .lungs-breathe-wrap {
   margin-top: 14px;
 }
 
+.insights-rhythm-block.is-fused-hourly {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0;
+  border-top: none;
+  margin-top: -6px;
+}
+
+.insights-rhythm-block.is-fused-hourly .heatmap-strip {
+  order: 1;
+  padding-left: var(--chart-pad-left, 32px);
+  padding-right: var(--chart-pad-right, 10px);
+  gap: 2px;
+  height: 14px;
+}
+
+.insights-rhythm-block.is-fused-hourly .insights-block-head {
+  order: 2;
+  margin-top: 8px;
+  margin-bottom: 0;
+}
+
 .insights-block-head {
   display: flex;
   align-items: baseline;

@@ -10,7 +10,7 @@ import {
   formatMoney,
   formatExactTargetDateUk,
 } from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=38";
+import { renderSmokeChart } from "./charts.js?v=39";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -1871,6 +1871,13 @@ function renderInsightsAndTriggers(now, shiftInfo) {
   }
   dom.activityHeatmap.replaceChildren(frag);
 
+  const isAlignedHourly = currentChartPeriod === "day" && axisLabels.length === 24;
+  const rhythmBlock = dom.activityHeatmap.closest(".insights-rhythm-block");
+  if (rhythmBlock) {
+    rhythmBlock.classList.toggle("is-fused-hourly", isAlignedHourly);
+  }
+
+  dom.heatmapLabels.classList.toggle("hidden", isAlignedHourly);
   dom.heatmapLabels.classList.toggle("is-dense-24", axisLabels.length === 24);
   dom.heatmapLabels.classList.toggle("is-dense-12", axisLabels.length === 12);
   const labelFrag = document.createDocumentFragment();

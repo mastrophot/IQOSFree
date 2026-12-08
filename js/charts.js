@@ -252,8 +252,14 @@ function paintChart() {
   let yMax;
   let steps = 4;
   if (mode === "sticks" && period === "day") {
-    yMax = Math.max(1, Math.ceil(dataMax));
-    steps = Math.min(4, yMax);
+    const ceilMax = Math.max(1, Math.ceil(dataMax));
+    if (ceilMax <= 4) {
+      yMax = ceilMax;
+      steps = ceilMax;
+    } else {
+      yMax = Math.ceil(ceilMax / 4) * 4;
+      steps = 4;
+    }
   } else {
     yMax = niceCeiling(dataMax * 1.12, mode);
   }
