@@ -35,7 +35,7 @@
     />
 
     <link rel="stylesheet" href="style.css?v=42" />
-    <script type="module" src="js/app.js?v=55"></script>
+    <script type="module" src="js/app.js?v=56"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -338,14 +338,14 @@
               </div>
 
               <div class="seg-group" role="group" aria-label="Період графіка">
-                <button type="button" data-period="day" class="seg-btn stats-tab active">Сесія</button>
+                <button type="button" data-period="day" class="seg-btn stats-tab active">Доба</button>
                 <button type="button" data-period="week" class="seg-btn stats-tab">Тиж</button>
                 <button type="button" data-period="all" class="seg-btn stats-tab">6 міс</button>
               </div>
             </div>
 
             <div class="stats-summary-strip" aria-live="polite">
-              <span id="statsPeriodTag" class="stats-period-tag">Сесія:</span>
+              <span id="statsPeriodTag" class="stats-period-tag">Весь час:</span>
               <span>Стіків <strong id="totalSmokesAllTime">0</strong></span>
               <span>Пауза <strong id="avgPausePeriod">—</strong></span>
               <span>Вчасно <strong id="onScheduleRateVal" class="text-cyan">—</strong></span>
@@ -359,7 +359,7 @@
           <div id="insightsSection" class="insights-box">
             <div class="insights-section-block">
               <div class="insights-block-head">
-                <span id="topTriggerLabel" class="insights-subhead">Причини за сесію</span>
+                <span id="topTriggerLabel" class="insights-subhead">Причини за весь час</span>
                 <span id="topTriggerMeta" class="insights-meta"></span>
               </div>
               <div id="topTriggerValue" class="trigger-stat-list">

@@ -10,7 +10,7 @@ import {
   formatMoney,
   formatExactTargetDateUk,
 } from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=37";
+import { renderSmokeChart } from "./charts.js?v=38";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -1588,8 +1588,8 @@ function renderFullDashboard() {
   let periodTag = "Весь час:";
 
   if (currentChartPeriod === "day") {
-    periodCutoff = sessionStartTs;
-    periodTag = "Сесія:";
+    periodCutoff = 0;
+    periodTag = "Весь час:";
   } else if (currentChartPeriod === "week") {
     periodCutoff = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - 6).getTime();
     periodTag = "7 днів:";
@@ -1677,15 +1677,8 @@ function renderInsightsAndTriggers(now, shiftInfo) {
   let triggerHeading = "Причини за весь час";
 
   if (currentChartPeriod === "day") {
-    const hasSessionSmokes =
-      shiftInfo && !shiftInfo.willNextStickBeWakeUp && events.some((ev) => ev.timestamp >= sessionStartTs);
-    if (hasSessionSmokes) {
-      triggerCutoff = sessionStartTs;
-      triggerHeading = "Причини за сесію";
-    } else {
-      triggerCutoff = 0;
-      triggerHeading = "Причини за весь час";
-    }
+    triggerCutoff = 0;
+    triggerHeading = "Причини за весь час";
   } else if (currentChartPeriod === "week") {
     triggerCutoff = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - 6).getTime();
     triggerHeading = "Причини за 7 днів";

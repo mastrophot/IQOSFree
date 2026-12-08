@@ -40,80 +40,27 @@ function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60
     }
   }
 
-  if (period === "day" && mode === "intervals") {
+  if (period === "day") {
     const slotGaps = Array.from({ length: 24 }, () => []);
     for (let i = 0; i < 24; i++) {
       const hh = String(i).padStart(2, "0");
       const endHh = i === 23 ? "24:00" : `${String(i + 1).padStart(2, "0")}:00`;
       labels.push(hh);
-      fullLabels.push(`${hh}:00–${endHh} (весь час)`);
+      fullLabels.push(`${hh}:00–${endHh}`);
       regularCounts.push(0);
       emergencyCounts.push(0);
       activeSlotFlags.push(true);
     }
+
+    for (const s of smokeHistory) {
+      const idx = Math.min(23, Math.max(0, new Date(s.timestamp).getHours()));
+      if (s.type === "emergency" || s.type === "slip") emergencyCounts[idx]++;
+      else regularCounts[idx]++;
+    }
+
     for (const iv of intervalEvents) {
       const idx = Math.min(23, Math.max(0, new Date(iv.timestamp).getHours()));
       slotGaps[idx].push(iv.gapMin);
-    }
-    for (let i = 0; i < 24; i++) {
-      const arr = slotGaps[i];
-      avgIntervalsMin.push(arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0);
-    }
-  } else if (period === "day") {
-    const isSleeping = Boolean(shiftInfo && shiftInfo.willNextStickBeWakeUp);
-    const sessionStartTs =
-      shiftInfo && !isSleeping && shiftInfo.currentShiftStartTs
-        ? shiftInfo.currentShiftStartTs
-        : new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-
-    const sessDate = new Date(sessionStartTs);
-    const crossesMidnight =
-      !isSleeping &&
-      (sessDate.getFullYear() !== now.getFullYear() ||
-        sessDate.getMonth() !== now.getMonth() ||
-        sessDate.getDate() !== now.getDate());
-
-    const axisStartMs = crossesMidnight
-      ? new Date(
-          sessDate.getFullYear(),
-          sessDate.getMonth(),
-          sessDate.getDate(),
-          sessDate.getHours(),
-          0,
-          0,
-          0
-        ).getTime()
-      : new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-
-    const slotGaps = Array.from({ length: 24 }, () => []);
-
-    for (let i = 0; i < 24; i++) {
-      const slotMs = axisStartMs + i * 3600000;
-      const h = new Date(slotMs).getHours();
-      const hh = String(h).padStart(2, "0");
-      const endHh = h === 23 ? "24:00" : `${String(h + 1).padStart(2, "0")}:00`;
-      labels.push(hh);
-      fullLabels.push(`${hh}:00–${endHh}`);
-      regularCounts.push(0);
-      emergencyCounts.push(0);
-      activeSlotFlags.push(slotMs <= nowMs);
-    }
-
-    if (!isSleeping) {
-      for (const s of smokeHistory) {
-        if (s.timestamp >= sessionStartTs) {
-          const idx = Math.min(23, Math.max(0, Math.floor((s.timestamp - axisStartMs) / 3600000)));
-          if (s.type === "emergency" || s.type === "slip") emergencyCounts[idx]++;
-          else regularCounts[idx]++;
-        }
-      }
-
-      for (const iv of intervalEvents) {
-        if (iv.startTs >= sessionStartTs) {
-          const idx = Math.min(23, Math.max(0, Math.floor((iv.timestamp - axisStartMs) / 3600000)));
-          slotGaps[idx].push(iv.gapMin);
-        }
-      }
     }
 
     for (let i = 0; i < 24; i++) {
