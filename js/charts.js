@@ -8,7 +8,7 @@ let chartState = null;
 let resizeObserver = null;
 let activeCanvas = null;
 
-function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60, shiftInfo = null) {
+function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60, shiftInfo = null, mode = "sticks") {
   const now = new Date();
   const nowMs = now.getTime();
   const labels = [];
@@ -40,7 +40,26 @@ function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60
     }
   }
 
-  if (period === "day") {
+  if (period === "day" && mode === "intervals") {
+    const slotGaps = Array.from({ length: 24 }, () => []);
+    for (let i = 0; i < 24; i++) {
+      const hh = String(i).padStart(2, "0");
+      const endHh = i === 23 ? "24:00" : `${String(i + 1).padStart(2, "0")}:00`;
+      labels.push(hh);
+      fullLabels.push(`${hh}:00–${endHh} (весь час)`);
+      regularCounts.push(0);
+      emergencyCounts.push(0);
+      activeSlotFlags.push(true);
+    }
+    for (const iv of intervalEvents) {
+      const idx = Math.min(23, Math.max(0, new Date(iv.timestamp).getHours()));
+      slotGaps[idx].push(iv.gapMin);
+    }
+    for (let i = 0; i < 24; i++) {
+      const arr = slotGaps[i];
+      avgIntervalsMin.push(arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0);
+    }
+  } else if (period === "day") {
     const isSleeping = Boolean(shiftInfo && shiftInfo.willNextStickBeWakeUp);
     const sessionStartTs =
       shiftInfo && !isSleeping && shiftInfo.currentShiftStartTs
@@ -670,7 +689,8 @@ export function renderSmokeChart(
     period,
     appStartDate,
     targetIntervalMin,
-    shiftInfo
+    shiftInfo,
+    mode
   );
 
   const packSize = Number(settings.packSize) > 0 ? Number(settings.packSize) : 20;
