@@ -181,38 +181,60 @@ function drawRoundedRect(ctx, x, y, w, h, radii) {
   ctx.fill();
 }
 
-function drawSegmentedBar(ctx, x, baseY, w, totalH, plotH, primaryCount, alertCount, totalCount, isOneToOne, primaryCols, alertCols) {
-  const gap = 2;
-  let pitch;
-  let segH;
-  let totalBricks;
-  let alertBricks;
+function drawSplineSegment(ctx, pts, baseY, padTop, isHourly, hoverIndex) {
+  if (!pts || pts.length === 0) return;
 
-  if (isOneToOne && totalCount > 0) {
-    pitch = totalH / totalCount;
-    segH = Math.max(3, pitch - gap);
-    totalBricks = totalCount;
-    alertBricks = alertCount;
-  } else {
-    segH = 4;
-    pitch = segH + gap;
-    totalBricks = Math.max(1, Math.round(totalH / pitch));
-    if (alertCount > 0 && totalCount > 0) {
-      alertBricks = Math.min(totalBricks, Math.max(1, Math.round((alertCount / totalCount) * totalBricks)));
-    } else {
-      alertBricks = 0;
+  if (pts.length >= 2) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, baseY);
+    ctx.lineTo(pts[0].x, pts[0].y);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) / 2;
+      const my = (pts[i].y + pts[i + 1].y) / 2;
+      ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
     }
+    ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+    ctx.lineTo(pts[pts.length - 1].x, baseY);
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(0, padTop, 0, baseY);
+    grad.addColorStop(0, "rgba(16, 185, 129, 0.32)");
+    grad.addColorStop(1, "rgba(16, 185, 129, 0.01)");
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) / 2;
+      const my = (pts[i].y + pts[i + 1].y) / 2;
+      ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+    }
+    ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+    ctx.strokeStyle = "#34d399";
+    ctx.lineWidth = 2;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.stroke();
   }
 
-  const primaryBricks = Math.max(0, totalBricks - alertBricks);
-  const r = Math.min(1.8, segH / 2, w / 2);
+  for (const p of pts) {
+    if (p.val <= 0) continue;
+    const isHov = hoverIndex === p.idx;
+    const baseR = isHourly ? (p.isAlert ? 3.3 : 2.5) : (p.isAlert ? 4.2 : 3.4);
+    const r = isHov ? baseR + 1.4 : baseR;
 
-  for (let b = 0; b < totalBricks; b++) {
-    const isAlert = b >= primaryBricks;
-    const y = baseY - (b + 1) * pitch + gap * 0.5;
-    if (y + segH > baseY + 0.5) continue;
-    ctx.fillStyle = isAlert ? alertCols[1] : primaryCols[1];
-    drawRoundedRect(ctx, x, y, w, segH, r);
+    if (p.isAlert || isHov) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r + 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = p.isAlert ? "rgba(239, 68, 68, 0.24)" : "rgba(52, 211, 153, 0.24)";
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = p.isAlert ? "#f87171" : "#34d399";
+    ctx.fill();
   }
 }
 
@@ -346,10 +368,12 @@ function paintChart() {
   }
 
   let hasAnyData = false;
+  const baseY = padTop + plotH;
+  const segments = [];
+  let curSeg = [];
 
   for (let i = 0; i < count; i++) {
     const centerX = padLeft + i * slotW + slotW / 2;
-    const barX = Math.round(centerX - barW / 2);
 
     const xTickFont = isHourly
       ? Math.min(isWide ? 11 : 8.5, Math.max(7.2, slotW * 0.66))
@@ -362,36 +386,44 @@ function paintChart() {
     ctx.textAlign = "center";
     ctx.fillText(labels[i], centerX, padTop + plotH + (isWide ? 18 : 13));
 
-    const baseY = padTop + plotH;
     const slotLimit =
       Array.isArray(limitValues) && limitValues[i] != null ? limitValues[i] : limitValue;
-    const greenCols = ["#34d399", "#10b981"];
-    const redCols = ["#f87171", "#ef4444"];
+
+    let val = 0;
+    let isAlert = false;
+    let includePoint = true;
 
     if (mode === "money") {
-      const val = Math.max(0, moneyVals[i]);
-      if (val <= 0) continue;
-      hasAnyData = true;
-      const h = Math.max(4, (val / yMax) * plotH);
-      const over = !isSavingsMoneyMode && period === "week" && slotLimit > 0 && val > slotLimit + 1e-6;
-      drawSegmentedBar(ctx, barX, baseY, barW, h, plotH, over ? 0 : 1, over ? 1 : 0, 1, false, greenCols, redCols);
+      val = Math.max(0, moneyVals[i]);
+      isAlert = !isSavingsMoneyMode && period === "week" && slotLimit > 0 && val > slotLimit + 1e-6;
+      if (period !== "day" && val <= 0 && !hasAnyData) includePoint = false;
     } else if (mode === "intervals") {
-      const ivVal = avgIntervalsMin[i];
-      if (ivVal <= 0) continue;
-      hasAnyData = true;
-      const h = Math.max(4, (ivVal / yMax) * plotH);
-      const hitTarget = ivVal >= (targetIntervalMin || 45);
-      drawSegmentedBar(ctx, barX, baseY, barW, h, plotH, hitTarget ? 1 : 0, hitTarget ? 0 : 1, 1, false, greenCols, redCols);
+      val = avgIntervalsMin[i];
+      isAlert = val > 0 && val < (targetIntervalMin || 45);
+      if (val <= 0) includePoint = false;
     } else {
       const regV = regularCounts[i];
       const emV = emergencyCounts[i];
-      const totalSmoke = regV + emV;
-      if (totalSmoke <= 0) continue;
-      hasAnyData = true;
+      val = regV + emV;
+      isAlert = emV > 0;
+      if (period !== "day" && val <= 0 && !hasAnyData) includePoint = false;
+    }
 
-      const totalH = Math.max(4, (totalSmoke / yMax) * plotH);
-      const isOneToOne = yMax <= 14 && plotH / yMax >= 5.5;
-      drawSegmentedBar(ctx, barX, baseY, barW, totalH, plotH, regV, emV, totalSmoke, isOneToOne, greenCols, redCols);
+    if (val > 0) hasAnyData = true;
+
+    if (includePoint) {
+      const y = baseY - (Math.min(yMax, val) / yMax) * plotH;
+      curSeg.push({ x: centerX, y, val, isAlert, idx: i });
+    } else if (curSeg.length > 0) {
+      segments.push(curSeg);
+      curSeg = [];
+    }
+  }
+  if (curSeg.length > 0) segments.push(curSeg);
+
+  if (hasAnyData) {
+    for (const seg of segments) {
+      drawSplineSegment(ctx, seg, baseY, padTop, isHourly, hoverIndex);
     }
   }
 
