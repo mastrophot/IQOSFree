@@ -181,16 +181,44 @@ function drawRoundedRect(ctx, x, y, w, h, radii) {
   ctx.fill();
 }
 
-function traceTopRoundedBar(ctx, x, y, w, h, radii) {
-  const r = Math.max(0, Math.min(radii, w / 2, h));
-  ctx.beginPath();
-  ctx.moveTo(x, y + h);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h);
-  ctx.closePath();
+function drawSegmentedBar(ctx, x, baseY, w, totalH, plotH, primaryCount, alertCount, totalCount, isOneToOne, primaryCols, alertCols) {
+  const gap = 2;
+  let pitch;
+  let segH;
+  let totalBricks;
+  let alertBricks;
+
+  if (isOneToOne && totalCount > 0) {
+    pitch = totalH / totalCount;
+    segH = Math.max(3, pitch - gap);
+    totalBricks = totalCount;
+    alertBricks = alertCount;
+  } else {
+    segH = 4;
+    pitch = segH + gap;
+    totalBricks = Math.max(1, Math.round(totalH / pitch));
+    if (alertCount > 0 && totalCount > 0) {
+      alertBricks = Math.min(totalBricks, Math.max(1, Math.round((alertCount / totalCount) * totalBricks)));
+    } else {
+      alertBricks = 0;
+    }
+  }
+
+  const primaryBricks = Math.max(0, totalBricks - alertBricks);
+  const r = Math.min(1.8, segH / 2, w / 2);
+
+  for (let b = 0; b < totalBricks; b++) {
+    const isAlert = b >= primaryBricks;
+    const y = baseY - (b + 1) * pitch + gap * 0.5;
+    if (y + segH > baseY + 0.5) continue;
+    const t = totalBricks > 1 ? b / (totalBricks - 1) : 1;
+    if (isAlert) {
+      ctx.fillStyle = t > 0.65 ? alertCols[0] : alertCols[1];
+    } else {
+      ctx.fillStyle = t > 0.65 ? primaryCols[0] : primaryCols[1];
+    }
+    drawRoundedRect(ctx, x, y, w, segH, r);
+  }
 }
 
 function paintChart() {
@@ -311,8 +339,8 @@ function paintChart() {
   const isHourly = count > 12;
   const slotW = plotW / count;
   const barW = isHourly
-    ? Math.min(isWide ? 14 : 9, Math.max(4, Math.floor(slotW * 0.58)))
-    : Math.min(isWide ? 20 : 14, Math.max(8, Math.floor(slotW * 0.34)));
+    ? Math.min(isWide ? 15 : 10, Math.max(5, Math.floor(slotW * 0.66)))
+    : Math.min(isWide ? 26 : 18, Math.max(10, Math.floor(slotW * 0.44)));
   chartState.geometry = { padLeft, padTop, plotW, plotH, slotW };
 
   if (hoverIndex !== null && hoverIndex >= 0 && hoverIndex < count) {
@@ -339,46 +367,26 @@ function paintChart() {
     ctx.textAlign = "center";
     ctx.fillText(labels[i], centerX, padTop + plotH + (isWide ? 18 : 13));
 
-    const barRadius = barW / 2;
+    const baseY = padTop + plotH;
     const slotLimit =
       Array.isArray(limitValues) && limitValues[i] != null ? limitValues[i] : limitValue;
+    const greenCols = ["#34d399", "#10b981"];
+    const redCols = ["#f87171", "#ef4444"];
 
     if (mode === "money") {
       const val = Math.max(0, moneyVals[i]);
       if (val <= 0) continue;
       hasAnyData = true;
-      const h = Math.max(3, (val / yMax) * plotH);
-      const y = padTop + plotH - h;
+      const h = Math.max(4, (val / yMax) * plotH);
       const over = !isSavingsMoneyMode && period === "week" && slotLimit > 0 && val > slotLimit + 1e-6;
-      const grad = ctx.createLinearGradient(0, y, 0, padTop + plotH);
-      if (over) {
-        grad.addColorStop(0, "#fb7185");
-        grad.addColorStop(1, "rgba(225, 29, 72, 0.72)");
-      } else {
-        grad.addColorStop(0, "#34d399");
-        grad.addColorStop(1, "rgba(16, 185, 129, 0.72)");
-      }
-      ctx.fillStyle = grad;
-      traceTopRoundedBar(ctx, barX, y, barW, h, barRadius);
-      ctx.fill();
+      drawSegmentedBar(ctx, barX, baseY, barW, h, plotH, over ? 0 : 1, over ? 1 : 0, 1, false, greenCols, redCols);
     } else if (mode === "intervals") {
       const ivVal = avgIntervalsMin[i];
       if (ivVal <= 0) continue;
       hasAnyData = true;
-      const h = Math.max(3, (ivVal / yMax) * plotH);
-      const y = padTop + plotH - h;
+      const h = Math.max(4, (ivVal / yMax) * plotH);
       const hitTarget = ivVal >= (targetIntervalMin || 45);
-      const grad = ctx.createLinearGradient(0, y, 0, padTop + plotH);
-      if (hitTarget) {
-        grad.addColorStop(0, "#34d399");
-        grad.addColorStop(1, "rgba(16, 185, 129, 0.72)");
-      } else {
-        grad.addColorStop(0, "#f87171");
-        grad.addColorStop(1, "rgba(220, 38, 38, 0.74)");
-      }
-      ctx.fillStyle = grad;
-      traceTopRoundedBar(ctx, barX, y, barW, h, barRadius);
-      ctx.fill();
+      drawSegmentedBar(ctx, barX, baseY, barW, h, plotH, hitTarget ? 1 : 0, hitTarget ? 0 : 1, 1, false, greenCols, redCols);
     } else {
       const regV = regularCounts[i];
       const emV = emergencyCounts[i];
@@ -386,38 +394,9 @@ function paintChart() {
       if (totalSmoke <= 0) continue;
       hasAnyData = true;
 
-      const totalH = Math.max(3, (totalSmoke / yMax) * plotH);
-      const yTop = padTop + plotH - totalH;
-      const emH = emV > 0 ? Math.max(2.5, (emV / totalSmoke) * totalH) : 0;
-      const regH = Math.max(0, totalH - emH);
-
-      ctx.save();
-      traceTopRoundedBar(ctx, barX, yTop, barW, totalH, barRadius);
-      ctx.clip();
-
-      if (regH > 0) {
-        const yReg = padTop + plotH - regH;
-        const gradReg = ctx.createLinearGradient(0, yReg, 0, padTop + plotH);
-        gradReg.addColorStop(0, "#34d399");
-        gradReg.addColorStop(1, "rgba(16, 185, 129, 0.72)");
-        ctx.fillStyle = gradReg;
-        ctx.fillRect(barX, yReg, barW, regH);
-      }
-
-      if (emH > 0) {
-        const gradEm = ctx.createLinearGradient(0, yTop, 0, yTop + emH);
-        gradEm.addColorStop(0, "#f87171");
-        gradEm.addColorStop(1, "#dc2626");
-        ctx.fillStyle = gradEm;
-        ctx.fillRect(barX, yTop, barW, emH);
-
-        if (regH > 0) {
-          ctx.fillStyle = "#090d14";
-          ctx.fillRect(barX, Math.round(yTop + emH) - 1, barW, 1.5);
-        }
-      }
-
-      ctx.restore();
+      const totalH = Math.max(4, (totalSmoke / yMax) * plotH);
+      const isOneToOne = yMax <= 14 && plotH / yMax >= 5.5;
+      drawSegmentedBar(ctx, barX, baseY, barW, totalH, plotH, regV, emV, totalSmoke, isOneToOne, greenCols, redCols);
     }
   }
 

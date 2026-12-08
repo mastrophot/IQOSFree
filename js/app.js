@@ -10,7 +10,7 @@ import {
   formatMoney,
   formatExactTargetDateUk,
 } from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=39";
+import { renderSmokeChart } from "./charts.js?v=40";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
