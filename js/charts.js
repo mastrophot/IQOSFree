@@ -8,8 +8,9 @@ let chartState = null;
 let resizeObserver = null;
 let activeCanvas = null;
 
-function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60) {
+function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60, shiftInfo = null) {
   const now = new Date();
+  const nowMs = now.getTime();
   const labels = [];
   const fullLabels = [];
   const regularCounts = [];
@@ -22,37 +23,77 @@ function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60
   for (let i = 1; i < smokeHistory.length; i++) {
     const gapMin = (smokeHistory[i].timestamp - smokeHistory[i - 1].timestamp) / 60000;
     if (gapMin > 0 && gapMin < sleepCutoffMin) {
-      intervalEvents.push({ timestamp: smokeHistory[i].timestamp, gapMin });
+      intervalEvents.push({
+        startTs: smokeHistory[i - 1].timestamp,
+        timestamp: smokeHistory[i].timestamp,
+        gapMin,
+      });
+    }
+  }
+
+  // Map every stick timestamp to its session start timestamp so late-night sticks after 00:00 belong to their waking session
+  const sessions = shiftInfo && Array.isArray(shiftInfo.sessions) ? shiftInfo.sessions : [];
+  const stickSessionStartMap = new Map();
+  for (const sess of sessions) {
+    for (const st of sess.sticks) {
+      stickSessionStartMap.set(st.timestamp, sess.startTs);
     }
   }
 
   if (period === "day") {
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const currentHour = now.getHours();
+    const isSleeping = Boolean(shiftInfo && shiftInfo.willNextStickBeWakeUp);
+    const sessionStartTs =
+      shiftInfo && !isSleeping && shiftInfo.currentShiftStartTs
+        ? shiftInfo.currentShiftStartTs
+        : new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+    const sessDate = new Date(sessionStartTs);
+    const crossesMidnight =
+      !isSleeping &&
+      (sessDate.getFullYear() !== now.getFullYear() ||
+        sessDate.getMonth() !== now.getMonth() ||
+        sessDate.getDate() !== now.getDate());
+
+    const axisStartMs = crossesMidnight
+      ? new Date(
+          sessDate.getFullYear(),
+          sessDate.getMonth(),
+          sessDate.getDate(),
+          sessDate.getHours(),
+          0,
+          0,
+          0
+        ).getTime()
+      : new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
     const slotGaps = Array.from({ length: 24 }, () => []);
 
     for (let i = 0; i < 24; i++) {
-      const hh = String(i).padStart(2, "0");
-      const endHh = i === 23 ? "24:00" : `${String(i + 1).padStart(2, "0")}:00`;
+      const slotMs = axisStartMs + i * 3600000;
+      const h = new Date(slotMs).getHours();
+      const hh = String(h).padStart(2, "0");
+      const endHh = h === 23 ? "24:00" : `${String(h + 1).padStart(2, "0")}:00`;
       labels.push(hh);
       fullLabels.push(`${hh}:00–${endHh}`);
       regularCounts.push(0);
       emergencyCounts.push(0);
-      activeSlotFlags.push(i <= currentHour);
+      activeSlotFlags.push(slotMs <= nowMs);
     }
 
-    for (const s of smokeHistory) {
-      if (s.timestamp >= todayStart) {
-        const idx = Math.min(23, Math.max(0, new Date(s.timestamp).getHours()));
-        if (s.type === "emergency" || s.type === "slip") emergencyCounts[idx]++;
-        else regularCounts[idx]++;
+    if (!isSleeping) {
+      for (const s of smokeHistory) {
+        if (s.timestamp >= sessionStartTs) {
+          const idx = Math.min(23, Math.max(0, Math.floor((s.timestamp - axisStartMs) / 3600000)));
+          if (s.type === "emergency" || s.type === "slip") emergencyCounts[idx]++;
+          else regularCounts[idx]++;
+        }
       }
-    }
 
-    for (const iv of intervalEvents) {
-      if (iv.timestamp >= todayStart) {
-        const idx = Math.min(23, Math.max(0, new Date(iv.timestamp).getHours()));
-        slotGaps[idx].push(iv.gapMin);
+      for (const iv of intervalEvents) {
+        if (iv.startTs >= sessionStartTs) {
+          const idx = Math.min(23, Math.max(0, Math.floor((iv.timestamp - axisStartMs) / 3600000)));
+          slotGaps[idx].push(iv.gapMin);
+        }
       }
     }
 
@@ -75,13 +116,15 @@ function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60
       const dayGaps = [];
 
       for (const s of smokeHistory) {
-        if (s.timestamp >= startOfDay && s.timestamp < endOfDay) {
+        const effTs = stickSessionStartMap.get(s.timestamp) ?? s.timestamp;
+        if (effTs >= startOfDay && effTs < endOfDay) {
           if (s.type === "emergency" || s.type === "slip") em++;
           else reg++;
         }
       }
       for (const iv of intervalEvents) {
-        if (iv.timestamp >= startOfDay && iv.timestamp < endOfDay) {
+        const effTs = stickSessionStartMap.get(iv.timestamp) ?? iv.timestamp;
+        if (effTs >= startOfDay && effTs < endOfDay) {
           dayGaps.push(iv.gapMin);
         }
       }
@@ -557,7 +600,8 @@ export function renderSmokeChart(
   phase = "prep",
   effectiveDailyLimit = 10,
   targetIntervalMin = 60,
-  appStartDate = 0
+  appStartDate = 0,
+  shiftInfo = null
 ) {
   if (!canvasEl) return;
   bindCanvasEvents(canvasEl);
@@ -566,7 +610,8 @@ export function renderSmokeChart(
     smokeHistory || [],
     period,
     appStartDate,
-    targetIntervalMin
+    targetIntervalMin,
+    shiftInfo
   );
 
   const packSize = Number(settings.packSize) > 0 ? Number(settings.packSize) : 20;

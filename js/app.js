@@ -10,7 +10,7 @@ import {
   formatMoney,
   formatExactTargetDateUk,
 } from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=30";
+import { renderSmokeChart } from "./charts.js?v=31";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -125,6 +125,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
       isQuietSleepNow: false,
       willNextStickBeWakeUp: false,
       estimatedWakingMinutes: 960,
+      sessions: [],
     };
   }
 
@@ -132,6 +133,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
   let currentShiftStartTs = smokeHistory[0].timestamp;
   let smokedInCurrentShift = 1;
   const completedSleepMinutes = [];
+  const sessions = [{ startTs: smokeHistory[0].timestamp, endTs: smokeHistory[0].timestamp, sticks: [smokeHistory[0]] }];
 
   for (let i = 1; i < smokeHistory.length; i++) {
     const prevTs = smokeHistory[i - 1].timestamp;
@@ -145,11 +147,16 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
       }
       currentShiftStartTs = curTs;
       smokedInCurrentShift = 1;
+      sessions.push({ startTs: curTs, endTs: curTs, sticks: [smokeHistory[i]] });
     } else if (curTs - currentShiftStartTs > 20 * 3600000) {
       currentShiftStartTs = curTs;
       smokedInCurrentShift = 1;
+      sessions.push({ startTs: curTs, endTs: curTs, sticks: [smokeHistory[i]] });
     } else {
       smokedInCurrentShift++;
+      const curSess = sessions[sessions.length - 1];
+      curSess.endTs = curTs;
+      curSess.sticks.push(smokeHistory[i]);
     }
   }
 
@@ -160,6 +167,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
 
   if (willNextStickBeWakeUp) {
     smokedInCurrentShift = 0;
+    currentShiftStartTs = now;
   }
 
   let avgSleepMin = 480;
@@ -177,6 +185,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
     isQuietSleepNow,
     willNextStickBeWakeUp,
     estimatedWakingMinutes,
+    sessions,
   };
 }
 
@@ -404,57 +413,58 @@ export function sanitizeAppData(raw) {
   };
 }
 
-// --- Adaptive Linear-Minute SGR with 140m Ceiling & One-Way Plateau ---
-export function evaluateAdaptiveStepProgression(smokeHistory, anchorStart, now) {
+// --- Adaptive Linear-Minute SGR with 140m Ceiling & One-Way Session Plateau ---
+export function evaluateAdaptiveStepProgression(smokeHistory, anchorStart, now, planIntervalMinutes = 60) {
   if (!anchorStart || !smokeHistory || smokeHistory.length === 0) {
     return {
-      completedCalendarDays: 0,
+      completedSessions: 0,
       advancedSteps: 0,
       plateauDays: 0,
       isPlateauToday: false,
     };
   }
 
-  const completedCalendarDays = Math.max(0, Math.floor(Math.max(0, now - anchorStart) / 86400000));
-  if (completedCalendarDays === 0) {
+  const shiftData = analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMinutes);
+  const sessions = shiftData.sessions || [];
+  const completedCount = shiftData.willNextStickBeWakeUp
+    ? sessions.length
+    : Math.max(0, sessions.length - 1);
+
+  if (completedCount === 0) {
     return {
-      completedCalendarDays: 0,
+      completedSessions: 0,
       advancedSteps: 0,
       plateauDays: 0,
       isPlateauToday: false,
     };
-  }
-
-  const evalByDay = new Array(completedCalendarDays).fill(0);
-  const regByDay = new Array(completedCalendarDays).fill(0);
-
-  for (let i = 1; i < smokeHistory.length; i++) {
-    const s = smokeHistory[i];
-    const dayIdx = Math.floor((s.timestamp - anchorStart) / 86400000);
-    if (dayIdx >= 0 && dayIdx < completedCalendarDays) {
-      evalByDay[dayIdx]++;
-      if (s.type === "regular") regByDay[dayIdx]++;
-    }
   }
 
   let advancedSteps = 0;
   let plateauDays = 0;
   let isPlateauToday = false;
 
-  for (let d = 0; d < completedCalendarDays; d++) {
-    const ev = evalByDay[d];
-    const passed = ev === 0 || regByDay[d] / ev >= PLATEAU_ADHERENCE_MIN;
+  for (let sIdx = 0; sIdx < completedCount; sIdx++) {
+    const sticks = sessions[sIdx].sticks;
+    let ev = 0;
+    let reg = 0;
+    for (let j = 0; j < sticks.length; j++) {
+      // Skip the very first stick of the entire history (baseline starter)
+      if (sIdx === 0 && j === 0) continue;
+      ev++;
+      if (sticks[j].type === "regular") reg++;
+    }
+    const passed = ev === 0 || reg / ev >= PLATEAU_ADHERENCE_MIN;
     if (passed) {
       advancedSteps++;
-      if (d === completedCalendarDays - 1) isPlateauToday = false;
+      if (sIdx === completedCount - 1) isPlateauToday = false;
     } else {
       plateauDays++;
-      if (d === completedCalendarDays - 1) isPlateauToday = true;
+      if (sIdx === completedCount - 1) isPlateauToday = true;
     }
   }
 
   return {
-    completedCalendarDays,
+    completedSessions: completedCount,
     advancedSteps,
     plateauDays,
     isPlateauToday,
@@ -583,13 +593,13 @@ function computePrepCourseProgress(state, now) {
     state.phase === "quit" && state.quitStartTime ? Math.min(now, state.quitStartTime) : now;
 
   const stepProg = evaluateAdaptiveStepProgression(state.smokeHistory, anchorTs, endRef);
-  const currentDayFraction = Math.min(
-    1,
-    Math.max(0, (endRef - (anchorTs + stepProg.completedCalendarDays * 86400000)) / 86400000)
-  );
+  const shiftNow = analyzeWakeShiftAndWakingHours(state.smokeHistory, endRef, 60);
+  const activeSessionFraction = shiftNow.willNextStickBeWakeUp
+    ? 0
+    : Math.min(1, Math.max(0, (endRef - shiftNow.currentShiftStartTs) / (16 * 3600000)));
   const effectiveCompleted = Math.min(
     totalDays,
-    stepProg.advancedSteps + (stepProg.isPlateauToday ? 0 : currentDayFraction * 0.85)
+    stepProg.advancedSteps + (stepProg.isPlateauToday ? 0 : activeSessionFraction * 0.85)
   );
   const progress = Math.max(0, Math.min(1, effectiveCompleted / totalDays));
   const earnedStage = progress >= 0.8 ? 3 : progress >= 0.35 ? 2 : 1;
@@ -1292,7 +1302,7 @@ function tickRealtimeUI() {
       appData.settings.oldHabit,
       prepMeta.intervalMinutes
     );
-    dom.rhythmCardLabel.textContent = "Пауза за зміну";
+    dom.rhythmCardLabel.textContent = "Пауза за сесію";
 
     if (rhythm.shiftAvgMin !== null) {
       dom.rhythmCardValue.textContent = `${rhythm.shiftAvgMin} хв`;
@@ -1458,16 +1468,8 @@ function renderFullDashboard() {
 
   tickRealtimeUI();
 
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
-  const todayTs = startOfToday.getTime();
   const effectiveDailyLimit = isQuit ? 0 : prepMeta.dailyLimit;
-
-  let smokedTodayCalendar = 0;
-  for (let i = appData.smokeHistory.length - 1; i >= 0; i--) {
-    if (appData.smokeHistory[i].timestamp >= todayTs) smokedTodayCalendar++;
-    else break;
-  }
+  const sessionStartTs = shiftInfo.willNextStickBeWakeUp ? now : shiftInfo.currentShiftStartTs;
 
   if (isQuit) {
     const quitOriginDay = appData.quitStartTime || appData.appStartDate;
@@ -1480,21 +1482,22 @@ function renderFullDashboard() {
       }
     }
     const cleanDaysCount = Math.max(0, daysSinceQuitMode - slipDaysSet.size);
+    const slipsInSession = shiftInfo.smokedInCurrentShift;
     dom.smokedTodayLabel.textContent = "Чистих днів";
     dom.smokedTodayValue.textContent = `${cleanDaysCount} з ${daysSinceQuitMode}`;
-    dom.smokedTodayValue.classList.toggle("val-good", smokedTodayCalendar === 0);
-    dom.smokedTodayValue.classList.toggle("val-bad", smokedTodayCalendar > 0);
+    dom.smokedTodayValue.classList.toggle("val-good", slipsInSession === 0);
+    dom.smokedTodayValue.classList.toggle("val-bad", slipsInSession > 0);
     dom.smokedTodayPlanned.textContent =
-      smokedTodayCalendar === 0 ? "Сьогодні: 0 стіків" : `Осічок сьогодні: ${smokedTodayCalendar}`;
+      slipsInSession === 0 ? "За сесію: 0 стіків" : `Осічок за сесію: ${slipsInSession}`;
   } else {
     const freeReserve = Math.max(0, effectiveDailyLimit - shiftInfo.smokedInCurrentShift);
     const overBy = Math.max(0, shiftInfo.smokedInCurrentShift - effectiveDailyLimit);
-    dom.smokedTodayLabel.textContent = "За поточну зміну";
+    dom.smokedTodayLabel.textContent = "За поточну сесію";
     dom.smokedTodayValue.textContent = `${shiftInfo.smokedInCurrentShift} ${getStickPluralForm(shiftInfo.smokedInCurrentShift)}`;
     dom.smokedTodayValue.classList.toggle("val-bad", overBy > 0);
     dom.smokedTodayValue.classList.toggle("val-good", overBy === 0);
     dom.smokedTodayPlanned.textContent = !prepMeta.hasFirstStick
-      ? `Запас 1-ї зміни: ${effectiveDailyLimit}\u00A0шт`
+      ? `Запас 1-ї сесії: ${effectiveDailyLimit}\u00A0шт`
       : overBy > 0
         ? `Перебір ліміту (${effectiveDailyLimit}\u00A0шт): +${overBy}`
         : `Запас до сну: ${freeReserve} із ${effectiveDailyLimit}\u00A0шт`;
@@ -1515,8 +1518,8 @@ function renderFullDashboard() {
   let periodTag = "Весь час:";
 
   if (currentChartPeriod === "day") {
-    periodCutoff = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate()).getTime();
-    periodTag = "Сьогодні:";
+    periodCutoff = sessionStartTs;
+    periodTag = "Сесія:";
   } else if (currentChartPeriod === "week") {
     periodCutoff = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - 6).getTime();
     periodTag = "7 днів:";
@@ -1542,7 +1545,7 @@ function renderFullDashboard() {
     }
   }
 
-  const periodPauses = rhythm.wakingIntervals.filter((iv) => iv.endTs >= periodCutoff);
+  const periodPauses = rhythm.wakingIntervals.filter((iv) => iv.startTs >= periodCutoff);
   const periodPauseAvg =
     periodPauses.length > 0
       ? Math.round(periodPauses.reduce((a, b) => a + b.gapMin, 0) / periodPauses.length)
@@ -1567,32 +1570,34 @@ function renderFullDashboard() {
     appData.phase,
     effectiveDailyLimit,
     prepMeta.intervalMinutes,
-    processOrigin
+    processOrigin,
+    shiftInfo
   );
-  renderInsightsAndTriggers(now);
+  renderInsightsAndTriggers(now, shiftInfo);
 }
 
-function renderInsightsAndTriggers(now) {
+function renderInsightsAndTriggers(now, shiftInfo) {
   let buckets = [];
   let axisLabels = [];
   let peakText = "Збираємо дані";
 
   const events = appData.smokeHistory;
   const dNow = new Date(now);
-  const cutoff30d = now - 30 * 86400000;
+  const sessionStartTs =
+    shiftInfo && !shiftInfo.willNextStickBeWakeUp ? shiftInfo.currentShiftStartTs : now;
 
-  let triggerCutoff = cutoff30d;
-  let triggerHeading = "Топ причин куріння";
+  let triggerCutoff = 0;
+  let triggerHeading = "Причини за весь час";
 
   if (currentChartPeriod === "day") {
-    const todayStart = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate()).getTime();
-    const hasTodaySmokes = events.some((ev) => ev.timestamp >= todayStart);
-    if (hasTodaySmokes) {
-      triggerCutoff = todayStart;
-      triggerHeading = "Причини сьогодні";
+    const hasSessionSmokes =
+      shiftInfo && !shiftInfo.willNextStickBeWakeUp && events.some((ev) => ev.timestamp >= sessionStartTs);
+    if (hasSessionSmokes) {
+      triggerCutoff = sessionStartTs;
+      triggerHeading = "Причини за сесію";
     } else {
-      triggerCutoff = cutoff30d;
-      triggerHeading = "Топ причин (30 дн)";
+      triggerCutoff = 0;
+      triggerHeading = "Причини за весь час";
     }
   } else if (currentChartPeriod === "week") {
     triggerCutoff = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - 6).getTime();
