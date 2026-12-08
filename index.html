@@ -157,13 +157,14 @@
         <!-- 4 Clean KPI Cards -->
         <div class="kpi-grid">
           <div class="kpi-cell">
-            <span id="streakCardLabel" class="kpi-label">Час без стіка</span>
-            <span id="smokeFreeStreak" class="kpi-value val-cyan">Чекає 1-й стік</span>
-            <span class="kpi-sub">Рекорд: <strong id="longestSmokeFreeStreak">0 годин</strong></span>
+            <span id="smokedTodayLabel" class="kpi-label">Залишок на сесію</span>
+            <span id="smokedTodayValue" class="kpi-value val-good">0 стіків</span>
+            <div id="shiftQuotaBar" class="shift-quota-bar" aria-hidden="true"></div>
+            <span id="smokedTodayPlanned" class="kpi-sub">Ліміт від пробудження до сну</span>
           </div>
 
           <div class="kpi-cell">
-            <span id="rhythmCardLabel" class="kpi-label">Пауза за зміну</span>
+            <span id="rhythmCardLabel" class="kpi-label">Пауза за сесію</span>
             <span id="rhythmCardValue" class="kpi-value val-cyan">Ціль 90 хв</span>
             <div class="kpi-sub kpi-sub-stack">
               <span class="kpi-sub-row">
@@ -175,10 +176,9 @@
           </div>
 
           <div class="kpi-cell">
-            <span id="smokedTodayLabel" class="kpi-label">За поточну зміну</span>
-            <span id="smokedTodayValue" class="kpi-value val-good">0 стіків</span>
-            <div id="shiftQuotaBar" class="shift-quota-bar" aria-hidden="true"></div>
-            <span id="smokedTodayPlanned" class="kpi-sub">Ліміт від пробудження до сну</span>
+            <span id="streakCardLabel" class="kpi-label">Час без стіка</span>
+            <span id="smokeFreeStreak" class="kpi-value val-cyan">Чекає 1-й стік</span>
+            <span class="kpi-sub">Рекорд: <strong id="longestSmokeFreeStreak">0 годин</strong></span>
           </div>
 
           <div class="kpi-cell">

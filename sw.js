@@ -1,4 +1,4 @@
-const CACHE_NAME = "iqosfree-v6.6.19";
+const CACHE_NAME = "iqosfree-v6.6.20";
 const USER_VAULT_CACHE = "iqosfree-user-vault-preserve";
 
 const ASSETS_TO_CACHE = [
