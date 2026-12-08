@@ -131,39 +131,80 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
 
   const processStartTs = smokeHistory[0].timestamp;
   let currentShiftStartTs = smokeHistory[0].timestamp;
-  let smokedInCurrentShift = 1;
-  const completedSleepMinutes = [];
-  const sessions = [{ startTs: smokeHistory[0].timestamp, endTs: smokeHistory[0].timestamp, sticks: [smokeHistory[0]] }];
+  const rawSessions = [
+    { startTs: smokeHistory[0].timestamp, endTs: smokeHistory[0].timestamp, sticks: [smokeHistory[0]] },
+  ];
 
   for (let i = 1; i < smokeHistory.length; i++) {
     const prevTs = smokeHistory[i - 1].timestamp;
     const curTs = smokeHistory[i].timestamp;
     const gap = curTs - prevTs;
 
-    if (gap >= wakeShiftMs) {
-      const sleepMin = gap / 60000;
-      if (sleepMin >= 180 && sleepMin <= 780) {
-        completedSleepMinutes.push(sleepMin);
-      }
+    if (gap >= wakeShiftMs || curTs - currentShiftStartTs > 20 * 3600000) {
       currentShiftStartTs = curTs;
-      smokedInCurrentShift = 1;
-      sessions.push({ startTs: curTs, endTs: curTs, sticks: [smokeHistory[i]] });
-    } else if (curTs - currentShiftStartTs > 20 * 3600000) {
-      currentShiftStartTs = curTs;
-      smokedInCurrentShift = 1;
-      sessions.push({ startTs: curTs, endTs: curTs, sticks: [smokeHistory[i]] });
+      rawSessions.push({ startTs: curTs, endTs: curTs, sticks: [smokeHistory[i]] });
     } else {
-      smokedInCurrentShift++;
-      const curSess = sessions[sessions.length - 1];
+      const curSess = rawSessions[rawSessions.length - 1];
       curSess.endTs = curTs;
       curSess.sticks.push(smokeHistory[i]);
     }
   }
 
+  // Merge isolated single-stick night wake-ups into whichever neighboring session is closest in time
+  const sessions = [];
+  const completedSleepMinutes = [];
+  for (let i = 0; i < rawSessions.length; i++) {
+    const cur = rawSessions[i];
+    const isIsolatedNightStick =
+      cur.sticks.length === 1 &&
+      i > 0 &&
+      i < rawSessions.length - 1;
+
+    if (isIsolatedNightStick) {
+      const prevSess = sessions[sessions.length - 1];
+      const nextSess = rawSessions[i + 1];
+      const gapPrev = cur.startTs - prevSess.endTs;
+      const gapNext = nextSess.startTs - cur.endTs;
+      const totalNightSleepMin = (nextSess.startTs - prevSess.endTs) / 60000;
+      if (totalNightSleepMin >= 180 && totalNightSleepMin <= 780) {
+        completedSleepMinutes.push(totalNightSleepMin);
+      }
+      if (gapPrev <= gapNext) {
+        prevSess.sticks.push(cur.sticks[0]);
+        prevSess.endTs = cur.endTs;
+      } else {
+        nextSess.sticks.unshift(cur.sticks[0]);
+        nextSess.startTs = cur.startTs;
+      }
+      continue;
+    }
+
+    if (sessions.length > 0) {
+      const prevSess = sessions[sessions.length - 1];
+      const prevRaw = rawSessions[i - 1];
+      // Only push direct gap if not already recorded as a merged night sleep above
+      if (!(prevRaw.sticks.length === 1 && i - 1 > 0)) {
+        const sleepMin = (cur.startTs - prevSess.endTs) / 60000;
+        if (sleepMin >= 180 && sleepMin <= 780) {
+          completedSleepMinutes.push(sleepMin);
+        }
+      }
+    }
+    sessions.push({
+      startTs: cur.startTs,
+      endTs: cur.endTs,
+      sticks: [...cur.sticks],
+    });
+  }
+
+  const lastSess = sessions[sessions.length - 1];
   const lastTs = smokeHistory[smokeHistory.length - 1].timestamp;
   const currentSilenceMs = Math.max(0, now - lastTs);
   const isQuietSleepNow = currentSilenceMs >= quietMs;
   const willNextStickBeWakeUp = currentSilenceMs >= wakeShiftMs;
+
+  let smokedInCurrentShift = lastSess ? lastSess.sticks.length : 0;
+  currentShiftStartTs = lastSess ? lastSess.startTs : now;
 
   if (willNextStickBeWakeUp) {
     smokedInCurrentShift = 0;
@@ -413,7 +454,7 @@ export function sanitizeAppData(raw) {
   };
 }
 
-// --- Adaptive Linear-Minute SGR with 140m Ceiling & One-Way Session Plateau ---
+// --- Adaptive Linear-Minute SGR with 140m Ceiling, Plateau & 3-Fail Soft Rollback ---
 export function evaluateAdaptiveStepProgression(smokeHistory, anchorStart, now, planIntervalMinutes = 60) {
   if (!anchorStart || !smokeHistory || smokeHistory.length === 0) {
     return {
@@ -421,6 +462,7 @@ export function evaluateAdaptiveStepProgression(smokeHistory, anchorStart, now, 
       advancedSteps: 0,
       plateauDays: 0,
       isPlateauToday: false,
+      isRollbackToday: false,
     };
   }
 
@@ -436,32 +478,51 @@ export function evaluateAdaptiveStepProgression(smokeHistory, anchorStart, now, 
       advancedSteps: 0,
       plateauDays: 0,
       isPlateauToday: false,
+      isRollbackToday: false,
     };
   }
 
   let advancedSteps = 0;
   let plateauDays = 0;
+  let consecutiveFails = 0;
   let isPlateauToday = false;
+  let isRollbackToday = false;
 
   for (let sIdx = 0; sIdx < completedCount; sIdx++) {
     const sticks = sessions[sIdx].sticks;
+    // Skip stub 1-stick sessions (0 intra-session pauses)
+    if (sticks.length <= 1) continue;
+
     let ev = 0;
     let reg = 0;
-    for (let j = 0; j < sticks.length; j++) {
-      // Skip the very first stick of the entire history (baseline starter)
-      if (sIdx === 0 && j === 0) continue;
+    for (let j = 1; j < sticks.length; j++) {
       ev++;
       if (sticks[j].type === "regular") reg++;
     }
-    // Stub session with 0 evaluated pauses (e.g. 1 starter stick right before sleep) does not advance a step
     if (ev === 0) continue;
+
     const passed = reg / ev >= PLATEAU_ADHERENCE_MIN;
     if (passed) {
       advancedSteps++;
-      if (sIdx === completedCount - 1) isPlateauToday = false;
+      consecutiveFails = 0;
+      if (sIdx === completedCount - 1) {
+        isPlateauToday = false;
+        isRollbackToday = false;
+      }
     } else {
       plateauDays++;
-      if (sIdx === completedCount - 1) isPlateauToday = true;
+      consecutiveFails++;
+      if (consecutiveFails >= 3) {
+        advancedSteps = Math.max(0, advancedSteps - 1);
+        consecutiveFails = 0;
+        if (sIdx === completedCount - 1) {
+          isRollbackToday = true;
+          isPlateauToday = false;
+        }
+      } else if (sIdx === completedCount - 1) {
+        isPlateauToday = true;
+        isRollbackToday = false;
+      }
     }
   }
 
@@ -470,6 +531,7 @@ export function evaluateAdaptiveStepProgression(smokeHistory, anchorStart, now, 
     advancedSteps,
     plateauDays,
     isPlateauToday,
+    isRollbackToday,
   };
 }
 
@@ -551,11 +613,17 @@ export function getPrepStepMeta(state, now) {
   let stepSub = "";
   if (readyForQuit) {
     stepSub = `Рубіж ${endInterval} хв закріплено · час переходити на 0 стіків`;
+  } else if (stepProg.isRollbackToday) {
+    stepSub = "3 сесії <60% · м'який відкат на 1 крок для закріплення";
   } else if (stepProg.isPlateauToday) {
-    stepSub = "Вчора <60% вчасно · пауза заморожена для закріплення";
+    stepSub = "Минула сесія <60% вчасно · пауза заморожена для закріплення";
   }
 
-  const titleSuffix = stepProg.isPlateauToday ? " · Плато" : "";
+  const titleSuffix = stepProg.isRollbackToday
+    ? " · Відкат −1"
+    : stepProg.isPlateauToday
+      ? " · Плато"
+      : "";
 
   return {
     hasFirstStick: true,
