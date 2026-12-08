@@ -211,12 +211,7 @@ function drawSegmentedBar(ctx, x, baseY, w, totalH, plotH, primaryCount, alertCo
     const isAlert = b >= primaryBricks;
     const y = baseY - (b + 1) * pitch + gap * 0.5;
     if (y + segH > baseY + 0.5) continue;
-    const t = totalBricks > 1 ? b / (totalBricks - 1) : 1;
-    if (isAlert) {
-      ctx.fillStyle = t > 0.65 ? alertCols[0] : alertCols[1];
-    } else {
-      ctx.fillStyle = t > 0.65 ? primaryCols[0] : primaryCols[1];
-    }
+    ctx.fillStyle = isAlert ? alertCols[1] : primaryCols[1];
     drawRoundedRect(ctx, x, y, w, segH, r);
   }
 }
