@@ -181,17 +181,52 @@ function drawRoundedRect(ctx, x, y, w, h, radii) {
   ctx.fill();
 }
 
+function traceRoundedStepPath(ctx, pts, radius = 3, moveFirst = true) {
+  if (!pts || pts.length === 0) return;
+  // Collapse consecutive duplicate points
+  const clean = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const prev = clean[clean.length - 1];
+    if (Math.abs(pts[i].x - prev.x) > 0.05 || Math.abs(pts[i].y - prev.y) > 0.05) {
+      clean.push(pts[i]);
+    }
+  }
+  if (moveFirst) ctx.moveTo(clean[0].x, clean[0].y);
+  else ctx.lineTo(clean[0].x, clean[0].y);
+
+  for (let i = 1; i < clean.length - 1; i++) {
+    const p0 = clean[i - 1];
+    const p1 = clean[i];
+    const p2 = clean[i + 1];
+    const d1 = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    const d2 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const r = Math.min(radius, d1 / 2, d2 / 2);
+    if (r > 0.3) {
+      ctx.arcTo(p1.x, p1.y, p2.x, p2.y, r);
+    } else {
+      ctx.lineTo(p1.x, p1.y);
+    }
+  }
+  if (clean.length > 1) {
+    const last = clean[clean.length - 1];
+    ctx.lineTo(last.x, last.y);
+  }
+}
+
 function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
   if (!slots || slots.length === 0) return;
+  const stepRadius = 3;
+
+  // Build rounded primary (green) top polyline
+  const greenPts = [{ x: slots[0].x1, y: baseY }];
+  for (const s of slots) {
+    greenPts.push({ x: s.x1, y: s.yPrimary }, { x: s.x2, y: s.yPrimary });
+  }
+  greenPts.push({ x: slots[slots.length - 1].x2, y: baseY });
 
   // 1. Primary (green) stepped area fill
   ctx.beginPath();
-  ctx.moveTo(slots[0].x1, baseY);
-  for (const s of slots) {
-    ctx.lineTo(s.x1, s.yPrimary);
-    ctx.lineTo(s.x2, s.yPrimary);
-  }
-  ctx.lineTo(slots[slots.length - 1].x2, baseY);
+  traceRoundedStepPath(ctx, greenPts, stepRadius, true);
   ctx.closePath();
 
   const gradGreen = ctx.createLinearGradient(0, padTop, 0, baseY);
@@ -203,16 +238,18 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
   // 2. Stacked alert (red) stepped band between yPrimary and yTop
   const hasAnyAlert = slots.some((s) => s.yTop < s.yPrimary - 0.1);
   if (hasAnyAlert) {
-    ctx.beginPath();
-    ctx.moveTo(slots[0].x1, slots[0].yTop);
+    const redTopPts = [];
     for (const s of slots) {
-      ctx.lineTo(s.x1, s.yTop);
-      ctx.lineTo(s.x2, s.yTop);
+      redTopPts.push({ x: s.x1, y: s.yTop }, { x: s.x2, y: s.yTop });
     }
+    const redBotPts = [];
     for (let i = slots.length - 1; i >= 0; i--) {
-      ctx.lineTo(slots[i].x2, slots[i].yPrimary);
-      ctx.lineTo(slots[i].x1, slots[i].yPrimary);
+      redBotPts.push({ x: slots[i].x2, y: slots[i].yPrimary }, { x: slots[i].x1, y: slots[i].yPrimary });
     }
+
+    ctx.beginPath();
+    traceRoundedStepPath(ctx, redTopPts, stepRadius, true);
+    traceRoundedStepPath(ctx, redBotPts, stepRadius, false);
     ctx.closePath();
 
     const gradRed = ctx.createLinearGradient(0, padTop, 0, baseY);
@@ -222,61 +259,67 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
     ctx.fill();
   }
 
-  // 3. Crisp stepped top contour lines (green for normal boundary, red for alert top)
+  // 3. Crisp rounded stepped top contour lines
   ctx.lineWidth = 1.8;
-  ctx.lineJoin = "miter";
-  ctx.lineCap = "butt";
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
 
-  // Green stepped contour
-  ctx.beginPath();
-  let greenOpen = false;
+  // Green stepped contour (split cleanly on zero gaps)
+  let seg = [];
+  const flushGreen = () => {
+    if (seg.length < 2) {
+      seg = [];
+      return;
+    }
+    ctx.beginPath();
+    traceRoundedStepPath(ctx, seg, stepRadius, true);
+    ctx.strokeStyle = "#34d399";
+    ctx.stroke();
+    seg = [];
+  };
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i];
     if (s.yPrimary < baseY - 0.1) {
-      if (!greenOpen) {
-        ctx.moveTo(s.x1, baseY);
-        ctx.lineTo(s.x1, s.yPrimary);
-        greenOpen = true;
-      } else {
-        ctx.lineTo(s.x1, s.yPrimary);
-      }
-      ctx.lineTo(s.x2, s.yPrimary);
-    } else if (greenOpen) {
-      ctx.lineTo(s.x1, baseY);
-      greenOpen = false;
+      if (seg.length === 0) seg.push({ x: s.x1, y: baseY });
+      seg.push({ x: s.x1, y: s.yPrimary }, { x: s.x2, y: s.yPrimary });
+    } else if (seg.length > 0) {
+      seg.push({ x: s.x1, y: baseY });
+      flushGreen();
     }
   }
-  if (greenOpen) {
-    ctx.lineTo(slots[slots.length - 1].x2, baseY);
+  if (seg.length > 0) {
+    seg.push({ x: slots[slots.length - 1].x2, y: baseY });
+    flushGreen();
   }
-  ctx.strokeStyle = "#34d399";
-  ctx.stroke();
 
   // Red stepped contour over alert segments
   if (hasAnyAlert) {
-    ctx.beginPath();
-    let redOpen = false;
+    let rSeg = [];
+    const flushRed = () => {
+      if (rSeg.length < 2) {
+        rSeg = [];
+        return;
+      }
+      ctx.beginPath();
+      traceRoundedStepPath(ctx, rSeg, stepRadius, true);
+      ctx.strokeStyle = "#f87171";
+      ctx.stroke();
+      rSeg = [];
+    };
     for (let i = 0; i < slots.length; i++) {
       const s = slots[i];
       if (s.yTop < s.yPrimary - 0.1) {
-        if (!redOpen) {
-          ctx.moveTo(s.x1, s.yPrimary);
-          ctx.lineTo(s.x1, s.yTop);
-          redOpen = true;
-        } else {
-          ctx.lineTo(s.x1, s.yTop);
-        }
-        ctx.lineTo(s.x2, s.yTop);
-      } else if (redOpen) {
-        ctx.lineTo(s.x1, slots[i - 1].yPrimary);
-        redOpen = false;
+        if (rSeg.length === 0) rSeg.push({ x: s.x1, y: s.yPrimary });
+        rSeg.push({ x: s.x1, y: s.yTop }, { x: s.x2, y: s.yTop });
+      } else if (rSeg.length > 0) {
+        rSeg.push({ x: s.x1, y: slots[i - 1].yPrimary });
+        flushRed();
       }
     }
-    if (redOpen) {
-      ctx.lineTo(slots[slots.length - 1].x2, slots[slots.length - 1].yPrimary);
+    if (rSeg.length > 0) {
+      rSeg.push({ x: slots[slots.length - 1].x2, y: slots[slots.length - 1].yPrimary });
+      flushRed();
     }
-    ctx.strokeStyle = "#f87171";
-    ctx.stroke();
   }
 
   // 4. Subtle hover top marker on active slot
@@ -286,8 +329,8 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
       ctx.strokeStyle = active.yTop < active.yPrimary - 0.1 ? "#fca5a5" : "#6ee7b7";
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.moveTo(active.x1, active.yTop);
-      ctx.lineTo(active.x2, active.yTop);
+      ctx.moveTo(active.x1 + 1.5, active.yTop);
+      ctx.lineTo(active.x2 - 1.5, active.yTop);
       ctx.stroke();
     }
   }
