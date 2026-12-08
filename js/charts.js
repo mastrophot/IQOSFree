@@ -420,8 +420,8 @@ function paintChart() {
         grad.addColorStop(0, "#34d399");
         grad.addColorStop(1, "rgba(16, 185, 129, 0.72)");
       } else {
-        grad.addColorStop(0, "#38bdf8");
-        grad.addColorStop(1, "rgba(14, 165, 233, 0.72)");
+        grad.addColorStop(0, "#f87171");
+        grad.addColorStop(1, "rgba(220, 38, 38, 0.74)");
       }
       ctx.fillStyle = grad;
       traceTopRoundedBar(ctx, barX, y, barW, h, barRadius);
