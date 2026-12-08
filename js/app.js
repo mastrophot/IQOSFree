@@ -10,7 +10,7 @@ import {
   formatMoney,
   formatExactTargetDateUk,
 } from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=31";
+import { renderSmokeChart } from "./charts.js?v=32";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -1561,6 +1561,21 @@ function renderFullDashboard() {
   dom.onScheduleRateVal.textContent =
     periodOnSchedulePct !== null ? `${periodOnSchedulePct}%` : "—";
 
+  const weeklyLimits = [];
+  if (!isQuit && currentChartPeriod === "week") {
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - i);
+      const dayEnd = d.getTime() + 86400000;
+      if (dayEnd <= processOrigin) {
+        weeklyLimits.push(null);
+      } else {
+        const refTs = i === 0 ? now : Math.min(now, dayEnd - 1);
+        const dayMeta = getPrepStepMeta(appData, refTs);
+        weeklyLimits.push(dayMeta.dailyLimit);
+      }
+    }
+  }
+
   renderSmokeChart(
     dom.smokeChart,
     appData.smokeHistory,
@@ -1571,7 +1586,8 @@ function renderFullDashboard() {
     effectiveDailyLimit,
     prepMeta.intervalMinutes,
     processOrigin,
-    shiftInfo
+    shiftInfo,
+    weeklyLimits
   );
   renderInsightsAndTriggers(now, shiftInfo);
 }

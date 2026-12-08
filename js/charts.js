@@ -215,6 +215,18 @@ function drawRoundedRect(ctx, x, y, w, h, radii) {
   ctx.fill();
 }
 
+function traceTopRoundedBar(ctx, x, y, w, h, radii) {
+  const r = Math.max(0, Math.min(radii, w / 2, h));
+  ctx.beginPath();
+  ctx.moveTo(x, y + h);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h);
+  ctx.closePath();
+}
+
 function paintChart() {
   if (!chartState || !activeCanvas) return;
 
@@ -246,11 +258,17 @@ function paintChart() {
     period,
     mode,
     limitValue,
+    limitValues,
     targetIntervalMin,
     currency,
     pricePerStick,
     hoverIndex,
   } = chartState;
+
+  const maxWeeklyLimit =
+    Array.isArray(limitValues) && limitValues.length > 0
+      ? Math.max(0, ...limitValues.filter((v) => Number.isFinite(v) && v > 0))
+      : limitValue || 0;
 
   const smokeTotals = regularCounts.map((v, i) => v + emergencyCounts[i]);
   let dataMax = 0;
@@ -258,12 +276,12 @@ function paintChart() {
     dataMax = Math.max(
       0,
       ...moneyVals.map((v) => Math.max(0, v)),
-      !isSavingsMoneyMode && period === "week" ? limitValue || 0 : 0
+      !isSavingsMoneyMode && period === "week" ? maxWeeklyLimit : 0
     );
   } else if (mode === "intervals") {
     dataMax = Math.max(0, ...avgIntervalsMin, targetIntervalMin || 0);
   } else {
-    dataMax = Math.max(0, ...smokeTotals, period === "week" ? limitValue || 0 : 0);
+    dataMax = Math.max(0, ...smokeTotals, period === "week" ? maxWeeklyLimit : 0);
   }
   let yMax;
   let steps = 4;
@@ -349,23 +367,28 @@ function paintChart() {
     ctx.textAlign = "center";
     ctx.fillText(labels[i], centerX, padTop + plotH + (isWide ? 18 : 13));
 
+    const barRadius = isHourly ? 3 : 5;
+    const slotLimit =
+      Array.isArray(limitValues) && limitValues[i] != null ? limitValues[i] : limitValue;
+
     if (mode === "money") {
       const val = Math.max(0, moneyVals[i]);
       if (val <= 0) continue;
       hasAnyData = true;
       const h = Math.max(3, (val / yMax) * plotH);
       const y = padTop + plotH - h;
-      const over = !isSavingsMoneyMode && period === "week" && limitValue > 0 && val > limitValue + 1e-6;
+      const over = !isSavingsMoneyMode && period === "week" && slotLimit > 0 && val > slotLimit + 1e-6;
       const grad = ctx.createLinearGradient(0, y, 0, padTop + plotH);
       if (over) {
         grad.addColorStop(0, "#f87171");
-        grad.addColorStop(1, "rgba(239, 68, 68, 0.24)");
+        grad.addColorStop(1, "rgba(220, 38, 38, 0.58)");
       } else {
         grad.addColorStop(0, "#34d399");
-        grad.addColorStop(1, "rgba(16, 185, 129, 0.22)");
+        grad.addColorStop(1, "rgba(5, 150, 105, 0.52)");
       }
       ctx.fillStyle = grad;
-      drawRoundedRect(ctx, barX, y, barW, h, 6);
+      traceTopRoundedBar(ctx, barX, y, barW, h, barRadius);
+      ctx.fill();
     } else if (mode === "intervals") {
       const ivVal = avgIntervalsMin[i];
       if (ivVal <= 0) continue;
@@ -376,13 +399,14 @@ function paintChart() {
       const grad = ctx.createLinearGradient(0, y, 0, padTop + plotH);
       if (hitTarget) {
         grad.addColorStop(0, "#34d399");
-        grad.addColorStop(1, "rgba(16, 185, 129, 0.22)");
+        grad.addColorStop(1, "rgba(5, 150, 105, 0.52)");
       } else {
         grad.addColorStop(0, "#22d3ee");
-        grad.addColorStop(1, "rgba(6, 182, 212, 0.22)");
+        grad.addColorStop(1, "rgba(8, 145, 178, 0.52)");
       }
       ctx.fillStyle = grad;
-      drawRoundedRect(ctx, barX, y, barW, h, 6);
+      traceTopRoundedBar(ctx, barX, y, barW, h, barRadius);
+      ctx.fill();
     } else {
       const regV = regularCounts[i];
       const emV = emergencyCounts[i];
@@ -390,32 +414,44 @@ function paintChart() {
       if (totalSmoke <= 0) continue;
       hasAnyData = true;
 
-      const regH = Math.max(0, (regV / yMax) * plotH);
-      const emH = Math.max(0, (emV / yMax) * plotH);
-      const overLimit = period === "week" && limitValue > 0 && totalSmoke > limitValue + 1e-6;
+      const totalH = Math.max(3, (totalSmoke / yMax) * plotH);
+      const yTop = padTop + plotH - totalH;
+      const emH = emV > 0 ? Math.max(2.5, (emV / totalSmoke) * totalH) : 0;
+      const regH = Math.max(0, totalH - emH);
+      const overLimit = period === "week" && slotLimit > 0 && totalSmoke > slotLimit + 1e-6;
+
+      ctx.save();
+      traceTopRoundedBar(ctx, barX, yTop, barW, totalH, barRadius);
+      ctx.clip();
 
       if (regH > 0) {
         const yReg = padTop + plotH - regH;
         const gradReg = ctx.createLinearGradient(0, yReg, 0, padTop + plotH);
         if (overLimit) {
           gradReg.addColorStop(0, "#fbbf24");
-          gradReg.addColorStop(1, "rgba(245, 158, 11, 0.24)");
+          gradReg.addColorStop(1, "rgba(217, 119, 6, 0.62)");
         } else {
           gradReg.addColorStop(0, "#34d399");
-          gradReg.addColorStop(1, "rgba(16, 185, 129, 0.22)");
+          gradReg.addColorStop(1, "rgba(5, 150, 105, 0.52)");
         }
         ctx.fillStyle = gradReg;
-        drawRoundedRect(ctx, barX, yReg, barW, regH, emH > 0 ? 3 : 6);
+        ctx.fillRect(barX, yReg, barW, regH);
       }
+
       if (emH > 0) {
-        const yEm = padTop + plotH - regH - emH;
-        const hEm = Math.max(3, emH);
-        const gradEm = ctx.createLinearGradient(0, yEm, 0, yEm + hEm);
+        const gradEm = ctx.createLinearGradient(0, yTop, 0, yTop + emH);
         gradEm.addColorStop(0, "#f87171");
-        gradEm.addColorStop(1, "rgba(239, 68, 68, 0.45)");
+        gradEm.addColorStop(1, "#dc2626");
         ctx.fillStyle = gradEm;
-        drawRoundedRect(ctx, barX, yEm, barW, hEm, 6);
+        ctx.fillRect(barX, yTop, barW, emH);
+
+        if (regH > 0) {
+          ctx.fillStyle = "#090d14";
+          ctx.fillRect(barX, Math.round(yTop + emH) - 1, barW, 1.5);
+        }
       }
+
+      ctx.restore();
     }
   }
 
@@ -444,33 +480,61 @@ function paintChart() {
     ctx.fillStyle = "#6ee7b7";
     ctx.textAlign = "left";
     ctx.fillText(lbl, pillX + (isWide ? 6 : 4), pillY + pillH / 2);
-  } else if (period === "week" && !isSavingsMoneyMode && mode !== "intervals" && limitValue > 0 && limitValue <= yMax) {
-    const limitY = Math.round(padTop + plotH - (limitValue / yMax) * plotH) + 0.5;
+  } else if (period === "week" && !isSavingsMoneyMode && mode !== "intervals" && maxWeeklyLimit > 0 && maxWeeklyLimit <= yMax) {
+    const hasStepSeries = Array.isArray(limitValues) && limitValues.length === count;
     ctx.save();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = "rgba(245, 158, 11, 0.65)";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.72)";
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.moveTo(padLeft, limitY);
-    ctx.lineTo(padLeft + plotW, limitY);
+
+    let lastLimY = null;
+    let lastLimVal = limitValue;
+    if (hasStepSeries) {
+      let started = false;
+      for (let i = 0; i < count; i++) {
+        const v = limitValues[i];
+        if (!Number.isFinite(v) || v <= 0) continue;
+        const y = Math.round(padTop + plotH - (v / yMax) * plotH) + 0.5;
+        const x1 = padLeft + i * slotW;
+        const x2 = x1 + slotW;
+        if (!started) {
+          ctx.moveTo(x1, y);
+          started = true;
+        } else {
+          ctx.lineTo(x1, y);
+        }
+        ctx.lineTo(x2, y);
+        lastLimY = y;
+        lastLimVal = v;
+      }
+    } else if (limitValue > 0) {
+      const y = Math.round(padTop + plotH - (limitValue / yMax) * plotH) + 0.5;
+      ctx.moveTo(padLeft, y);
+      ctx.lineTo(padLeft + plotW, y);
+      lastLimY = y;
+      lastLimVal = limitValue;
+    }
     ctx.stroke();
     ctx.restore();
 
-    const limitLabel =
-      mode === "money"
-        ? `Ліміт ${Number(limitValue.toFixed(1))} ${getCurrencySymbol(currency)}`
-        : `Ліміт ${limitValue}`;
-    const limFont = isWide ? 11 : 9.5;
-    ctx.font = `600 ${limFont}px Inter, system-ui, sans-serif`;
-    const textW = ctx.measureText(limitLabel).width + (isWide ? 12 : 8);
-    const pillH = isWide ? 18 : 14;
-    const pillX = padLeft + plotW - textW - 2;
-    const pillY = Math.max(padTop + 1, limitY - pillH - 2);
-    ctx.fillStyle = "rgba(9, 12, 18, 0.92)";
-    drawRoundedRect(ctx, pillX, pillY, textW, pillH, 5);
-    ctx.fillStyle = "#fcd34d";
-    ctx.textAlign = "left";
-    ctx.fillText(limitLabel, pillX + (isWide ? 6 : 4), pillY + pillH / 2);
+    if (lastLimY !== null && lastLimVal > 0) {
+      const limitLabel =
+        mode === "money"
+          ? `Ліміт ${Number(lastLimVal.toFixed(1))} ${getCurrencySymbol(currency)}`
+          : `Ліміт ${lastLimVal}`;
+      const limFont = isWide ? 11 : 9.5;
+      ctx.font = `600 ${limFont}px Inter, system-ui, sans-serif`;
+      const textW = ctx.measureText(limitLabel).width + (isWide ? 12 : 8);
+      const pillH = isWide ? 18 : 14;
+      const pillX = padLeft + plotW - textW - 2;
+      const pillY = Math.max(padTop + 1, lastLimY - pillH - 2);
+      ctx.fillStyle = "rgba(9, 12, 18, 0.92)";
+      drawRoundedRect(ctx, pillX, pillY, textW, pillH, 5);
+      ctx.fillStyle = "#fcd34d";
+      ctx.textAlign = "left";
+      ctx.fillText(limitLabel, pillX + (isWide ? 6 : 4), pillY + pillH / 2);
+    }
   }
 
   if (!hasAnyData) {
@@ -601,7 +665,8 @@ export function renderSmokeChart(
   effectiveDailyLimit = 10,
   targetIntervalMin = 60,
   appStartDate = 0,
-  shiftInfo = null
+  shiftInfo = null,
+  weeklyLimits = null
 ) {
   if (!canvasEl) return;
   bindCanvasEvents(canvasEl);
@@ -650,6 +715,10 @@ export function renderSmokeChart(
   });
 
   const limitValue = mode === "money" ? effectiveDailyLimit * pricePerStick : effectiveDailyLimit;
+  const limitValues =
+    Array.isArray(weeklyLimits) && weeklyLimits.length > 0
+      ? weeklyLimits.map((v) => (v == null ? null : mode === "money" ? v * pricePerStick : v))
+      : null;
 
   chartState = {
     labels,
@@ -662,6 +731,7 @@ export function renderSmokeChart(
     period,
     mode,
     limitValue,
+    limitValues,
     targetIntervalMin,
     currency,
     pricePerStick,
