@@ -152,7 +152,6 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
 
   // Merge isolated single-stick night wake-ups into whichever neighboring session is closest in time
   const sessions = [];
-  const completedSleepMinutes = [];
   for (let i = 0; i < rawSessions.length; i++) {
     const cur = rawSessions[i];
     const isIsolatedNightStick =
@@ -165,10 +164,6 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
       const nextSess = rawSessions[i + 1];
       const gapPrev = cur.startTs - prevSess.endTs;
       const gapNext = nextSess.startTs - cur.endTs;
-      const totalNightSleepMin = (nextSess.startTs - prevSess.endTs) / 60000;
-      if (totalNightSleepMin >= 180 && totalNightSleepMin <= 960) {
-        completedSleepMinutes.push(totalNightSleepMin);
-      }
       if (gapPrev <= gapNext) {
         prevSess.sticks.push(cur.sticks[0]);
         prevSess.endTs = cur.endTs;
@@ -179,17 +174,6 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
       continue;
     }
 
-    if (sessions.length > 0) {
-      const prevSess = sessions[sessions.length - 1];
-      const prevRaw = rawSessions[i - 1];
-      // Only push direct gap if not already recorded as a merged night sleep above
-      if (!(prevRaw.sticks.length === 1 && i - 1 > 0)) {
-        const sleepMin = (cur.startTs - prevSess.endTs) / 60000;
-        if (sleepMin >= 180 && sleepMin <= 960) {
-          completedSleepMinutes.push(sleepMin);
-        }
-      }
-    }
     sessions.push({
       startTs: cur.startTs,
       endTs: cur.endTs,
@@ -211,33 +195,6 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
     currentShiftStartTs = now;
   }
 
-  // Sum all sleep intervals (>= wakeShiftMs) over the last 7 days so biphasic sleep (e.g. 4h evening + 5h night = 9h/day) sums properly instead of averaging to 4.5h
-  let avgSleepMin = 480;
-  const winStart = Math.max(processStartTs, now - 7 * 86400000);
-  const winSpanMs = now - winStart;
-  if (completedSleepMinutes.length > 0 && winSpanMs >= 86400000) {
-    let sleepInWinMs = 0;
-    for (let i = 1; i < sessions.length; i++) {
-      const sStart = sessions[i - 1].endTs;
-      const sEnd = sessions[i].startTs;
-      const gapMin = (sEnd - sStart) / 60000;
-      if (gapMin >= 180 && gapMin <= 960) {
-        const ovStart = Math.max(sStart, winStart);
-        const ovEnd = Math.min(sEnd, now);
-        if (ovEnd > ovStart) sleepInWinMs += ovEnd - ovStart;
-      }
-    }
-    if (willNextStickBeWakeUp) {
-      const ovStart = Math.max(lastTs, winStart);
-      if (now > ovStart) sleepInWinMs += Math.min(now - ovStart, 14 * 3600000);
-    }
-    avgSleepMin = (sleepInWinMs / winSpanMs) * 1440;
-  } else if (completedSleepMinutes.length > 0) {
-    const recent = completedSleepMinutes.slice(-7);
-    avgSleepMin = recent.reduce((a, b) => a + b, 0) / recent.length;
-  }
-  const estimatedWakingMinutes = Math.max(720, Math.min(1080, Math.round(1440 - avgSleepMin)));
-
   return {
     hasStarted: true,
     processStartTs,
@@ -245,7 +202,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
     smokedInCurrentShift,
     isQuietSleepNow,
     willNextStickBeWakeUp,
-    estimatedWakingMinutes,
+    estimatedWakingMinutes: 960,
     sessions,
   };
 }
@@ -565,9 +522,6 @@ export function getPrepStepMeta(state, now) {
     ? Math.max(1, Math.floor(Math.max(0, now - anchorStart) / 86400000) + 1)
     : 1;
 
-  const prelimShift = analyzeWakeShiftAndWakingHours(state.smokeHistory, now, 60);
-  const activeWakingMin = prelimShift.estimatedWakingMinutes;
-
   if (!state.settings.autoStepProtocol) {
     const shiftInfo = analyzeWakeShiftAndWakingHours(
       state.smokeHistory,
@@ -603,7 +557,7 @@ export function getPrepStepMeta(state, now) {
       25,
       Math.round((startInterval + (endInterval - startInterval) * ratio) / 5) * 5
     );
-    const limit = Math.max(3, Math.round(activeWakingMin / interval));
+    const limit = Math.max(3, Math.round(960 / interval));
     return { limit, interval };
   };
 
@@ -708,7 +662,7 @@ export function calculateBioCore(state, now, prepMeta) {
   }
 
   const oldH = Math.max(4, state.settings.oldHabit || 20);
-  const wakingMin = (prepMeta && prepMeta.shiftInfo && prepMeta.shiftInfo.estimatedWakingMinutes) || 960;
+  const wakingMin = 960;
   const oldGapMin = wakingMin / oldH;
   const decayPerOldGap = Math.pow(0.5, oldGapMin / NICOTINE_HALF_LIFE_MIN);
   const decayFullDay = Math.pow(0.5, wakingMin / NICOTINE_HALF_LIFE_MIN);
