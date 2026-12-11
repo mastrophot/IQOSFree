@@ -166,7 +166,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
       const gapPrev = cur.startTs - prevSess.endTs;
       const gapNext = nextSess.startTs - cur.endTs;
       const totalNightSleepMin = (nextSess.startTs - prevSess.endTs) / 60000;
-      if (totalNightSleepMin >= 180 && totalNightSleepMin <= 780) {
+      if (totalNightSleepMin >= 300 && totalNightSleepMin <= 780) {
         completedSleepMinutes.push(totalNightSleepMin);
       }
       if (gapPrev <= gapNext) {
@@ -185,7 +185,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
       // Only push direct gap if not already recorded as a merged night sleep above
       if (!(prevRaw.sticks.length === 1 && i - 1 > 0)) {
         const sleepMin = (cur.startTs - prevSess.endTs) / 60000;
-        if (sleepMin >= 180 && sleepMin <= 780) {
+        if (sleepMin >= 300 && sleepMin <= 780) {
           completedSleepMinutes.push(sleepMin);
         }
       }
@@ -231,8 +231,8 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
 }
 
 export function analyzeRhythmMetrics(smokeHistory, shiftInfo, oldHabit = 20, planIntervalMinutes = 60) {
-  const wakingMin = shiftInfo.estimatedWakingMinutes || 960;
-  const oldBaselineMin = Math.max(10, Math.round(wakingMin / Math.max(1, oldHabit)));
+  // Pre-app baseline is a static historical reference (standard 16h = 960m waking day) and must never drift with current sleep
+  const oldBaselineMin = Math.max(10, Math.round(960 / Math.max(1, oldHabit)));
   const { wakeShiftMs } = getSleepThresholdsMs(planIntervalMinutes);
 
   const shiftGapsMin = [];
@@ -572,7 +572,8 @@ export function getPrepStepMeta(state, now) {
   }
 
   const startQuota = Math.max(4, Math.round(oldH * 0.8));
-  const startInterval = Math.max(25, Math.round(activeWakingMin / startQuota / 5) * 5);
+  // Anchor step ladder to fixed 960m standard waking day so step durations never drift mid-course when sleep fluctuates
+  const startInterval = Math.max(25, Math.round(960 / startQuota / 5) * 5);
   const endInterval = Math.max(SGR_TARGET_CEILING_MIN, startInterval + 30);
 
   const calcStepSchedule = (stepNum) => {
