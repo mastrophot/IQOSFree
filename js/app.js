@@ -166,7 +166,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
       const gapPrev = cur.startTs - prevSess.endTs;
       const gapNext = nextSess.startTs - cur.endTs;
       const totalNightSleepMin = (nextSess.startTs - prevSess.endTs) / 60000;
-      if (totalNightSleepMin >= 300 && totalNightSleepMin <= 780) {
+      if (totalNightSleepMin >= 180 && totalNightSleepMin <= 960) {
         completedSleepMinutes.push(totalNightSleepMin);
       }
       if (gapPrev <= gapNext) {
@@ -185,7 +185,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
       // Only push direct gap if not already recorded as a merged night sleep above
       if (!(prevRaw.sticks.length === 1 && i - 1 > 0)) {
         const sleepMin = (cur.startTs - prevSess.endTs) / 60000;
-        if (sleepMin >= 300 && sleepMin <= 780) {
+        if (sleepMin >= 180 && sleepMin <= 960) {
           completedSleepMinutes.push(sleepMin);
         }
       }
@@ -211,8 +211,28 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
     currentShiftStartTs = now;
   }
 
+  // Sum all sleep intervals (>= wakeShiftMs) over the last 7 days so biphasic sleep (e.g. 4h evening + 5h night = 9h/day) sums properly instead of averaging to 4.5h
   let avgSleepMin = 480;
-  if (completedSleepMinutes.length > 0) {
+  const winStart = Math.max(processStartTs, now - 7 * 86400000);
+  const winSpanMs = now - winStart;
+  if (completedSleepMinutes.length > 0 && winSpanMs >= 86400000) {
+    let sleepInWinMs = 0;
+    for (let i = 1; i < sessions.length; i++) {
+      const sStart = sessions[i - 1].endTs;
+      const sEnd = sessions[i].startTs;
+      const gapMin = (sEnd - sStart) / 60000;
+      if (gapMin >= 180 && gapMin <= 960) {
+        const ovStart = Math.max(sStart, winStart);
+        const ovEnd = Math.min(sEnd, now);
+        if (ovEnd > ovStart) sleepInWinMs += ovEnd - ovStart;
+      }
+    }
+    if (willNextStickBeWakeUp) {
+      const ovStart = Math.max(lastTs, winStart);
+      if (now > ovStart) sleepInWinMs += Math.min(now - ovStart, 14 * 3600000);
+    }
+    avgSleepMin = (sleepInWinMs / winSpanMs) * 1440;
+  } else if (completedSleepMinutes.length > 0) {
     const recent = completedSleepMinutes.slice(-7);
     avgSleepMin = recent.reduce((a, b) => a + b, 0) / recent.length;
   }
