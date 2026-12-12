@@ -10,7 +10,7 @@ import {
   formatMoney,
   formatExactTargetDateUk,
 } from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=46";
+import { renderSmokeChart } from "./charts.js?v=47";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -570,6 +570,44 @@ export function getPrepStepMeta(state, now) {
   const intervalMinutes = todaySched.interval;
 
   const shiftInfo = analyzeWakeShiftAndWakingHours(state.smokeHistory, now, intervalMinutes);
+
+  // Annotate every session with its active historical targetInterval and dailyLimit
+  if (shiftInfo.sessions && shiftInfo.sessions.length > 0) {
+    const completedCount = shiftInfo.willNextStickBeWakeUp
+      ? shiftInfo.sessions.length
+      : Math.max(0, shiftInfo.sessions.length - 1);
+    let adv = 0;
+    let fails = 0;
+    for (let sIdx = 0; sIdx < shiftInfo.sessions.length; sIdx++) {
+      const sess = shiftInfo.sessions[sIdx];
+      const sNum = Math.min(totalDays, adv + 1);
+      const sched = calcStepSchedule(sNum);
+      sess.stepNum = sNum;
+      sess.targetInterval = sched.interval;
+      sess.dailyLimit = sched.limit;
+
+      if (sIdx < completedCount && sess.sticks.length > 1) {
+        let ev = 0;
+        let reg = 0;
+        for (let j = 1; j < sess.sticks.length; j++) {
+          ev++;
+          if (sess.sticks[j].type === "regular") reg++;
+        }
+        if (ev > 0) {
+          if (reg / ev >= PLATEAU_ADHERENCE_MIN) {
+            adv++;
+            fails = 0;
+          } else {
+            fails++;
+            if (fails >= 3) {
+              adv = Math.max(0, adv - 1);
+              fails = 0;
+            }
+          }
+        }
+      }
+    }
+  }
 
   if (!hasFirstStick) {
     return {
@@ -1608,17 +1646,20 @@ function renderFullDashboard() {
     periodOnSchedulePct !== null ? `${periodOnSchedulePct}%` : "—";
 
   const weeklyLimits = [];
+  const weeklyTargetIntervals = [];
   if (!isQuit && currentChartPeriod === "week") {
     for (let i = 6; i >= 0; i--) {
       const d = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - i);
       const dayEnd = d.getTime() + 86400000;
       if (dayEnd <= processOrigin) {
         weeklyLimits.push(null);
+        weeklyTargetIntervals.push(null);
       } else {
         const refTs = i === 0 ? now : Math.min(now, dayEnd - 1);
         const histUpToDay = appData.smokeHistory.filter((s) => s.timestamp <= refTs);
         const dayMeta = getPrepStepMeta({ ...appData, smokeHistory: histUpToDay }, refTs);
         weeklyLimits.push(dayMeta.dailyLimit);
+        weeklyTargetIntervals.push(dayMeta.intervalMinutes);
       }
     }
   }
@@ -1634,7 +1675,8 @@ function renderFullDashboard() {
     prepMeta.intervalMinutes,
     processOrigin,
     shiftInfo,
-    weeklyLimits
+    weeklyLimits,
+    weeklyTargetIntervals
   );
   renderInsightsAndTriggers(now, shiftInfo);
 }

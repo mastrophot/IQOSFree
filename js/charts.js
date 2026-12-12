@@ -8,7 +8,15 @@ let chartState = null;
 let resizeObserver = null;
 let activeCanvas = null;
 
-function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60, shiftInfo = null, mode = "sticks") {
+function buildBuckets(
+  smokeHistory,
+  period,
+  appStartDate,
+  targetIntervalMin = 60,
+  shiftInfo = null,
+  mode = "sticks",
+  weeklyTargetIntervals = null
+) {
   const now = new Date();
   const nowMs = now.getTime();
   const labels = [];
@@ -16,32 +24,41 @@ function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60
   const regularCounts = [];
   const emergencyCounts = [];
   const avgIntervalsMin = [];
+  const slotTargetIntervals = [];
   const activeSlotFlags = [];
 
-  const sleepCutoffMin = Math.max(210, (Number(targetIntervalMin) || 60) + 60);
-  const intervalEvents = [];
-  for (let i = 1; i < smokeHistory.length; i++) {
-    const gapMin = (smokeHistory[i].timestamp - smokeHistory[i - 1].timestamp) / 60000;
-    if (gapMin > 0 && gapMin < sleepCutoffMin) {
-      intervalEvents.push({
-        startTs: smokeHistory[i - 1].timestamp,
-        timestamp: smokeHistory[i].timestamp,
-        gapMin,
-      });
+  // Map every stick timestamp to its session start timestamp and historical session target pause
+  const sessions = shiftInfo && Array.isArray(shiftInfo.sessions) ? shiftInfo.sessions : [];
+  const stickSessionStartMap = new Map();
+  const stickTargetMap = new Map();
+  for (const sess of sessions) {
+    const sessTarget = Number(sess.targetInterval) || Number(targetIntervalMin) || 60;
+    for (const st of sess.sticks) {
+      stickSessionStartMap.set(st.timestamp, sess.startTs);
+      stickTargetMap.set(st.timestamp, sessTarget);
     }
   }
 
-  // Map every stick timestamp to its session start timestamp so late-night sticks after 00:00 belong to their waking session
-  const sessions = shiftInfo && Array.isArray(shiftInfo.sessions) ? shiftInfo.sessions : [];
-  const stickSessionStartMap = new Map();
-  for (const sess of sessions) {
-    for (const st of sess.sticks) {
-      stickSessionStartMap.set(st.timestamp, sess.startTs);
+  const intervalEvents = [];
+  for (let i = 1; i < smokeHistory.length; i++) {
+    const curTs = smokeHistory[i].timestamp;
+    const prevTs = smokeHistory[i - 1].timestamp;
+    const ivTarget = stickTargetMap.get(curTs) ?? (Number(targetIntervalMin) || 60);
+    const sleepCutoffMin = Math.max(210, ivTarget + 60);
+    const gapMin = (curTs - prevTs) / 60000;
+    if (gapMin > 0 && gapMin < sleepCutoffMin) {
+      intervalEvents.push({
+        startTs: prevTs,
+        timestamp: curTs,
+        gapMin,
+        targetMin: ivTarget,
+      });
     }
   }
 
   if (period === "day") {
     const slotGaps = Array.from({ length: 24 }, () => []);
+    const slotTargets = Array.from({ length: 24 }, () => []);
     for (let i = 0; i < 24; i++) {
       const hh = String(i).padStart(2, "0");
       const endHh = i === 23 ? "24:00" : `${String(i + 1).padStart(2, "0")}:00`;
@@ -61,14 +78,20 @@ function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60
     for (const iv of intervalEvents) {
       const idx = Math.min(23, Math.max(0, new Date(iv.timestamp).getHours()));
       slotGaps[idx].push(iv.gapMin);
+      slotTargets[idx].push(iv.targetMin);
     }
 
     for (let i = 0; i < 24; i++) {
       const arr = slotGaps[i];
+      const tArr = slotTargets[i];
       avgIntervalsMin.push(arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0);
+      slotTargetIntervals.push(
+        tArr.length > 0 ? Math.round(tArr.reduce((a, b) => a + b, 0) / tArr.length) : null
+      );
     }
   } else if (period === "week") {
     for (let i = 6; i >= 0; i--) {
+      const slotIdx = 6 - i;
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
       const weekday = d.toLocaleDateString("uk-UA", { weekday: "short" });
       const shortDate = d.toLocaleDateString("uk-UA", { day: "numeric", month: "short" });
@@ -80,6 +103,7 @@ function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60
       let reg = 0;
       let em = 0;
       const dayGaps = [];
+      const dayTargets = [];
 
       for (const s of smokeHistory) {
         const effTs = stickSessionStartMap.get(s.timestamp) ?? s.timestamp;
@@ -92,12 +116,24 @@ function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60
         const effTs = stickSessionStartMap.get(iv.timestamp) ?? iv.timestamp;
         if (effTs >= startOfDay && effTs < endOfDay) {
           dayGaps.push(iv.gapMin);
+          dayTargets.push(iv.targetMin);
         }
       }
 
       regularCounts.push(reg);
       emergencyCounts.push(em);
       avgIntervalsMin.push(dayGaps.length > 0 ? Math.round(dayGaps.reduce((a, b) => a + b, 0) / dayGaps.length) : 0);
+      const fallbackDayTarget =
+        Array.isArray(weeklyTargetIntervals) && weeklyTargetIntervals[slotIdx] != null
+          ? weeklyTargetIntervals[slotIdx]
+          : endOfDay > (appStartDate || 0)
+            ? targetIntervalMin
+            : null;
+      slotTargetIntervals.push(
+        dayTargets.length > 0
+          ? Math.round(dayTargets.reduce((a, b) => a + b, 0) / dayTargets.length)
+          : fallbackDayTarget
+      );
       activeSlotFlags.push(endOfDay > (appStartDate || 0));
     }
   } else {
@@ -113,6 +149,7 @@ function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60
       let reg = 0;
       let em = 0;
       const mGaps = [];
+      const mTargets = [];
 
       for (const s of smokeHistory) {
         if (s.timestamp >= startOfMonth && s.timestamp < endOfMonth) {
@@ -123,17 +160,33 @@ function buildBuckets(smokeHistory, period, appStartDate, targetIntervalMin = 60
       for (const iv of intervalEvents) {
         if (iv.timestamp >= startOfMonth && iv.timestamp < endOfMonth) {
           mGaps.push(iv.gapMin);
+          mTargets.push(iv.targetMin);
         }
       }
 
       regularCounts.push(reg);
       emergencyCounts.push(em);
       avgIntervalsMin.push(mGaps.length > 0 ? Math.round(mGaps.reduce((a, b) => a + b, 0) / mGaps.length) : 0);
+      slotTargetIntervals.push(
+        mTargets.length > 0
+          ? Math.round(mTargets.reduce((a, b) => a + b, 0) / mTargets.length)
+          : i === 0 && endOfMonth > (appStartDate || 0)
+            ? targetIntervalMin
+            : null
+      );
       activeSlotFlags.push(endOfMonth > (appStartDate || 0));
     }
   }
 
-  return { labels, fullLabels, regularCounts, emergencyCounts, avgIntervalsMin, activeSlotFlags };
+  return {
+    labels,
+    fullLabels,
+    regularCounts,
+    emergencyCounts,
+    avgIntervalsMin,
+    slotTargetIntervals,
+    activeSlotFlags,
+  };
 }
 
 function niceCeiling(maxVal, mode = "sticks") {
@@ -362,6 +415,7 @@ function paintChart() {
     regularCounts,
     emergencyCounts,
     avgIntervalsMin,
+    slotTargetIntervals,
     moneyVals,
     isSavingsMoneyMode,
     period,
@@ -379,6 +433,15 @@ function paintChart() {
       ? Math.max(0, ...limitValues.filter((v) => Number.isFinite(v) && v > 0))
       : limitValue || 0;
 
+  const maxTargetInterval =
+    Array.isArray(slotTargetIntervals) && slotTargetIntervals.length > 0
+      ? Math.max(
+          0,
+          ...slotTargetIntervals.filter((v) => Number.isFinite(v) && v > 0),
+          targetIntervalMin || 0
+        )
+      : targetIntervalMin || 0;
+
   const smokeTotals = regularCounts.map((v, i) => v + emergencyCounts[i]);
   let dataMax = 0;
   if (mode === "money") {
@@ -388,7 +451,7 @@ function paintChart() {
       !isSavingsMoneyMode && period === "week" ? maxWeeklyLimit : 0
     );
   } else if (mode === "intervals") {
-    dataMax = Math.max(0, ...avgIntervalsMin, targetIntervalMin || 0);
+    dataMax = Math.max(0, ...avgIntervalsMin, maxTargetInterval);
   } else {
     dataMax = Math.max(0, ...smokeTotals, period === "week" ? maxWeeklyLimit : 0);
   }
@@ -499,7 +562,11 @@ function paintChart() {
     } else if (mode === "intervals") {
       const ivVal = avgIntervalsMin[i];
       totalVal = ivVal;
-      const missed = ivVal > 0 && ivVal < (targetIntervalMin || 45);
+      const slotTarget =
+        Array.isArray(slotTargetIntervals) && slotTargetIntervals[i] != null
+          ? slotTargetIntervals[i]
+          : targetIntervalMin || 45;
+      const missed = ivVal > 0 && ivVal < slotTarget;
       primaryVal = missed ? 0 : ivVal;
     } else {
       const regV = regularCounts[i];
@@ -519,31 +586,69 @@ function paintChart() {
     drawStackedStepArea(ctx, stepSlots, baseY, padTop, hoverIndex);
   }
 
-  // Reference line: Target Interval on intervals view, or Daily Limit on week sticks/money view
-  if (mode === "intervals" && targetIntervalMin > 0 && targetIntervalMin <= yMax) {
-    const lineY = Math.round(padTop + plotH - (targetIntervalMin / yMax) * plotH) + 0.5;
+  // Reference line: Adaptive per-slot historical Target Interval on intervals view, or Daily Limit on week sticks/money view
+  if (mode === "intervals" && maxTargetInterval > 0 && maxTargetInterval <= yMax) {
+    const hasTargetSeries =
+      Array.isArray(slotTargetIntervals) &&
+      slotTargetIntervals.length === count &&
+      slotTargetIntervals.some((v) => Number.isFinite(v) && v > 0);
+
     ctx.save();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = "rgba(16, 185, 129, 0.68)";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(52, 211, 153, 0.76)";
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.moveTo(padLeft, lineY);
-    ctx.lineTo(padLeft + plotW, lineY);
+
+    let lastTargetY = null;
+    let lastTargetVal = targetIntervalMin;
+
+    if (hasTargetSeries) {
+      let prevValid = false;
+      for (let i = 0; i < count; i++) {
+        const v = slotTargetIntervals[i];
+        if (!Number.isFinite(v) || v <= 0) {
+          prevValid = false;
+          continue;
+        }
+        const y = Math.round(padTop + plotH - (v / yMax) * plotH) + 0.5;
+        const x1 = padLeft + i * slotW;
+        const x2 = x1 + slotW;
+        if (!prevValid) {
+          ctx.moveTo(x1, y);
+          prevValid = true;
+        } else {
+          ctx.lineTo(x1, y);
+        }
+        ctx.lineTo(x2, y);
+        lastTargetY = y;
+        lastTargetVal = v;
+      }
+    } else if (targetIntervalMin > 0) {
+      const y = Math.round(padTop + plotH - (targetIntervalMin / yMax) * plotH) + 0.5;
+      ctx.moveTo(padLeft, y);
+      ctx.lineTo(padLeft + plotW, y);
+      lastTargetY = y;
+      lastTargetVal = targetIntervalMin;
+    }
+
     ctx.stroke();
     ctx.restore();
 
-    const lbl = `Ціль ${targetIntervalMin} хв`;
-    const limFont = isWide ? 11 : 9.5;
-    ctx.font = `600 ${limFont}px Inter, system-ui, sans-serif`;
-    const textW = ctx.measureText(lbl).width + (isWide ? 12 : 8);
-    const pillH = isWide ? 18 : 14;
-    const pillX = padLeft + plotW - textW - 2;
-    const pillY = Math.max(padTop + 1, lineY - pillH - 2);
-    ctx.fillStyle = "rgba(9, 12, 18, 0.92)";
-    drawRoundedRect(ctx, pillX, pillY, textW, pillH, 5);
-    ctx.fillStyle = "#6ee7b7";
-    ctx.textAlign = "left";
-    ctx.fillText(lbl, pillX + (isWide ? 6 : 4), pillY + pillH / 2);
+    if (lastTargetY !== null && lastTargetVal > 0) {
+      const lbl =
+        period === "week" ? `Ціль ${lastTargetVal} хв` : `Сер. ціль ${lastTargetVal} хв`;
+      const limFont = isWide ? 11 : 9.5;
+      ctx.font = `600 ${limFont}px Inter, system-ui, sans-serif`;
+      const textW = ctx.measureText(lbl).width + (isWide ? 12 : 8);
+      const pillH = isWide ? 18 : 14;
+      const pillX = padLeft + plotW - textW - 2;
+      const pillY = Math.max(padTop + 1, lastTargetY - pillH - 2);
+      ctx.fillStyle = "rgba(9, 12, 18, 0.92)";
+      drawRoundedRect(ctx, pillX, pillY, textW, pillH, 5);
+      ctx.fillStyle = "#6ee7b7";
+      ctx.textAlign = "left";
+      ctx.fillText(lbl, pillX + (isWide ? 6 : 4), pillY + pillH / 2);
+    }
   } else if (period === "week" && !isSavingsMoneyMode && mode !== "intervals" && maxWeeklyLimit > 0 && maxWeeklyLimit <= yMax) {
     const hasStepSeries = Array.isArray(limitValues) && limitValues.length === count;
     ctx.save();
@@ -625,7 +730,14 @@ function paintChart() {
     if (mode === "money" && isSavingsMoneyMode) {
       detailLine = `Збережено: ${formatMoney(Math.max(0, moneyVals[hoverIndex]), currency, true)}`;
     } else if (mode === "intervals") {
-      detailLine = avgIv > 0 ? `Середня пауза: ${avgIv} хв` : "Недостатньо пар стіків";
+      const hovTarget =
+        Array.isArray(slotTargetIntervals) && slotTargetIntervals[hoverIndex] != null
+          ? slotTargetIntervals[hoverIndex]
+          : targetIntervalMin;
+      detailLine =
+        avgIv > 0
+          ? `Середня пауза: ${avgIv} хв${hovTarget ? ` · Ціль ${hovTarget} хв` : ""}`
+          : "Недостатньо пар стіків";
     } else {
       detailLine = `${sumSticks} ${getStickPluralForm(sumSticks)} · ${formatMoney(sumSticks * pricePerStick, currency)}`;
     }
@@ -730,18 +842,28 @@ export function renderSmokeChart(
   targetIntervalMin = 60,
   appStartDate = 0,
   shiftInfo = null,
-  weeklyLimits = null
+  weeklyLimits = null,
+  weeklyTargetIntervals = null
 ) {
   if (!canvasEl) return;
   bindCanvasEvents(canvasEl);
 
-  const { labels, fullLabels, regularCounts, emergencyCounts, avgIntervalsMin, activeSlotFlags } = buildBuckets(
+  const {
+    labels,
+    fullLabels,
+    regularCounts,
+    emergencyCounts,
+    avgIntervalsMin,
+    slotTargetIntervals,
+    activeSlotFlags,
+  } = buildBuckets(
     smokeHistory || [],
     period,
     appStartDate,
     targetIntervalMin,
     shiftInfo,
-    mode
+    mode,
+    weeklyTargetIntervals
   );
 
   const packSize = Number(settings.packSize) > 0 ? Number(settings.packSize) : 20;
@@ -791,6 +913,7 @@ export function renderSmokeChart(
     regularCounts,
     emergencyCounts,
     avgIntervalsMin,
+    slotTargetIntervals,
     moneyVals,
     isSavingsMoneyMode,
     period,
