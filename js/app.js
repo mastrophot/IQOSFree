@@ -2934,6 +2934,9 @@ function handleShortcutDeepLink() {
 }
 
 // --- Bootstrap ---
+const gfLink = document.getElementById("googleFontsLink");
+if (gfLink) gfLink.media = "all";
+
 document.addEventListener("DOMContentLoaded", async () => {
   cacheDom();
 

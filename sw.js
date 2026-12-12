@@ -1,4 +1,4 @@
-const CACHE_NAME = "iqosfree-v6.6.23";
+const CACHE_NAME = "iqosfree-v6.6.24";
 const USER_VAULT_CACHE = "iqosfree-user-vault-preserve";
 
 const ASSETS_TO_CACHE = [
@@ -6,7 +6,7 @@ const ASSETS_TO_CACHE = [
   "./index.html",
   "./style.css?v=44",
   "./manifest.json?v=4",
-  "./js/app.js?v=68",
+  "./js/app.js?v=69",
   "./js/storage.js?v=21",
   "./js/utils.js?v=24",
   "./js/charts.js?v=46",
@@ -50,6 +50,26 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+function fetchWithTimeout(request, timeoutMs = 900) {
+  return new Promise((resolve, reject) => {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = setTimeout(() => {
+      if (controller) controller.abort();
+      reject(new Error("SW network timeout"));
+    }, timeoutMs);
+
+    fetch(request, controller ? { signal: controller.signal } : undefined)
+      .then((res) => {
+        clearTimeout(timer);
+        resolve(res);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
@@ -66,7 +86,7 @@ self.addEventListener("fetch", (event) => {
 
   if (isDocumentOrScript) {
     event.respondWith(
-      fetch(event.request)
+      fetchWithTimeout(event.request, 900)
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
