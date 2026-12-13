@@ -3,7 +3,7 @@ import {
   getCurrencySymbol,
   getStickPluralForm,
   getWorldNowMs,
-} from "./utils.js?v=25";
+} from "./utils.js?v=26";
 
 let chartState = null;
 let resizeObserver = null;

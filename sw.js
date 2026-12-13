@@ -1,4 +1,4 @@
-const CACHE_NAME = "iqosfree-v6.6.26";
+const CACHE_NAME = "iqosfree-v6.6.27";
 const USER_VAULT_CACHE = "iqosfree-user-vault-preserve";
 
 const ASSETS_TO_CACHE = [
@@ -6,10 +6,10 @@ const ASSETS_TO_CACHE = [
   "./index.html",
   "./style.css?v=44",
   "./manifest.json?v=4",
-  "./js/app.js?v=71",
-  "./js/storage.js?v=22",
-  "./js/utils.js?v=25",
-  "./js/charts.js?v=48",
+  "./js/app.js?v=72",
+  "./js/storage.js?v=23",
+  "./js/utils.js?v=26",
+  "./js/charts.js?v=49",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
   "./assets/icons/shortcut-smoke.png?v=4",
@@ -23,7 +23,16 @@ const ASSETS_TO_CACHE = [
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        ASSETS_TO_CACHE.map((asset) =>
+          fetch(new Request(asset, { cache: "no-cache" })).then((res) => {
+            if (!res || !res.ok) throw new Error(`Precache failed: ${asset}`);
+            return cache.put(asset, res);
+          })
+        )
+      )
+    )
   );
 });
 
@@ -87,7 +96,7 @@ self.addEventListener("fetch", (event) => {
 
   if (isDocumentOrScript) {
     event.respondWith(
-      fetchWithTimeout(event.request, 900)
+      fetchWithTimeout(new Request(event.request, { cache: "no-cache" }), 900)
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();

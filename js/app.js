@@ -10,9 +10,10 @@ import {
   formatMoney,
   formatExactTargetDateUk,
   getWorldNowMs,
+  getWorldClockMeta,
   syncWorldClock,
-} from "./utils.js?v=25";
-import { renderSmokeChart } from "./charts.js?v=48";
+} from "./utils.js?v=26";
+import { renderSmokeChart } from "./charts.js?v=49";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -21,7 +22,7 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=22";
+} from "./storage.js?v=23";
 
 // --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
 // 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
@@ -310,9 +311,10 @@ function sanitizeSmokeHistory(rawHistory, migrateLegacyBoredom = false) {
   const cleaned = [];
 
   for (const item of rawHistory) {
-    const ts = typeof item === "number" ? item : Number(item && item.timestamp);
-    if (!Number.isFinite(ts) || ts <= 0) continue;
-    if (seen.has(ts)) continue;
+    const rawTs = typeof item === "number" ? item : Number(item && item.timestamp);
+    if (!Number.isFinite(rawTs) || rawTs <= 0) continue;
+    let ts = Math.floor(rawTs / 1000) * 1000;
+    while (seen.has(ts)) ts += 1000;
     seen.add(ts);
     let type = "regular";
     if (item && (item.type === "emergency" || item.type === "slip")) {
@@ -1123,6 +1125,7 @@ function cacheDom() {
   dom.copyRecoveryCodeBtn = document.getElementById("copyRecoveryCodeBtn");
   dom.pasteRecoveryInput = document.getElementById("pasteRecoveryInput");
   dom.restoreFromCodeBtn = document.getElementById("restoreFromCodeBtn");
+  dom.vaultSyncMeta = document.getElementById("vaultSyncMeta");
   dom.vaultScreenDesc = document.getElementById("vaultScreenDesc");
   dom.installPwaFromVaultBtn = document.getElementById("installPwaFromVaultBtn");
   dom.liveNotifToggleBtn = document.getElementById("liveNotifToggleBtn");
@@ -1939,7 +1942,7 @@ function handleSmoke(type = "regular") {
     navigator.vibrate(type === "regular" ? 30 : [45, 40, 45]);
   }
 
-  let now = getWorldNowMs();
+  let now = Math.floor(getWorldNowMs() / 1000) * 1000;
   if (
     appData.lastSmokeTime &&
     now <= appData.lastSmokeTime &&
@@ -2248,8 +2251,29 @@ function syncVaultStandaloneUI() {
   }
 }
 
+const APP_BUILD_VERSION = "v6.6.27";
+
+function updateVaultSyncMetaUI() {
+  if (!dom.vaultSyncMeta) return;
+  const { synced, offsetMs } = getWorldClockMeta();
+  if (!synced) {
+    dom.vaultSyncMeta.textContent = `Версія ${APP_BUILD_VERSION} · Світовий час UTC (офлайн / локальний)`;
+    return;
+  }
+  const absSec = Math.abs(offsetMs) / 1000;
+  if (absSec < 1) {
+    dom.vaultSyncMeta.textContent = `Версія ${APP_BUILD_VERSION} · Світовий час UTC синхронізовано`;
+  } else {
+    const sign = offsetMs > 0 ? "+" : "−";
+    const deltaStr = absSec >= 60 ? `${(absSec / 60).toFixed(1)} хв` : `${absSec.toFixed(1)} с`;
+    dom.vaultSyncMeta.textContent = `Версія ${APP_BUILD_VERSION} · Світовий час UTC (поправка ${sign}${deltaStr})`;
+  }
+}
+
 async function openVaultModal() {
+  updateVaultSyncMetaUI();
   syncWorldClock(true).then((shifted) => {
+    updateVaultSyncMetaUI();
     if (shifted) renderFullDashboard();
   });
   if ("serviceWorker" in navigator) {
@@ -2273,6 +2297,7 @@ async function openVaultModal() {
 
   syncVaultStandaloneUI();
   updateLiveNotifButtonUI();
+  updateVaultSyncMetaUI();
   dom.pasteRecoveryInput.value = "";
   dom.vaultModal.showModal();
 }
@@ -2862,14 +2887,15 @@ async function handleHardRefresh() {
     const regs = await navigator.serviceWorker.getRegistrations();
     for (const reg of regs) await reg.unregister();
   }
-  if ("caches" in window) {
-    const keys = await caches.keys();
-    for (const key of keys) {
-      if (key !== "iqosfree-user-vault-preserve") {
-        await caches.delete(key);
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      for (const key of keys) {
+        if (key !== "iqosfree-user-vault-preserve") {
+          await caches.delete(key);
+        }
       }
     }
-  }
+  await fetch(window.location.href, { cache: "reload" }).catch(() => {});
   window.location.reload();
 }
 
@@ -2892,15 +2918,25 @@ async function handleResetData() {
   openOnboardingWizard();
 }
 
-// --- Timer Lifecycle ---
+// --- Timer Lifecycle (Aligned to World UTC Second Boundary) ---
+function scheduleNextAlignedTick() {
+  const remainder = ((getWorldNowMs() % 1000) + 1000) % 1000;
+  const delay = Math.max(120, 1015 - remainder);
+  tickIntervalId = setTimeout(() => {
+    if (tickIntervalId === null) return;
+    tickRealtimeUI();
+    scheduleNextAlignedTick();
+  }, delay);
+}
+
 function startRealtimeTicker() {
   if (tickIntervalId !== null) return;
-  tickIntervalId = setInterval(tickRealtimeUI, 1000);
+  scheduleNextAlignedTick();
 }
 
 function stopRealtimeTicker() {
   if (tickIntervalId !== null) {
-    clearInterval(tickIntervalId);
+    clearTimeout(tickIntervalId);
     tickIntervalId = null;
   }
 }

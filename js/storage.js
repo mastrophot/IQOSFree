@@ -1,4 +1,4 @@
-import { getWorldNowMs } from "./utils.js?v=25";
+import { getWorldNowMs } from "./utils.js?v=26";
 
 const LS_PRIMARY_KEY = "iqosfree_data_v5";
 const LS_BACKUP_KEY = "iqosfree_data_v5_backup";
