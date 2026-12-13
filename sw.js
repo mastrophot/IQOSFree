@@ -1,4 +1,4 @@
-const CACHE_NAME = "iqosfree-v6.6.25";
+const CACHE_NAME = "iqosfree-v6.6.26";
 const USER_VAULT_CACHE = "iqosfree-user-vault-preserve";
 
 const ASSETS_TO_CACHE = [
@@ -6,10 +6,10 @@ const ASSETS_TO_CACHE = [
   "./index.html",
   "./style.css?v=44",
   "./manifest.json?v=4",
-  "./js/app.js?v=70",
-  "./js/storage.js?v=21",
-  "./js/utils.js?v=24",
-  "./js/charts.js?v=47",
+  "./js/app.js?v=71",
+  "./js/storage.js?v=22",
+  "./js/utils.js?v=25",
+  "./js/charts.js?v=48",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
   "./assets/icons/shortcut-smoke.png?v=4",
@@ -76,6 +76,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.endsWith("__iqosfree_vault_state__.json")) return;
+  if (url.searchParams.has("wt")) return;
 
   const isDocumentOrScript =
     event.request.mode === "navigate" ||

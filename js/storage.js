@@ -1,3 +1,5 @@
+import { getWorldNowMs } from "./utils.js?v=25";
+
 const LS_PRIMARY_KEY = "iqosfree_data_v5";
 const LS_BACKUP_KEY = "iqosfree_data_v5_backup";
 const LEGACY_KEYS = [
@@ -184,7 +186,7 @@ export async function reconcileAsyncVaults(currentState, sanitizeFn) {
 
 export async function saveToAllVaults(state, bumpTimestamp = true) {
   if (!state) return;
-  if (bumpTimestamp) state.updatedAt = Date.now();
+  if (bumpTimestamp) state.updatedAt = getWorldNowMs();
 
   try {
     const serialized = JSON.stringify(state);
@@ -196,7 +198,7 @@ export async function saveToAllVaults(state, bumpTimestamp = true) {
     console.warn("[Vault] localStorage write warning:", err);
   }
 
-  const dayKey = `checkpoint_${new Date().toISOString().slice(0, 10)}`;
+  const dayKey = `checkpoint_${new Date(getWorldNowMs()).toISOString().slice(0, 10)}`;
   await Promise.all([
     idbWrite("primary", state),
     idbWrite(dayKey, state),
@@ -330,7 +332,7 @@ function packStateBinary(state) {
   if (hasPrep) flags |= 16;
   if (hasAppStart) flags |= 32;
 
-  out.push(1); // binary format v1
+  out.push(2); // binary format v2 (exact second precision on active timer)
   out.push(flags);
 
   writeVarint(out, Math.round(Math.max(0, Number(s.packPrice) || 0) * 100));
@@ -341,9 +343,9 @@ function packStateBinary(state) {
   writeVarint(out, Math.max(0, Math.round(Number(s.desiredDailySticks) || 12)));
   writeVarint(out, Math.round(Math.max(0, Number(state && state.longestSmokeFreeStreakHours) || 0) * 60));
 
-  if (hasQuit) writeVarint(out, Math.round(Number(state.quitStartTime) / 60000));
-  if (hasPrep) writeVarint(out, Math.round(Number(state.prepStartDate) / 60000));
-  if (hasAppStart) writeVarint(out, Math.round(Number(state.appStartDate) / 60000));
+  if (hasQuit) writeVarint(out, Math.floor(Number(state.quitStartTime) / 60000));
+  if (hasPrep) writeVarint(out, Math.floor(Number(state.prepStartDate) / 60000));
+  if (hasAppStart) writeVarint(out, Math.floor(Number(state.appStartDate) / 60000));
 
   const reasonBytes = new TextEncoder().encode(String((state && state.personalReason) || "").slice(0, 90));
   writeVarint(out, reasonBytes.length);
@@ -351,11 +353,11 @@ function packStateBinary(state) {
 
   writeVarint(out, history.length);
   if (history.length > 0) {
-    let prevMin = Math.round(Number(history[0].timestamp) / 60000);
+    let prevMin = Math.floor(Number(history[0].timestamp) / 60000);
     writeVarint(out, prevMin);
     for (let i = 0; i < history.length; i++) {
       const item = history[i];
-      const curMin = Math.round(Number(item.timestamp) / 60000);
+      const curMin = Math.floor(Number(item.timestamp) / 60000);
       if (i > 0) {
         const deltaMin = Math.max(0, curMin - prevMin);
         writeVarint(out, deltaMin);
@@ -365,6 +367,14 @@ function packStateBinary(state) {
       const trigIdx = Math.max(0, TRIGGER_TABLE.indexOf(item.trigger));
       out.push(((typeIdx & 0x03) << 4) | (trigIdx & 0x0f));
     }
+    for (let i = 0; i < history.length; i++) {
+      const ts = Math.floor(Number(history[i].timestamp));
+      out.push(Math.max(0, Math.min(59, Math.floor((ts % 60000) / 1000))));
+    }
+  }
+  if (hasQuit) {
+    const qTs = Math.floor(Number(state.quitStartTime));
+    out.push(Math.max(0, Math.min(59, Math.floor((qTs % 60000) / 1000))));
   }
 
   return new Uint8Array(out);
@@ -374,7 +384,7 @@ function unpackStateBinary(bytes) {
   if (!bytes || bytes.length < 3) throw new Error("Invalid IQOS7 payload");
   const cursor = { offset: 0 };
   const version = bytes[cursor.offset++];
-  if (version !== 1) throw new Error(`Unsupported IQOS7 version: ${version}`);
+  if (version !== 1 && version !== 2) throw new Error(`Unsupported IQOS7 version: ${version}`);
 
   const flags = bytes[cursor.offset++];
   const phase = (flags & 1) ? "quit" : "prep";
@@ -395,7 +405,7 @@ function unpackStateBinary(bytes) {
 
   const quitStartTime = hasQuit ? readVarint(bytes, cursor) * 60000 : null;
   const prepStartDate = hasPrep ? readVarint(bytes, cursor) * 60000 : null;
-  const appStartDate = hasAppStart ? readVarint(bytes, cursor) * 60000 : Date.now();
+  const appStartDate = hasAppStart ? readVarint(bytes, cursor) * 60000 : getWorldNowMs();
 
   const reasonLen = readVarint(bytes, cursor);
   if (cursor.offset + reasonLen > bytes.length) throw new Error("Truncated reason");
@@ -406,7 +416,7 @@ function unpackStateBinary(bytes) {
   const smokeHistory = [];
   if (count > 0) {
     let curMin = readVarint(bytes, cursor);
-    let lastTs = 0;
+    const rawMins = [];
     for (let i = 0; i < count; i++) {
       if (i > 0) {
         curMin += readVarint(bytes, cursor);
@@ -415,11 +425,34 @@ function unpackStateBinary(bytes) {
       const meta = bytes[cursor.offset++];
       const type = TYPE_TABLE[(meta >> 4) & 0x03] || "regular";
       const trigger = TRIGGER_TABLE[meta & 0x0f] || "craving";
-      let ts = curMin * 60000;
-      if (ts <= lastTs) ts = lastTs + 1000;
-      lastTs = ts;
-      smokeHistory.push({ timestamp: ts, type, trigger });
+      rawMins.push(curMin);
+      smokeHistory.push({ timestamp: curMin * 60000, type, trigger });
     }
+
+    const reservedQuitByte = version >= 2 && hasQuit ? 1 : 0;
+    const availSecBytes = bytes.length - cursor.offset - reservedQuitByte;
+    if (version >= 2 && availSecBytes >= count) {
+      for (let i = 0; i < count; i++) {
+        const sec = Math.min(59, bytes[cursor.offset++]);
+        smokeHistory[i].timestamp = rawMins[i] * 60000 + sec * 1000;
+      }
+    } else if (version >= 2 && availSecBytes >= 1) {
+      const lastSec = Math.min(59, bytes[cursor.offset++]);
+      smokeHistory[count - 1].timestamp = rawMins[count - 1] * 60000 + lastSec * 1000;
+    }
+
+    let lastTs = 0;
+    for (let i = 0; i < count; i++) {
+      if (smokeHistory[i].timestamp <= lastTs) {
+        smokeHistory[i].timestamp = lastTs + 1000;
+      }
+      lastTs = smokeHistory[i].timestamp;
+    }
+  }
+  let exactQuitStartTime = quitStartTime;
+  if (version >= 2 && hasQuit && cursor.offset < bytes.length) {
+    const qSec = Math.min(59, bytes[cursor.offset++]);
+    exactQuitStartTime = quitStartTime + qSec * 1000;
   }
 
   return {
@@ -427,8 +460,8 @@ function unpackStateBinary(bytes) {
     data: {
       onboarded: true,
       phase,
-      prepStartDate,
-      quitStartTime,
+      prepStartDate: smokeHistory.length > 0 ? smokeHistory[0].timestamp : prepStartDate,
+      quitStartTime: exactQuitStartTime,
       lastSmokeTime: smokeHistory.length > 0 ? smokeHistory[smokeHistory.length - 1].timestamp : null,
       personalReason,
       smokeHistory,
@@ -446,8 +479,8 @@ function unpackStateBinary(bytes) {
       },
       longestSmokeFreeStreakHours,
       triggerV6Migrated: true,
-      appStartDate,
-      updatedAt: Date.now(),
+      appStartDate: smokeHistory.length > 0 ? smokeHistory[0].timestamp : appStartDate,
+      updatedAt: getWorldNowMs(),
     },
   };
 }

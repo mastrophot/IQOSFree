@@ -145,7 +145,7 @@ export function formatMoney(amount, currency = "UAH", signed = false) {
   return `${signPrefix}${formatted} ₴`;
 }
 
-export function formatExactTargetDateUk(targetMs, nowMs = Date.now()) {
+export function formatExactTargetDateUk(targetMs, nowMs = getWorldNowMs()) {
   const target = new Date(targetMs);
   const now = new Date(nowMs);
 
@@ -173,4 +173,76 @@ export function formatExactTargetDateUk(targetMs, nowMs = Date.now()) {
     sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" }
   );
   return `${dateStr} ${timePart}`;
+}
+
+// --- NTP-Backed Same-Origin UTC World Clock Sync ---
+const WT_OFFSET_SESSION_KEY = "iqosfree_wt_offset_v1";
+let worldClockOffsetMs = (() => {
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      const saved = Number(sessionStorage.getItem(WT_OFFSET_SESSION_KEY));
+      if (Number.isFinite(saved) && Math.abs(saved) < 365 * 86400000) return saved;
+    }
+  } catch {}
+  return 0;
+})();
+let lastWorldSyncAttemptTs = 0;
+let inFlightWorldSync = null;
+
+export function getWorldNowMs() {
+  return Date.now() + worldClockOffsetMs;
+}
+
+export async function syncWorldClock(force = false) {
+  if (inFlightWorldSync) return inFlightWorldSync;
+  const localNow = Date.now();
+  if (!force && localNow - lastWorldSyncAttemptTs < 60000) return false;
+  lastWorldSyncAttemptTs = localNow;
+
+  if (typeof fetch !== "function" || typeof window === "undefined") return false;
+
+  inFlightWorldSync = (async () => {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = setTimeout(() => {
+      if (controller) controller.abort();
+    }, 1500);
+
+    try {
+      const t0 = performance.now();
+      const res = await fetch(`./manifest.json?wt=${localNow}`, {
+        method: "HEAD",
+        cache: "no-store",
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      clearTimeout(timer);
+      const rtt = performance.now() - t0;
+      if (!res || !res.ok || rtt > 2500) return false;
+
+      const dateHeader = res.headers && res.headers.get("date");
+      if (!dateHeader) return false;
+      const serverMs = Date.parse(dateHeader);
+      if (!Number.isFinite(serverMs) || serverMs <= 0) return false;
+
+      const localAfter = Date.now();
+      // HTTP Date header truncates sub-second precision (+500ms expected midpoint)
+      const estimatedWorldNow = serverMs + 500 + rtt / 2;
+      const candidateOffset = Math.round(estimatedWorldNow - localAfter);
+
+      const prevOffset = worldClockOffsetMs;
+      worldClockOffsetMs = Math.abs(candidateOffset) >= 900 ? candidateOffset : 0;
+      try {
+        if (typeof sessionStorage !== "undefined") {
+          sessionStorage.setItem(WT_OFFSET_SESSION_KEY, String(worldClockOffsetMs));
+        }
+      } catch {}
+      return Math.abs(worldClockOffsetMs - prevOffset) >= 900;
+    } catch {
+      clearTimeout(timer);
+      return false;
+    } finally {
+      inFlightWorldSync = null;
+    }
+  })();
+
+  return inFlightWorldSync;
 }

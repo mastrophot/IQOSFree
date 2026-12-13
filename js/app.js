@@ -9,8 +9,10 @@ import {
   formatFreedomClockMs,
   formatMoney,
   formatExactTargetDateUk,
-} from "./utils.js?v=24";
-import { renderSmokeChart } from "./charts.js?v=47";
+  getWorldNowMs,
+  syncWorldClock,
+} from "./utils.js?v=25";
+import { renderSmokeChart } from "./charts.js?v=48";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -19,7 +21,7 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=21";
+} from "./storage.js?v=22";
 
 // --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
 // 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
@@ -265,14 +267,14 @@ export function analyzeRhythmMetrics(smokeHistory, shiftInfo, oldHabit = 20, pla
 
 function detectSmartDefaultTrigger(isWakeUpStick = false, stickType = "regular") {
   if (isWakeUpStick) return "wake";
-  const h = new Date().getHours();
+  const h = new Date(getWorldNowMs()).getHours();
   if (h >= 23 || h < 5) return "bed";
   if (stickType === "regular") return "craving";
   return "habit";
 }
 
 function getDefaultAppData() {
-  const now = Date.now();
+  const now = getWorldNowMs();
   return {
     onboarded: false,
     phase: "prep",
@@ -386,13 +388,13 @@ export function sanitizeAppData(raw) {
   let quitStartTime = Number(raw.quitStartTime);
   if (phase === "quit") {
     if (!Number.isFinite(quitStartTime) || quitStartTime <= 0) {
-      quitStartTime = lastSmokeTime || Date.now();
+      quitStartTime = lastSmokeTime || getWorldNowMs();
     }
   } else {
     quitStartTime = Number.isFinite(quitStartTime) && quitStartTime > 0 ? quitStartTime : null;
   }
 
-  const appStartDate = firstSmokeTs || quitStartTime || Number(raw.appStartDate) || Date.now();
+  const appStartDate = firstSmokeTs || quitStartTime || Number(raw.appStartDate) || getWorldNowMs();
   const hasPriorActivity = history.length > 0 || phase === "quit";
   const onboarded = Boolean(raw.onboarded || hasPriorActivity);
 
@@ -426,8 +428,8 @@ export function sanitizeAppData(raw) {
     lastExternalBackupAt,
     triggerV6Migrated: true,
     appStartDate,
-    settingsUpdatedAt: Number(raw.settingsUpdatedAt) || Date.now(),
-    updatedAt: Number(raw.updatedAt) || Date.now(),
+    settingsUpdatedAt: Number(raw.settingsUpdatedAt) || getWorldNowMs(),
+    updatedAt: Number(raw.updatedAt) || getWorldNowMs(),
   };
 }
 
@@ -958,6 +960,7 @@ let lastRenderedAura = "";
 let lastRenderedQuotaKey = "";
 let expandedDetoxId = null;
 let lastNotificationPushTs = 0;
+let pendingSwReload = false;
 
 const dom = {};
 
@@ -971,12 +974,13 @@ async function maybeUpdateLiveNotificationWidget(state, force = false) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   if (!("serviceWorker" in navigator)) return;
 
-  const now = Date.now();
-  if (!force && now - lastNotificationPushTs < 45000) return;
-  lastNotificationPushTs = now;
+  const throttleNow = Date.now();
+  if (!force && throttleNow - lastNotificationPushTs < 45000) return;
+  lastNotificationPushTs = throttleNow;
 
   try {
     const reg = await navigator.serviceWorker.ready;
+    const now = getWorldNowMs();
     const prepMeta = getPrepStepMeta(state, now);
     const bio = calculateBioCore(state, now, prepMeta);
     const fin = calculateHonestFinances(state, now, prepMeta.shiftInfo);
@@ -1197,7 +1201,7 @@ function computeDetoxEtaText(item, cleanOrigin, cleanMs, now) {
 
 function toggleDetoxStageForecast(stageId) {
   expandedDetoxId = expandedDetoxId === stageId ? null : stageId;
-  const now = Date.now();
+  const now = getWorldNowMs();
   const cleanOrigin = getCleanOriginTime(appData);
   const cleanMs = cleanOrigin ? Math.max(0, now - cleanOrigin) : 0;
 
@@ -1284,7 +1288,7 @@ function renderShiftQuotaSegments(isQuit, shiftInfo, effectiveDailyLimit, now) {
 
 // --- 1 Hz Realtime Tick ---
 function tickRealtimeUI() {
-  const now = Date.now();
+  const now = getWorldNowMs();
   const { prepMeta, remainingMs, elapsedMs } = computeCurrentPauseState(appData, now);
   const bio = calculateBioCore(appData, now, prepMeta);
   const cleanOrigin = getCleanOriginTime(appData);
@@ -1526,7 +1530,7 @@ function tickRealtimeUI() {
 
 // --- Full Dashboard Render ---
 function renderFullDashboard() {
-  const now = Date.now();
+  const now = getWorldNowMs();
   const prepMeta = getPrepStepMeta(appData, now);
   const isQuit = appData.phase === "quit";
   const shiftInfo = prepMeta.shiftInfo;
@@ -1925,7 +1929,7 @@ function handleUnifiedSmokeClick() {
     openSlipShieldModal();
     return;
   }
-  const now = Date.now();
+  const now = getWorldNowMs();
   const { isEarly } = computeCurrentPauseState(appData, now);
   handleSmoke(isEarly ? "emergency" : "regular");
 }
@@ -1935,7 +1939,14 @@ function handleSmoke(type = "regular") {
     navigator.vibrate(type === "regular" ? 30 : [45, 40, 45]);
   }
 
-  const now = Date.now();
+  let now = getWorldNowMs();
+  if (
+    appData.lastSmokeTime &&
+    now <= appData.lastSmokeTime &&
+    appData.lastSmokeTime - now < 5000
+  ) {
+    now = appData.lastSmokeTime + 1000;
+  }
   const prepMetaBefore = getPrepStepMeta(appData, now);
   const isFirstEverStick = appData.smokeHistory.length === 0;
   const isWakeUpStick = !isFirstEverStick && prepMetaBefore.shiftInfo.willNextStickBeWakeUp;
@@ -2019,7 +2030,9 @@ function updateLastEventTrigger(newTrigger) {
     btn.classList.toggle("active", btn.dataset.trigger === newTrigger);
   });
   persistState(appData, true);
-  renderInsightsAndTriggers(Date.now());
+  const now = getWorldNowMs();
+  const prepMeta = getPrepStepMeta(appData, now);
+  renderInsightsAndTriggers(now, prepMeta.shiftInfo);
 }
 
 function handleSaveTriggerModal() {
@@ -2077,7 +2090,7 @@ function openOnboardingWizard() {
 }
 
 function completeOnboarding() {
-  const now = Date.now();
+  const now = getWorldNowMs();
   const oldHabit = Math.max(1, Math.round(Number(dom.onboardOldHabit.value) || 20));
   const packPrice = Math.max(0, Number(dom.onboardPackPrice.value) || 135);
   const currency = ["UAH", "USD", "EUR"].includes(dom.onboardCurrency.value)
@@ -2132,7 +2145,7 @@ function completeOnboarding() {
 function openQuitLaunchModal() {
   if (appData.phase === "quit") return;
 
-  const now = Date.now();
+  const now = getWorldNowMs();
   const prepMeta = getPrepStepMeta(appData, now);
   const origin = getCleanOriginTime(appData);
 
@@ -2166,7 +2179,7 @@ function openQuitLaunchModal() {
 }
 
 function activateQuitPhase(mode = "fresh") {
-  const now = Date.now();
+  const now = getWorldNowMs();
   const origin = getCleanOriginTime(appData);
   appData.onboarded = true;
   appData.phase = "quit";
@@ -2201,7 +2214,7 @@ async function handleSwitchBackToPrep() {
 }
 
 function openSlipShieldModal() {
-  const now = Date.now();
+  const now = getWorldNowMs();
   const cleanOrigin = getCleanOriginTime(appData);
   const mins = cleanOrigin ? Math.floor(Math.max(0, now - cleanOrigin) / 60000) : 0;
   dom.slipAnchorQuote.textContent = `Ваш якір: «${appData.personalReason}»`;
@@ -2236,6 +2249,16 @@ function syncVaultStandaloneUI() {
 }
 
 async function openVaultModal() {
+  syncWorldClock(true).then((shifted) => {
+    if (shifted) renderFullDashboard();
+  });
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker
+      .getRegistration()
+      .then((r) => r && r.update())
+      .catch(() => {});
+  }
+
   const res = await requestPersistentStorageProtection();
   isStoragePersisted = res.persisted;
   const standalone = isRunningStandalonePwa();
@@ -2310,7 +2333,7 @@ function renderRecentSticksList() {
     return;
   }
 
-  const now = Date.now();
+  const now = getWorldNowMs();
   const startIdx = Math.max(0, total - 5);
   const frag = document.createDocumentFragment();
 
@@ -2367,7 +2390,7 @@ function renderRecentSticksList() {
     dtInput.type = "datetime-local";
     dtInput.className = "reason-text-input history-dt-input";
     dtInput.value = toLocalDateTimeInputValue(item.timestamp);
-    dtInput.max = toLocalDateTimeInputValue(Date.now());
+    dtInput.max = toLocalDateTimeInputValue(getWorldNowMs());
 
     const saveEditBtn = document.createElement("button");
     saveEditBtn.type = "button";
@@ -2380,7 +2403,7 @@ function renderRecentSticksList() {
       const willOpen = editRow.classList.contains("hidden");
       editRow.classList.toggle("hidden", !willOpen);
       if (willOpen) {
-        dtInput.max = toLocalDateTimeInputValue(Date.now());
+        dtInput.max = toLocalDateTimeInputValue(getWorldNowMs());
         dtInput.focus();
       }
     });
@@ -2391,7 +2414,7 @@ function renderRecentSticksList() {
         showStatusToast("Невірний час", "Оберіть коректну дату й час");
         return;
       }
-      if (parsedTs > Date.now() + 60000) {
+      if (parsedTs > getWorldNowMs() + 60000) {
         showStatusToast("Час у майбутньому", "Неможливо записати стік наперед");
         return;
       }
@@ -2410,7 +2433,7 @@ function renderRecentSticksList() {
     delBtn.addEventListener("click", async () => {
       const ok = await askConfirm(
         "Видалити цей запис?",
-        `Стік ${formatRecentStickTimeLabel(item.timestamp, Date.now())} буде видалено з історії.`,
+        `Стік ${formatRecentStickTimeLabel(item.timestamp, getWorldNowMs())} буде видалено з історії.`,
         "Видалити"
       );
       if (!ok) return;
@@ -2430,7 +2453,7 @@ function renderRecentSticksList() {
 }
 
 function openHistoryLogModal() {
-  const now = Date.now();
+  const now = getWorldNowMs();
   dom.addStickTimeInput.max = toLocalDateTimeInputValue(now);
   dom.addStickTimeInput.value = toLocalDateTimeInputValue(now - 15 * 60000);
   dom.addStickTriggerSelect.value = "craving";
@@ -2440,7 +2463,7 @@ function openHistoryLogModal() {
 
 function handleAddBackdatedStick() {
   const parsedTs = new Date(dom.addStickTimeInput.value).getTime();
-  const now = Date.now();
+  const now = getWorldNowMs();
   if (!Number.isFinite(parsedTs) || parsedTs <= 0) {
     showStatusToast("Оберіть час", "Вкажіть коректну дату та час стіка");
     return;
@@ -2475,24 +2498,25 @@ function handleAddBackdatedStick() {
   appData.onboarded = true;
   appData.smokeHistory.push({ timestamp: finalTs, type: stickType, trigger });
   syncAfterHistoryMutation();
-  dom.addStickTimeInput.max = toLocalDateTimeInputValue(Date.now());
+  dom.addStickTimeInput.max = toLocalDateTimeInputValue(getWorldNowMs());
   renderRecentSticksList();
   showStatusToast("Стік додано заднім числом", "Таймер та графіки перераховано");
 }
 
 async function handleShareCloudBackup() {
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const nowIso = new Date(getWorldNowMs()).toISOString();
+  const dateTag = nowIso.slice(0, 10);
   const code = await encodeRecoveryString(appData);
   const payloadObj = {
     schema: "iqosfree-v7",
-    exportedAt: new Date().toISOString(),
+    exportedAt: nowIso,
     recoveryCode: code,
     data: appData,
   };
   const jsonBlob = new Blob([JSON.stringify(payloadObj, null, 2)], { type: "application/json" });
   const file = new File([jsonBlob], `iqosfree-backup-${dateTag}.json`, { type: "application/json" });
 
-  appData.lastExternalBackupAt = Date.now();
+  appData.lastExternalBackupAt = getWorldNowMs();
   persistState(appData, false);
 
   if (navigator.share) {
@@ -2522,7 +2546,7 @@ async function handleShareCloudBackup() {
 
 async function handleCopyRecoveryCode() {
   const code = await encodeRecoveryString(appData);
-  appData.lastExternalBackupAt = Date.now();
+  appData.lastExternalBackupAt = getWorldNowMs();
   persistState(appData, false);
 
   try {
@@ -2561,10 +2585,20 @@ async function handleRestoreFromCode() {
     lastRenderedStage = -1;
     lastRenderedHealth = -1;
     lastRenderedArcPct = -1;
-    await saveToAllVaults(appData, true);
+    await Promise.all([saveToAllVaults(appData, true), syncWorldClock(true)]);
     dom.vaultModal.close();
+    if (pendingSwReload) {
+      window.location.reload();
+      return;
+    }
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .getRegistration()
+        .then((r) => r && r.update())
+        .catch(() => {});
+    }
     renderFullDashboard();
-    showStatusToast("Прогрес успішно відновлено", "Усі 3 контури сховища синхронізовано");
+    showStatusToast("Прогрес успішно відновлено", "Таймер синхронізовано зі світовим часом UTC");
   } catch {
     showStatusToast("Помилка розпізнавання коду", "Перевірте, чи код скопійовано повністю");
   }
@@ -2739,7 +2773,7 @@ function handleSaveSettings() {
     desiredDailySticks: Math.max(0, Math.round(Number(dom.desiredDailySticks.value) || 0)),
     smokeIntervalMinutes: Math.max(5, Math.round(Number(dom.smokeIntervalMinutes.value) || 90)),
   };
-  appData.settingsUpdatedAt = Date.now();
+  appData.settingsUpdatedAt = getWorldNowMs();
 
   lastRenderedStage = -1;
   lastRenderedHealth = -1;
@@ -2751,18 +2785,20 @@ function handleSaveSettings() {
 }
 
 async function handleExportBackup() {
-  appData.lastExternalBackupAt = Date.now();
+  const nowMs = getWorldNowMs();
+  const nowIso = new Date(nowMs).toISOString();
+  appData.lastExternalBackupAt = nowMs;
   persistState(appData, false);
 
   const payload = {
     schema: "iqosfree-v7",
-    exportedAt: new Date().toISOString(),
+    exportedAt: nowIso,
     recoveryCode: await encodeRecoveryString(appData),
     data: appData,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const dateTag = nowIso.slice(0, 10);
   const link = document.createElement("a");
   link.href = url;
   link.download = `iqosfree-backup-${dateTag}.json`;
@@ -2799,9 +2835,13 @@ async function handleImportFile(event) {
     lastRenderedStage = -1;
     lastRenderedHealth = -1;
     lastRenderedArcPct = -1;
-    await saveToAllVaults(appData, true);
+    await Promise.all([saveToAllVaults(appData, true), syncWorldClock(true)]);
     if (dom.vaultModal && dom.vaultModal.open) dom.vaultModal.close();
     closeSettingsModal();
+    if (pendingSwReload) {
+      window.location.reload();
+      return;
+    }
     renderFullDashboard();
     showStatusToast("Дані відновлено", `Записів стіків: ${appData.smokeHistory.length}`);
   } catch {
@@ -2917,6 +2957,29 @@ function setupPwaAndServiceWorker() {
 
   if (!("serviceWorker" in navigator)) return;
 
+  const hadInitialController = Boolean(navigator.serviceWorker.controller);
+  let swReloading = false;
+  const isAnyInputModalOpen = () =>
+    Boolean(
+      (dom.vaultModal && dom.vaultModal.open) ||
+        (dom.settingsModal && dom.settingsModal.open) ||
+        (dom.historyLogModal && dom.historyLogModal.open) ||
+        (dom.onboardingModal && dom.onboardingModal.open) ||
+        (dom.confirmModal && dom.confirmModal.open)
+    );
+
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadInitialController || swReloading) return;
+    if (isAnyInputModalOpen()) {
+      pendingSwReload = true;
+      return;
+    }
+    swReloading = true;
+    saveToAllVaults(appData, false).finally(() => {
+      window.location.reload();
+    });
+  });
+
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register("./sw.js")
@@ -2976,9 +3039,12 @@ function handleShortcutDeepLink() {
 }
 
 // --- Bootstrap ---
-const gfLink = document.getElementById("googleFontsLink");
-if (gfLink) gfLink.media = "all";
+if (typeof document !== "undefined") {
+  const gfLink = document.getElementById("googleFontsLink");
+  if (gfLink) gfLink.media = "all";
+}
 
+if (typeof document !== "undefined")
 document.addEventListener("DOMContentLoaded", async () => {
   cacheDom();
 
@@ -3059,8 +3125,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   dom.historyPresetBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       const offsetMin = Number(btn.dataset.offsetMin) || 15;
-      const targetTs = Date.now() - offsetMin * 60000;
-      dom.addStickTimeInput.max = toLocalDateTimeInputValue(Date.now());
+      const nowMs = getWorldNowMs();
+      const targetTs = nowMs - offsetMin * 60000;
+      dom.addStickTimeInput.max = toLocalDateTimeInputValue(nowMs);
       dom.addStickTimeInput.value = toLocalDateTimeInputValue(targetTs);
     });
   });
@@ -3125,6 +3192,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   let lastWakeTs = 0;
+  let lastSwCheckTs = 0;
   const wakeRealtimeDashboard = () => {
     if (document.hidden) return;
     document.body.classList.remove("is-bg-paused");
@@ -3134,6 +3202,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     lastWakeTs = now;
     renderFullDashboard();
     maybeUpdateLiveNotificationWidget(appData);
+    syncWorldClock().then((shifted) => {
+      if (shifted) renderFullDashboard();
+    });
+    if ("serviceWorker" in navigator && now - lastSwCheckTs > 60000) {
+      lastSwCheckTs = now;
+      navigator.serviceWorker
+        .getRegistration()
+        .then((r) => r && r.update())
+        .catch(() => {});
+    }
   };
 
   document.addEventListener("visibilitychange", () => {
@@ -3151,6 +3229,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderFullDashboard();
   startRealtimeTicker();
   setupPwaAndServiceWorker();
+  syncWorldClock(true).then((shifted) => {
+    if (shifted) renderFullDashboard();
+  });
 
   const [recovered, persistStatus] = await Promise.all([
     reconcileAsyncVaults(appData, sanitizeAppData),

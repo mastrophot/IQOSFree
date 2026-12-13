@@ -2,7 +2,8 @@ import {
   formatMoney,
   getCurrencySymbol,
   getStickPluralForm,
-} from "./utils.js?v=24";
+  getWorldNowMs,
+} from "./utils.js?v=25";
 
 let chartState = null;
 let resizeObserver = null;
@@ -17,8 +18,8 @@ function buildBuckets(
   mode = "sticks",
   weeklyTargetIntervals = null
 ) {
-  const now = new Date();
-  const nowMs = now.getTime();
+  const nowMs = getWorldNowMs();
+  const now = new Date(nowMs);
   const labels = [];
   const fullLabels = [];
   const regularCounts = [];
@@ -872,7 +873,7 @@ export function renderSmokeChart(
   const currency = settings.currency || "UAH";
   const pricePerStick = packPrice / packSize;
 
-  const nowMs = Date.now();
+  const nowMs = getWorldNowMs();
   const isSavingsMoneyMode = mode === "money" && phase === "quit";
   const moneyVals = regularCounts.map((reg, idx) => {
     const smoked = reg + emergencyCounts[idx];
@@ -882,7 +883,7 @@ export function renderSmokeChart(
     if (!activeSlotFlags[idx]) return 0;
     let baselineSticks = oldHabit;
     if (period === "day") {
-      const todayStart = new Date();
+      const todayStart = new Date(nowMs);
       todayStart.setHours(0, 0, 0, 0);
       const slotStart = todayStart.getTime() + idx * 3600000;
       const slotEnd = slotStart + 3600000;
@@ -890,7 +891,7 @@ export function renderSmokeChart(
       const hourFraction = Math.max(0, Math.min(1, (Math.min(nowMs, slotEnd) - effectiveStart) / 3600000));
       baselineSticks = (oldHabit / 24) * hourFraction;
     } else if (period === "week" && idx === regularCounts.length - 1) {
-      const todayStart = new Date();
+      const todayStart = new Date(nowMs);
       todayStart.setHours(0, 0, 0, 0);
       const effectiveStart = Math.max(todayStart.getTime(), appStartDate || 0);
       const dayFraction = Math.max(0, Math.min(1, (nowMs - effectiveStart) / 86400000));
