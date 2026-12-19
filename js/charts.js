@@ -2,8 +2,9 @@ import {
   formatMoney,
   getCurrencySymbol,
   getStickPluralForm,
+  getWakeShiftMinutes,
   getWorldNowMs,
-} from "./utils.js?v=26";
+} from "./utils.js?v=27";
 
 let chartState = null;
 let resizeObserver = null;
@@ -104,7 +105,7 @@ function buildBuckets(
     const curTs = smokeHistory[i].timestamp;
     const prevTs = smokeHistory[i - 1].timestamp;
     const ivTarget = stickTargetMap.get(curTs) ?? (Number(targetIntervalMin) || 60);
-    const sleepCutoffMin = Math.max(210, ivTarget + 60);
+    const sleepCutoffMin = getWakeShiftMinutes(ivTarget);
     const gapMin = (curTs - prevTs) / 60000;
     if (gapMin > 0 && gapMin < sleepCutoffMin) {
       intervalEvents.push({

@@ -1,4 +1,4 @@
-import { getWorldNowMs } from "./utils.js?v=26";
+import { getWorldNowMs } from "./utils.js?v=27";
 
 const LS_PRIMARY_KEY = "iqosfree_data_v5";
 const LS_BACKUP_KEY = "iqosfree_data_v5_backup";
@@ -70,6 +70,62 @@ async function idbWrite(key, value) {
   });
 }
 
+async function idbWriteCheckpointAndPrune(dayKey, value, maxKeep = 14) {
+  const db = await openVaultDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      const store = tx.objectStore(IDB_STORE);
+      store.put(value, dayKey);
+      const keysReq = store.getAllKeys();
+      keysReq.onsuccess = () => {
+        const cpKeys = (Array.isArray(keysReq.result) ? keysReq.result : [])
+          .filter((k) => typeof k === "string" && k.startsWith("checkpoint_"))
+          .sort();
+        if (cpKeys.length > maxKeep) {
+          const toDelete = cpKeys.slice(0, cpKeys.length - maxKeep);
+          for (const oldKey of toDelete) {
+            store.delete(oldKey);
+          }
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function idbReadLatestCheckpoint() {
+  const db = await openVaultDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const store = tx.objectStore(IDB_STORE);
+      const keysReq = store.getAllKeys();
+      keysReq.onsuccess = () => {
+        const cpKeys = (Array.isArray(keysReq.result) ? keysReq.result : [])
+          .filter((k) => typeof k === "string" && k.startsWith("checkpoint_"))
+          .sort();
+        if (cpKeys.length === 0) {
+          resolve(null);
+          return;
+        }
+        const latestKey = cpKeys[cpKeys.length - 1];
+        const valReq = store.get(latestKey);
+        valReq.onsuccess = () => resolve(valReq.result || null);
+        valReq.onerror = () => resolve(null);
+      };
+      keysReq.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 async function idbClearAll() {
   const db = await openVaultDb();
   if (!db) return;
@@ -125,16 +181,34 @@ function readLsJson(key) {
   }
 }
 
-export function scoreStateRichness(candidate) {
-  if (!candidate || typeof candidate !== "object") return -1;
+function getStateRichnessTuple(candidate) {
+  if (!candidate || typeof candidate !== "object") return { rank: -1, updated: 0 };
   const smokes = Array.isArray(candidate.smokeHistory) ? candidate.smokeHistory.length : 0;
   const deleted = Math.max(0, Math.floor(Number(candidate.deletedSticksCount) || 0));
   const urges = Array.isArray(candidate.urgeHistory) ? candidate.urgeHistory.length : 0;
   const onboarded = candidate.onboarded ? 1 : 0;
   const quitBonus = candidate.phase === "quit" && candidate.quitStartTime ? 2 : 0;
-  if (!onboarded && smokes === 0 && !quitBonus && urges === 0) return 0;
+  if (!onboarded && smokes === 0 && !quitBonus && urges === 0) {
+    return { rank: 0, updated: 0 };
+  }
   const updated = Number(candidate.updatedAt) || 0;
-  return (smokes + deleted + urges + onboarded + quitBonus) * 1e13 + updated;
+  return {
+    rank: smokes + deleted + urges + onboarded + quitBonus,
+    updated,
+  };
+}
+
+export function compareStateRichness(a, b) {
+  const ta = getStateRichnessTuple(a);
+  const tb = getStateRichnessTuple(b);
+  if (ta.rank !== tb.rank) return ta.rank - tb.rank;
+  return ta.updated - tb.updated;
+}
+
+export function scoreStateRichness(candidate) {
+  const t = getStateRichnessTuple(candidate);
+  if (t.rank <= 0) return t.rank;
+  return t.rank * 1e13 + t.updated;
 }
 
 export function loadFastSyncState(sanitizeFn) {
@@ -158,8 +232,12 @@ export function loadFastSyncState(sanitizeFn) {
 
 export async function reconcileAsyncVaults(currentState, sanitizeFn) {
   const [idbPrimary, cacheState] = await Promise.all([idbRead("primary"), cacheVaultRead()]);
-  const candidates = [currentState, idbPrimary, cacheState].filter(Boolean);
-  if (candidates.length <= 1) {
+  const idbFallback =
+    !idbPrimary || getStateRichnessTuple(idbPrimary).rank <= 0
+      ? await idbReadLatestCheckpoint()
+      : null;
+  const asyncPool = [idbPrimary, idbFallback, cacheState].filter(Boolean);
+  if (asyncPool.length === 0) {
     if (currentState && currentState.onboarded) {
       await Promise.all([idbWrite("primary", currentState), cacheVaultWrite(currentState)]);
     }
@@ -167,15 +245,10 @@ export async function reconcileAsyncVaults(currentState, sanitizeFn) {
   }
 
   let best = currentState;
-  let bestScore = scoreStateRichness(currentState);
-
-  for (const raw of [idbPrimary, cacheState]) {
-    if (!raw) continue;
+  for (const raw of asyncPool) {
     const clean = sanitizeFn(raw);
-    const sc = scoreStateRichness(clean);
-    if (sc > bestScore) {
+    if (compareStateRichness(clean, best) > 0) {
       best = clean;
-      bestScore = sc;
     }
   }
 
@@ -203,7 +276,7 @@ export async function saveToAllVaults(state, bumpTimestamp = true) {
   const dayKey = `checkpoint_${new Date(getWorldNowMs()).toISOString().slice(0, 10)}`;
   await Promise.all([
     idbWrite("primary", state),
-    idbWrite(dayKey, state),
+    idbWriteCheckpointAndPrune(dayKey, state, 14),
     cacheVaultWrite(state),
   ]);
 }

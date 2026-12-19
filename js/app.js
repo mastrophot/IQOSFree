@@ -10,11 +10,12 @@ import {
   formatFreedomClockMs,
   formatMoney,
   formatExactTargetDateUk,
+  getWakeShiftMinutes,
   getWorldNowMs,
   getWorldClockMeta,
   syncWorldClock,
-} from "./utils.js?v=26";
-import { renderSmokeChart } from "./charts.js?v=51";
+} from "./utils.js?v=27";
+import { renderSmokeChart } from "./charts.js?v=52";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -23,7 +24,7 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=24";
+} from "./storage.js?v=25";
 
 // --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
 // 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
@@ -102,10 +103,10 @@ const DEFAULT_REASON = "Чиста голова, здорові судини і 
 
 // --- Adaptive Sleep & Wake-Shift Detection (Zero Manual Input) ---
 // Quiet / probable sleep starts when inactivity exceeds max(120 min, planInterval + 35 min).
-// Full sleep reset (new waking shift anchored by the first stick upon waking) triggers when gap >= max(210 min, planInterval + 60 min).
+// Full sleep reset (new waking shift anchored by the first stick upon waking) triggers when gap >= max(240 min, planInterval + 90 min).
 export function getSleepThresholdsMs(planIntervalMinutes = 60) {
   const quietMin = Math.max(120, planIntervalMinutes + 35);
-  const wakeShiftMin = Math.max(210, planIntervalMinutes + 60);
+  const wakeShiftMin = getWakeShiftMinutes(planIntervalMinutes);
   return {
     quietMs: quietMin * 60000,
     wakeShiftMs: wakeShiftMin * 60000,
@@ -800,7 +801,16 @@ export function calculateBioCore(state, now, prepMeta) {
     acuteSpasmPenalty = maxPen * Math.pow(0.5, sinceLastMin / 35);
   }
 
-  const loadRatio = baselinePeakLoad > 0 ? activeLoad / baselinePeakLoad : 0;
+  const hasSyntheticQuitOriginLoad =
+    state.phase === "quit" &&
+    state.smokeHistory.length === 0 &&
+    Boolean(cleanOrigin) &&
+    cleanMs < NICOTINE_CUTOFF_MS;
+  const effectiveActiveLoad = hasSyntheticQuitOriginLoad
+    ? baselinePeakLoad * Math.pow(0.5, cleanMs / NICOTINE_HALF_LIFE_MS)
+    : activeLoad;
+
+  const loadRatio = baselinePeakLoad > 0 ? effectiveActiveLoad / baselinePeakLoad : 0;
   const rawTone = 100 - loadRatio * 68 - acuteSpasmPenalty;
   const health =
     state.smokeHistory.length === 0 && state.phase === "prep"
@@ -808,19 +818,23 @@ export function calculateBioCore(state, now, prepMeta) {
       : Math.max(5, Math.min(100, Math.round(rawTone)));
 
   const rawLoadPct = loadRatio * 100;
+  const hasActiveLoadSource = state.smokeHistory.length > 0 || hasSyntheticQuitOriginLoad;
   const nicotineLoadPct =
-    !cleanOrigin || cleanMs >= NICOTINE_CUTOFF_MS || state.smokeHistory.length === 0
+    !cleanOrigin || cleanMs >= NICOTINE_CUTOFF_MS || !hasActiveLoadSource
       ? 0
       : Math.min(150, Math.round(rawLoadPct));
 
   let plasmaClearPct = 100;
-  if (cleanOrigin && cleanMs < NICOTINE_CUTOFF_MS && state.smokeHistory.length > 0) {
-    if (activeLoad < 0.05) {
+  if (cleanOrigin && cleanMs < NICOTINE_CUTOFF_MS && hasActiveLoadSource) {
+    if (effectiveActiveLoad < 0.05) {
       plasmaClearPct = 99;
     } else {
       plasmaClearPct = Math.max(
         0,
-        Math.min(98, Math.round((1 - Math.min(1, activeLoad / Math.max(1, baselinePeakLoad))) * 100))
+        Math.min(
+          98,
+          Math.round((1 - Math.min(1, effectiveActiveLoad / Math.max(1, baselinePeakLoad))) * 100)
+        )
       );
     }
   }
@@ -2429,7 +2443,7 @@ function syncVaultStandaloneUI() {
   }
 }
 
-const APP_BUILD_VERSION = "v6.6.29";
+const APP_BUILD_VERSION = "v6.6.30";
 
 function updateVaultSyncMetaUI() {
   if (!dom.vaultSyncMeta) return;
@@ -2676,10 +2690,15 @@ function renderRecentSticksList() {
         ) {
           finalTs += 1000;
         }
+        const oldRightNeighbor =
+          idx + 1 < appData.smokeHistory.length ? appData.smokeHistory[idx + 1] : null;
         item.timestamp = finalTs;
         appData.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
         const newIdx = appData.smokeHistory.indexOf(item);
-        syncAfterHistoryMutation([idx, newIdx, newIdx + 1]);
+        const oldRightIdx = oldRightNeighbor
+          ? appData.smokeHistory.indexOf(oldRightNeighbor)
+          : -1;
+        syncAfterHistoryMutation([newIdx, newIdx + 1, oldRightIdx]);
       } else {
         persistState(appData, true);
         renderFullDashboard();
@@ -3218,16 +3237,33 @@ function setupPwaAndServiceWorker() {
 
   const hadInitialController = Boolean(navigator.serviceWorker.controller);
   let swReloading = false;
-  const isAnyInputModalOpen = () =>
-    Boolean(
-      (dom.vaultModal && dom.vaultModal.open) ||
-        (dom.settingsModal && dom.settingsModal.open) ||
-        (dom.historyLogModal && dom.historyLogModal.open) ||
-        (dom.onboardingModal && dom.onboardingModal.open) ||
-        (dom.confirmModal && dom.confirmModal.open) ||
-        (dom.undoNotification && dom.undoNotification.open) ||
-        (dom.slipShieldModal && dom.slipShieldModal.open)
-    );
+  const modalList = [
+    dom.vaultModal,
+    dom.settingsModal,
+    dom.historyLogModal,
+    dom.onboardingModal,
+    dom.confirmModal,
+    dom.undoNotification,
+    dom.slipShieldModal,
+  ].filter(Boolean);
+  const isAnyInputModalOpen = () => modalList.some((m) => m.open);
+
+  const triggerSafeSwReload = () => {
+    if (swReloading) return;
+    swReloading = true;
+    pendingSwReload = false;
+    saveToAllVaults(appData, false).finally(() => {
+      window.location.reload();
+    });
+  };
+
+  for (const modalEl of modalList) {
+    modalEl.addEventListener("close", () => {
+      if (pendingSwReload && !isAnyInputModalOpen()) {
+        triggerSafeSwReload();
+      }
+    });
+  }
 
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!hadInitialController || swReloading) return;
@@ -3235,10 +3271,7 @@ function setupPwaAndServiceWorker() {
       pendingSwReload = true;
       return;
     }
-    swReloading = true;
-    saveToAllVaults(appData, false).finally(() => {
-      window.location.reload();
-    });
+    triggerSafeSwReload();
   });
 
   window.addEventListener("load", () => {
@@ -3256,7 +3289,6 @@ function setupPwaAndServiceWorker() {
                 "Оновити",
                 () => {
                   worker.postMessage({ type: "SKIP_WAITING" });
-                  window.location.reload();
                 },
                 0
               );

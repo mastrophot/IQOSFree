@@ -18,6 +18,7 @@ import {
 } from "../js/app.js";
 import {
   scoreStateRichness,
+  compareStateRichness,
   encodeRecoveryString,
   decodeRecoveryInput,
   VAULT_CACHE_NAME,
@@ -254,6 +255,22 @@ test("Service Worker precache manifest, asset versions, vault preservation, and 
     }
   }
 
+  // Verify DESIGN.md >= 13px typography floor across style.css (except documented dense 12/24h heatmap axis labels)
+  const css = fs.readFileSync(path.join(ROOT, "style.css"), "utf8");
+  const strippedCss = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const ruleMatch of strippedCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selector = ruleMatch[1].trim();
+    const body = ruleMatch[2];
+    if (selector.includes(".is-dense-24") || selector.includes(".is-dense-12")) continue;
+    for (const m of body.matchAll(/font-size\s*:\s*([^;]+);/g)) {
+      const val = m[1].trim();
+      const px = val.match(/^(\d+(?:\.\d+)?)px$/);
+      const rem = val.match(/^(\d+(?:\.\d+)?)rem$/);
+      if (px) assert.ok(Number(px[1]) >= 13, `CSS font-size below 13px floor in "${selector}": ${val}`);
+      if (rem) assert.ok(Number(rem[1]) * 16 >= 13, `CSS font-size below 13px floor in "${selector}": ${val}`);
+    }
+  }
+
   // Verify Detox stage bars compute linear time percentages accurately (e.g., 8h47m / 72h === 12%, not 43%)
   const stage8h = DETOX_STAGES.find((s) => s.id === "8h");
   const stage72h = DETOX_STAGES.find((s) => s.id === "72h");
@@ -377,4 +394,108 @@ test("Daily pace (Темп) computes (totalSticks / elapsedHours) * 24 across al
     bio.bioStatusText.includes("Темп: 16 шт/добу проти старих 30 шт · −47%"),
     `Unexpected pace text: ${bio.bioStatusText}`
   );
+});
+
+test("Moving a stick backward in Journal recalculates its former right neighbor without mutating older sessions", () => {
+  const t0 = Date.UTC(2026, 11, 10, 8, 0, 0);
+  // Step 1 target for oldHabit=20 is 60 min:
+  // A(0m)=reg, B(70m)=reg, C(140m)=reg, D(185m)=emergency (45m after C)
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: t0, type: "regular", trigger: "wake" },
+      { timestamp: t0 + 70 * 60000, type: "regular", trigger: "craving" },
+      { timestamp: t0 + 140 * 60000, type: "regular", trigger: "craving" },
+      { timestamp: t0 + 185 * 60000, type: "emergency", trigger: "habit" },
+    ],
+    settings: { oldHabit: 20, prepDurationDays: 14, autoStepProtocol: true },
+  });
+
+  // Move C (old idx=2) backward to t0 + 30m (new idx=1):
+  // New order: A(0m), C(30m -> em), B(70m -> 40m gap -> em), D(185m -> 115m gap after B -> must become regular!)
+  const movedItem = state.smokeHistory[2];
+  const oldRightNeighbor = state.smokeHistory[3];
+  movedItem.timestamp = t0 + 30 * 60000;
+  state.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
+  const newIdx = state.smokeHistory.indexOf(movedItem);
+  const oldRightIdx = state.smokeHistory.indexOf(oldRightNeighbor);
+  applyJournalMutationRecalc(state, [newIdx, newIdx + 1, oldRightIdx], t0 + 200 * 60000);
+
+  assert.equal(state.smokeHistory[0].type, "regular");
+  assert.equal(state.smokeHistory[1].type, "emergency");
+  assert.equal(state.smokeHistory[2].type, "emergency");
+  assert.equal(state.smokeHistory[3].type, "regular");
+});
+
+test("Direct 0-stick Quit mode starts plasma clearance at 0% instead of false 100% and follows half-life decay", () => {
+  const quitTs = Date.UTC(2026, 11, 19, 10, 0, 0);
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "quit",
+    quitStartTime: quitTs,
+    smokeHistory: [],
+    settings: { oldHabit: 20 },
+  });
+
+  const bioAt0 = calculateBioCore(state, quitTs, getPrepStepMeta(state, quitTs));
+  assert.equal(bioAt0.plasmaClearPct, 0);
+  assert.equal(bioAt0.nicotineLoadPct, 100);
+
+  const bioAt2h = calculateBioCore(state, quitTs + 2 * 3600000, getPrepStepMeta(state, quitTs + 2 * 3600000));
+  assert.equal(bioAt2h.plasmaClearPct, 50);
+
+  const bioAt8h = calculateBioCore(state, quitTs + 8 * 3600000, getPrepStepMeta(state, quitTs + 8 * 3600000));
+  assert.equal(bioAt8h.plasmaClearPct, 94);
+
+  const bioAt72h = calculateBioCore(state, quitTs + 72 * 3600000, getPrepStepMeta(state, quitTs + 72 * 3600000));
+  assert.equal(bioAt72h.plasmaClearPct, 100);
+  assert.equal(bioAt72h.nicotineLoadPct, 0);
+});
+
+test("compareStateRichness preserves 1ms precision above 1500 records where float64 * 1e13 loses LSBs", () => {
+  const t0 = Date.UTC(2026, 10, 1, 8, 0, 0);
+  const bigHistory = Array.from({ length: 1500 }, (_, i) => ({
+    timestamp: t0 + i * 60000,
+    type: "regular",
+    trigger: "craving",
+  }));
+  const older = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: bigHistory,
+    updatedAt: 1797720077001,
+  });
+  const newer = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: bigHistory,
+    updatedAt: 1797720077002,
+  });
+
+  assert.ok(compareStateRichness(newer, older) > 0);
+  assert.ok(compareStateRichness(older, newer) < 0);
+  assert.equal(compareStateRichness(newer, newer), 0);
+});
+
+test("4h wake-shift threshold ignores 3h40m daytime pause but preserves 4h+ biphasic sleep shifts", () => {
+  const t0 = Date.UTC(2026, 11, 18, 8, 0, 0);
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: t0, type: "regular", trigger: "wake" },
+      { timestamp: t0 + 60 * 60000, type: "regular", trigger: "craving" },
+      // 220 min (3h40m) daytime delay (< 240m) -> must stay in Session 1!
+      { timestamp: t0 + 280 * 60000, type: "regular", trigger: "craving" },
+      // 245 min (4h05m) biphasic sleep (>= 240m) -> opens Session 2 and advances to Step 2!
+      { timestamp: t0 + 525 * 60000, type: "regular", trigger: "wake" },
+    ],
+    settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
+  });
+
+  const meta = getPrepStepMeta(state, t0 + 540 * 60000);
+  assert.equal(meta.shiftInfo.sessions.length, 2);
+  assert.equal(meta.shiftInfo.smokedInCurrentShift, 1);
+  assert.equal(meta.prepDay, 2);
 });

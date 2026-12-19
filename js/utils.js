@@ -25,6 +25,11 @@ export function getDayPluralForm(number) {
   return pluralizeUk(number, "день", "дні", "днів");
 }
 
+export function getWakeShiftMinutes(planIntervalMinutes = 60) {
+  const iv = Number(planIntervalMinutes) || 60;
+  return Math.max(240, iv + 90);
+}
+
 // Psychophysiological smoking motives grounded in WISDM / MRSS scales
 export const TRIGGER_LABELS = {
   craving: "Тяга / за графіком",

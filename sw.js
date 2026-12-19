@@ -1,4 +1,4 @@
-const CACHE_NAME = "iqosfree-v6.6.29";
+const CACHE_NAME = "iqosfree-v6.6.30";
 const USER_VAULT_CACHE = "iqosfree-user-vault-preserve";
 
 const ASSETS_TO_CACHE = [
@@ -6,10 +6,10 @@ const ASSETS_TO_CACHE = [
   "./index.html",
   "./style.css?v=46",
   "./manifest.json?v=5",
-  "./js/app.js?v=74",
-  "./js/storage.js?v=24",
-  "./js/utils.js?v=26",
-  "./js/charts.js?v=51",
+  "./js/app.js?v=75",
+  "./js/storage.js?v=25",
+  "./js/utils.js?v=27",
+  "./js/charts.js?v=52",
   "./assets/fonts/inter-cyrillic-ext.woff2",
   "./assets/fonts/inter-cyrillic.woff2",
   "./assets/fonts/inter-greek.woff2",
@@ -27,7 +27,6 @@ const ASSETS_TO_CACHE = [
 ];
 
 self.addEventListener("install", (event) => {
-  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
       Promise.all(
@@ -65,7 +64,7 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-function fetchWithTimeout(request, timeoutMs = 450) {
+function fetchWithTimeout(request, timeoutMs = 900) {
   return new Promise((resolve, reject) => {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = setTimeout(() => {
@@ -100,7 +99,7 @@ self.addEventListener("fetch", (event) => {
 
   if (isHtmlNavigation) {
     event.respondWith(
-      fetchWithTimeout(new Request(event.request, { cache: "no-cache" }), 450)
+      fetchWithTimeout(new Request(event.request, { cache: "no-cache" }), 900)
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
