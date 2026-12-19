@@ -9,6 +9,63 @@ let chartState = null;
 let resizeObserver = null;
 let activeCanvas = null;
 
+function addDayWindowHours(dayStartDate, clipStartMs, clipEndMs, acc) {
+  if (clipEndMs <= clipStartMs) return;
+  const y = dayStartDate.getFullYear();
+  const m = dayStartDate.getMonth();
+  const d = dayStartDate.getDate();
+  for (let h = 0; h < 24; h++) {
+    const slotStart = new Date(y, m, d, h, 0, 0, 0).getTime();
+    const slotEnd = new Date(y, m, d, h + 1, 0, 0, 0).getTime();
+    const span = Math.max(1, slotEnd - slotStart);
+    const overlap = Math.max(0, Math.min(clipEndMs, slotEnd) - Math.max(clipStartMs, slotStart));
+    if (overlap > 0) {
+      acc[h] += overlap / span;
+    }
+  }
+}
+
+export function computeElapsedHoursBySlot(originMs, nowMs) {
+  const acc = new Array(24).fill(0);
+  if (!Number.isFinite(originMs) || !Number.isFinite(nowMs) || nowMs <= originMs) {
+    return acc;
+  }
+
+  const startDay = new Date(originMs);
+  startDay.setHours(0, 0, 0, 0);
+  const endDay = new Date(nowMs);
+  endDay.setHours(0, 0, 0, 0);
+
+  if (startDay.getTime() === endDay.getTime()) {
+    addDayWindowHours(startDay, originMs, nowMs, acc);
+    return acc;
+  }
+
+  const nextDayAfterStart = new Date(
+    startDay.getFullYear(),
+    startDay.getMonth(),
+    startDay.getDate() + 1,
+    0,
+    0,
+    0,
+    0
+  );
+  addDayWindowHours(startDay, originMs, nextDayAfterStart.getTime(), acc);
+
+  const fullMiddleDays = Math.max(
+    0,
+    Math.round((endDay.getTime() - nextDayAfterStart.getTime()) / 86400000)
+  );
+  if (fullMiddleDays > 0) {
+    for (let h = 0; h < 24; h++) {
+      acc[h] += fullMiddleDays;
+    }
+  }
+
+  addDayWindowHours(endDay, endDay.getTime(), nowMs, acc);
+  return acc;
+}
+
 function buildBuckets(
   smokeHistory,
   period,
@@ -16,9 +73,10 @@ function buildBuckets(
   targetIntervalMin = 60,
   shiftInfo = null,
   mode = "sticks",
-  weeklyTargetIntervals = null
+  weeklyTargetIntervals = null,
+  nowOverrideMs = null
 ) {
-  const nowMs = getWorldNowMs();
+  const nowMs = Number.isFinite(nowOverrideMs) ? nowOverrideMs : getWorldNowMs();
   const now = new Date(nowMs);
   const labels = [];
   const fullLabels = [];
@@ -27,6 +85,7 @@ function buildBuckets(
   const avgIntervalsMin = [];
   const slotTargetIntervals = [];
   const activeSlotFlags = [];
+  const slotWindows = [];
 
   // Map every stick timestamp to its session start timestamp and historical session target pause
   const sessions = shiftInfo && Array.isArray(shiftInfo.sessions) ? shiftInfo.sessions : [];
@@ -58,6 +117,7 @@ function buildBuckets(
   }
 
   if (period === "day") {
+    const elapsedByHour = computeElapsedHoursBySlot(appStartDate || nowMs, nowMs);
     const slotGaps = Array.from({ length: 24 }, () => []);
     const slotTargets = Array.from({ length: 24 }, () => []);
     for (let i = 0; i < 24; i++) {
@@ -67,7 +127,8 @@ function buildBuckets(
       fullLabels.push(`${hh}:00–${endHh}`);
       regularCounts.push(0);
       emergencyCounts.push(0);
-      activeSlotFlags.push(true);
+      activeSlotFlags.push(elapsedByHour[i] > 0);
+      slotWindows.push({ elapsedHours: elapsedByHour[i] });
     }
 
     for (const s of smokeHistory) {
@@ -94,13 +155,14 @@ function buildBuckets(
     for (let i = 6; i >= 0; i--) {
       const slotIdx = 6 - i;
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const nextD = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i + 1);
       const weekday = d.toLocaleDateString("uk-UA", { weekday: "short" });
       const shortDate = d.toLocaleDateString("uk-UA", { day: "numeric", month: "short" });
       labels.push(weekday.charAt(0).toUpperCase() + weekday.slice(1));
       fullLabels.push(i === 0 ? `Сьогодні (${shortDate})` : `${labels[labels.length - 1]}, ${shortDate}`);
 
       const startOfDay = d.getTime();
-      const endOfDay = startOfDay + 86400000;
+      const endOfDay = nextD.getTime();
       let reg = 0;
       let em = 0;
       const dayGaps = [];
@@ -135,7 +197,8 @@ function buildBuckets(
           ? Math.round(dayTargets.reduce((a, b) => a + b, 0) / dayTargets.length)
           : fallbackDayTarget
       );
-      activeSlotFlags.push(endOfDay > (appStartDate || 0));
+      activeSlotFlags.push(endOfDay > (appStartDate || 0) && startOfDay < nowMs);
+      slotWindows.push({ startMs: startOfDay, endMs: endOfDay });
     }
   } else {
     for (let i = 5; i >= 0; i--) {
@@ -175,7 +238,8 @@ function buildBuckets(
             ? targetIntervalMin
             : null
       );
-      activeSlotFlags.push(endOfMonth > (appStartDate || 0));
+      activeSlotFlags.push(endOfMonth > (appStartDate || 0) && startOfMonth < nowMs);
+      slotWindows.push({ startMs: startOfMonth, endMs: endOfMonth });
     }
   }
 
@@ -187,6 +251,102 @@ function buildBuckets(
     avgIntervalsMin,
     slotTargetIntervals,
     activeSlotFlags,
+    slotWindows,
+  };
+}
+
+export function computeChartSeries(
+  smokeHistory,
+  period = "day",
+  mode = "sticks",
+  settings = {},
+  phase = "prep",
+  effectiveDailyLimit = 10,
+  targetIntervalMin = 60,
+  appStartDate = 0,
+  shiftInfo = null,
+  weeklyLimits = null,
+  weeklyTargetIntervals = null,
+  nowOverrideMs = null
+) {
+  const nowMs = Number.isFinite(nowOverrideMs) ? nowOverrideMs : getWorldNowMs();
+  const {
+    labels,
+    fullLabels,
+    regularCounts,
+    emergencyCounts,
+    avgIntervalsMin,
+    slotTargetIntervals,
+    activeSlotFlags,
+    slotWindows,
+  } = buildBuckets(
+    smokeHistory || [],
+    period,
+    appStartDate,
+    targetIntervalMin,
+    shiftInfo,
+    mode,
+    weeklyTargetIntervals,
+    nowMs
+  );
+
+  const packSize = Number(settings.packSize) > 0 ? Number(settings.packSize) : 20;
+  const packPrice = Number(settings.packPrice) >= 0 ? Number(settings.packPrice) : 135;
+  const oldHabit = Number(settings.oldHabit) >= 1 ? Number(settings.oldHabit) : 20;
+  const currency = settings.currency || "UAH";
+  const pricePerStick = packPrice / packSize;
+
+  const originMs = appStartDate > 0 ? appStartDate : nowMs;
+  const isSavingsMoneyMode = mode === "money" && phase === "quit";
+  const moneyVals = regularCounts.map((reg, idx) => {
+    const smoked = reg + emergencyCounts[idx];
+    if (!isSavingsMoneyMode) {
+      return smoked * pricePerStick;
+    }
+    if (!activeSlotFlags[idx]) return 0;
+
+    const win = slotWindows[idx];
+    let baselineSticks = 0;
+    if (period === "day") {
+      const elapsedHours = win && Number.isFinite(win.elapsedHours) ? win.elapsedHours : 0;
+      baselineSticks = (oldHabit / 24) * elapsedHours;
+    } else if (period === "week") {
+      const effStart = Math.max(win.startMs, originMs);
+      const effEnd = Math.min(nowMs, win.endMs);
+      const daySpan = Math.max(1, win.endMs - win.startMs);
+      const dayFraction = Math.max(0, (effEnd - effStart) / daySpan);
+      baselineSticks = oldHabit * dayFraction;
+    } else {
+      const effStart = Math.max(win.startMs, originMs);
+      const effEnd = Math.min(nowMs, win.endMs);
+      const activeDays = Math.max(0, (effEnd - effStart) / 86400000);
+      baselineSticks = oldHabit * activeDays;
+    }
+    return Math.max(0, (baselineSticks - smoked) * pricePerStick);
+  });
+
+  const limitValue = mode === "money" ? effectiveDailyLimit * pricePerStick : effectiveDailyLimit;
+  const limitValues =
+    Array.isArray(weeklyLimits) && weeklyLimits.length > 0
+      ? weeklyLimits.map((v) => (v == null ? null : mode === "money" ? v * pricePerStick : v))
+      : null;
+
+  return {
+    labels,
+    fullLabels,
+    regularCounts,
+    emergencyCounts,
+    avgIntervalsMin,
+    slotTargetIntervals,
+    moneyVals,
+    isSavingsMoneyMode,
+    period,
+    mode,
+    limitValue,
+    limitValues,
+    targetIntervalMin,
+    currency,
+    pricePerStick,
   };
 }
 
@@ -237,7 +397,6 @@ function drawRoundedRect(ctx, x, y, w, h, radii) {
 
 function traceRoundedStepPath(ctx, pts, radius = 3, moveFirst = true) {
   if (!pts || pts.length === 0) return;
-  // Collapse consecutive duplicate points
   const clean = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
     const prev = clean[clean.length - 1];
@@ -271,14 +430,12 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
   if (!slots || slots.length === 0) return;
   const stepRadius = 3;
 
-  // Build rounded primary (green) top polyline
   const greenPts = [{ x: slots[0].x1, y: baseY }];
   for (const s of slots) {
     greenPts.push({ x: s.x1, y: s.yPrimary }, { x: s.x2, y: s.yPrimary });
   }
   greenPts.push({ x: slots[slots.length - 1].x2, y: baseY });
 
-  // 1. Primary (green) stepped area fill
   ctx.beginPath();
   traceRoundedStepPath(ctx, greenPts, stepRadius, true);
   ctx.closePath();
@@ -289,7 +446,6 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
   ctx.fillStyle = gradGreen;
   ctx.fill();
 
-  // 2. Stacked alert (red) stepped band between yPrimary and yTop
   const hasAnyAlert = slots.some((s) => s.yTop < s.yPrimary - 0.1);
   if (hasAnyAlert) {
     const redTopPts = [];
@@ -313,12 +469,10 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
     ctx.fill();
   }
 
-  // 3. Crisp rounded stepped top contour lines
   ctx.lineWidth = 1.8;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
 
-  // Green stepped contour (split cleanly on zero gaps)
   let seg = [];
   const flushGreen = () => {
     if (seg.length < 2) {
@@ -346,7 +500,6 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
     flushGreen();
   }
 
-  // Red stepped contour over alert segments
   if (hasAnyAlert) {
     let rSeg = [];
     const flushRed = () => {
@@ -376,7 +529,6 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
     }
   }
 
-  // 4. Subtle hover top marker on active slot
   if (hoverIndex !== null && hoverIndex >= 0) {
     const active = slots.find((s) => s.idx === hoverIndex);
     if (active && active.yTop < baseY - 0.1) {
@@ -517,9 +669,6 @@ function paintChart() {
   const count = labels.length;
   const isHourly = count > 12;
   const slotW = plotW / count;
-  const barW = isHourly
-    ? Math.min(isWide ? 15 : 10, Math.max(5, Math.floor(slotW * 0.66)))
-    : Math.min(isWide ? 26 : 18, Math.max(10, Math.floor(slotW * 0.44)));
   chartState.geometry = { padLeft, padTop, plotW, plotH, slotW };
 
   if (hoverIndex !== null && hoverIndex >= 0 && hoverIndex < count) {
@@ -538,16 +687,22 @@ function paintChart() {
     const x2 = x1 + slotW;
     const centerX = x1 + slotW / 2;
 
-    const xTickFont = isHourly
-      ? Math.min(isWide ? 11 : 8.5, Math.max(7.2, slotW * 0.66))
-      : axisFontSize;
-    ctx.fillStyle = hoverIndex === i ? "#f4f5f7" : "#848e9e";
-    ctx.font =
-      hoverIndex === i
-        ? `700 ${xTickFont}px Inter, system-ui, sans-serif`
-        : `500 ${xTickFont}px Inter, system-ui, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.fillText(labels[i], centerX, padTop + plotH + (isWide ? 18 : 13));
+    const showXLabel =
+      !isHourly ||
+      isWide ||
+      hoverIndex === i ||
+      (i % 3 === 0 && (hoverIndex === null || Math.abs(hoverIndex - i) > 1));
+
+    if (showXLabel) {
+      const xTickFont = isHourly ? (isWide ? 11 : 11) : axisFontSize;
+      ctx.fillStyle = hoverIndex === i ? "#f4f5f7" : "#848e9e";
+      ctx.font =
+        hoverIndex === i
+          ? `700 ${xTickFont}px Inter, system-ui, sans-serif`
+          : `500 ${xTickFont}px Inter, system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillText(labels[i], centerX, padTop + plotH + (isWide ? 18 : 14));
+    }
 
     const slotLimit =
       Array.isArray(limitValues) && limitValues[i] != null ? limitValues[i] : limitValue;
@@ -587,7 +742,6 @@ function paintChart() {
     drawStackedStepArea(ctx, stepSlots, baseY, padTop, hoverIndex);
   }
 
-  // Reference line: Adaptive per-slot historical Target Interval on intervals view, or Daily Limit on week sticks/money view
   if (mode === "intervals" && maxTargetInterval > 0 && maxTargetInterval <= yMax) {
     const hasTargetSeries =
       Array.isArray(slotTargetIntervals) &&
@@ -638,10 +792,10 @@ function paintChart() {
     if (lastTargetY !== null && lastTargetVal > 0) {
       const lbl =
         period === "week" ? `Ціль ${lastTargetVal} хв` : `Сер. ціль ${lastTargetVal} хв`;
-      const limFont = isWide ? 11 : 9.5;
+      const limFont = isWide ? 11 : 10.5;
       ctx.font = `600 ${limFont}px Inter, system-ui, sans-serif`;
       const textW = ctx.measureText(lbl).width + (isWide ? 12 : 8);
-      const pillH = isWide ? 18 : 14;
+      const pillH = isWide ? 18 : 16;
       const pillX = padLeft + plotW - textW - 2;
       const pillY = Math.max(padTop + 1, lastTargetY - pillH - 2);
       ctx.fillStyle = "rgba(9, 12, 18, 0.92)";
@@ -693,10 +847,10 @@ function paintChart() {
         mode === "money"
           ? `Ліміт ${Number(lastLimVal.toFixed(1))} ${getCurrencySymbol(currency)}`
           : `Ліміт ${lastLimVal}`;
-      const limFont = isWide ? 11 : 9.5;
+      const limFont = isWide ? 11 : 10.5;
       ctx.font = `600 ${limFont}px Inter, system-ui, sans-serif`;
       const textW = ctx.measureText(limitLabel).width + (isWide ? 12 : 8);
-      const pillH = isWide ? 18 : 14;
+      const pillH = isWide ? 18 : 16;
       const pillX = padLeft + plotW - textW - 2;
       const pillY = Math.max(padTop + 1, lastLimY - pillH - 2);
       ctx.fillStyle = "rgba(9, 12, 18, 0.92)";
@@ -750,9 +904,9 @@ function paintChart() {
           : `Усі за графіком (${regSticks})${avgIv > 0 ? ` · Сер. пауза ${avgIv} хв` : ""}`
         : "0 викурених стіків";
 
-    const fTitle = isWide ? 11.5 : 10;
-    const fDetail = isWide ? 13 : 11;
-    const fSub = isWide ? 11 : 9.5;
+    const fTitle = isWide ? 11.5 : 11;
+    const fDetail = isWide ? 13 : 12;
+    const fSub = isWide ? 11 : 10.5;
 
     ctx.font = `600 ${fTitle}px Inter, system-ui, sans-serif`;
     const w1 = ctx.measureText(titleLine).width;
@@ -761,9 +915,9 @@ function paintChart() {
     ctx.font = `500 ${fSub}px Inter, system-ui, sans-serif`;
     const w3 = ctx.measureText(subLine).width;
 
-    const padX = isWide ? 12 : 9;
+    const padX = isWide ? 12 : 10;
     const boxW = Math.ceil(Math.max(w1, w2, w3)) + padX * 2;
-    const boxH = isWide ? 62 : 50;
+    const boxH = isWide ? 62 : 54;
     const anchorX = padLeft + hoverIndex * slotW + slotW / 2;
     const boxX = Math.max(padLeft + 2, Math.min(width - padRight - boxW - 2, anchorX - boxW / 2));
     const boxY = padTop + 4;
@@ -777,15 +931,15 @@ function paintChart() {
     ctx.textAlign = "left";
     ctx.fillStyle = "#a1a1aa";
     ctx.font = `600 ${fTitle}px Inter, system-ui, sans-serif`;
-    ctx.fillText(titleLine, boxX + padX, boxY + (isWide ? 15 : 12));
+    ctx.fillText(titleLine, boxX + padX, boxY + (isWide ? 15 : 13));
 
     ctx.fillStyle = "#f4f4f6";
     ctx.font = `700 ${fDetail}px Inter, system-ui, sans-serif`;
-    ctx.fillText(detailLine, boxX + padX, boxY + (isWide ? 32.5 : 26.5));
+    ctx.fillText(detailLine, boxX + padX, boxY + (isWide ? 32.5 : 28.5));
 
     ctx.fillStyle = emSticks > 0 ? "#fca5a5" : "#6ee7b7";
     ctx.font = `500 ${fSub}px Inter, system-ui, sans-serif`;
-    ctx.fillText(subLine, boxX + padX, boxY + (isWide ? 49.5 : 40));
+    ctx.fillText(subLine, boxX + padX, boxY + (isWide ? 49.5 : 43));
   }
 }
 
@@ -849,81 +1003,22 @@ export function renderSmokeChart(
   if (!canvasEl) return;
   bindCanvasEvents(canvasEl);
 
-  const {
-    labels,
-    fullLabels,
-    regularCounts,
-    emergencyCounts,
-    avgIntervalsMin,
-    slotTargetIntervals,
-    activeSlotFlags,
-  } = buildBuckets(
-    smokeHistory || [],
+  const series = computeChartSeries(
+    smokeHistory,
     period,
-    appStartDate,
-    targetIntervalMin,
-    shiftInfo,
     mode,
+    settings,
+    phase,
+    effectiveDailyLimit,
+    targetIntervalMin,
+    appStartDate,
+    shiftInfo,
+    weeklyLimits,
     weeklyTargetIntervals
   );
 
-  const packSize = Number(settings.packSize) > 0 ? Number(settings.packSize) : 20;
-  const packPrice = Number(settings.packPrice) >= 0 ? Number(settings.packPrice) : 135;
-  const oldHabit = Number(settings.oldHabit) >= 1 ? Number(settings.oldHabit) : 20;
-  const currency = settings.currency || "UAH";
-  const pricePerStick = packPrice / packSize;
-
-  const nowMs = getWorldNowMs();
-  const isSavingsMoneyMode = mode === "money" && phase === "quit";
-  const moneyVals = regularCounts.map((reg, idx) => {
-    const smoked = reg + emergencyCounts[idx];
-    if (!isSavingsMoneyMode) {
-      return smoked * pricePerStick;
-    }
-    if (!activeSlotFlags[idx]) return 0;
-    let baselineSticks = oldHabit;
-    if (period === "day") {
-      const todayStart = new Date(nowMs);
-      todayStart.setHours(0, 0, 0, 0);
-      const slotStart = todayStart.getTime() + idx * 3600000;
-      const slotEnd = slotStart + 3600000;
-      const effectiveStart = Math.max(slotStart, appStartDate || 0);
-      const hourFraction = Math.max(0, Math.min(1, (Math.min(nowMs, slotEnd) - effectiveStart) / 3600000));
-      baselineSticks = (oldHabit / 24) * hourFraction;
-    } else if (period === "week" && idx === regularCounts.length - 1) {
-      const todayStart = new Date(nowMs);
-      todayStart.setHours(0, 0, 0, 0);
-      const effectiveStart = Math.max(todayStart.getTime(), appStartDate || 0);
-      const dayFraction = Math.max(0, Math.min(1, (nowMs - effectiveStart) / 86400000));
-      baselineSticks = oldHabit * dayFraction;
-    } else if (period === "all") {
-      baselineSticks = oldHabit * 30;
-    }
-    return Math.max(0, (baselineSticks - smoked) * pricePerStick);
-  });
-
-  const limitValue = mode === "money" ? effectiveDailyLimit * pricePerStick : effectiveDailyLimit;
-  const limitValues =
-    Array.isArray(weeklyLimits) && weeklyLimits.length > 0
-      ? weeklyLimits.map((v) => (v == null ? null : mode === "money" ? v * pricePerStick : v))
-      : null;
-
   chartState = {
-    labels,
-    fullLabels,
-    regularCounts,
-    emergencyCounts,
-    avgIntervalsMin,
-    slotTargetIntervals,
-    moneyVals,
-    isSavingsMoneyMode,
-    period,
-    mode,
-    limitValue,
-    limitValues,
-    targetIntervalMin,
-    currency,
-    pricePerStick,
+    ...series,
     hoverIndex: null,
     geometry: null,
   };

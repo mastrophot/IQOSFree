@@ -1,17 +1,23 @@
-const CACHE_NAME = "iqosfree-v6.6.27";
+const CACHE_NAME = "iqosfree-v6.6.28";
 const USER_VAULT_CACHE = "iqosfree-user-vault-preserve";
 
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
-  "./style.css?v=44",
-  "./manifest.json?v=4",
-  "./js/app.js?v=72",
-  "./js/storage.js?v=23",
+  "./style.css?v=45",
+  "./manifest.json?v=5",
+  "./js/app.js?v=73",
+  "./js/storage.js?v=24",
   "./js/utils.js?v=26",
-  "./js/charts.js?v=49",
+  "./js/charts.js?v=50",
+  "./assets/fonts/inter-cyrillic-ext.woff2",
+  "./assets/fonts/inter-cyrillic.woff2",
+  "./assets/fonts/inter-greek.woff2",
+  "./assets/fonts/inter-latin.woff2",
+  "./assets/fonts/outfit-latin.woff2",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
+  "./assets/icons/icon-512-maskable.png",
   "./assets/icons/shortcut-smoke.png?v=4",
   "./assets/lungs_1.webp",
   "./assets/lungs_2.webp",
@@ -59,7 +65,7 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-function fetchWithTimeout(request, timeoutMs = 900) {
+function fetchWithTimeout(request, timeoutMs = 450) {
   return new Promise((resolve, reject) => {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = setTimeout(() => {
@@ -87,16 +93,14 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.endsWith("__iqosfree_vault_state__.json")) return;
   if (url.searchParams.has("wt")) return;
 
-  const isDocumentOrScript =
+  const isHtmlNavigation =
     event.request.mode === "navigate" ||
     url.pathname.endsWith(".html") ||
-    url.pathname.endsWith(".js") ||
-    url.pathname.endsWith(".css") ||
     url.pathname.endsWith("/");
 
-  if (isDocumentOrScript) {
+  if (isHtmlNavigation) {
     event.respondWith(
-      fetchWithTimeout(new Request(event.request, { cache: "no-cache" }), 900)
+      fetchWithTimeout(new Request(event.request, { cache: "no-cache" }), 450)
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
@@ -115,16 +119,23 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Exact cache-first for versioned (?v=) JS/CSS, fonts, and media; offline fallback ignores query string
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        if (response && response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      });
+    caches.match(event.request).then((exactCached) => {
+      if (exactCached) return exactCached;
+      return fetch(event.request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(async () => {
+          const fallback = await caches.match(event.request, { ignoreSearch: true });
+          if (fallback) return fallback;
+          throw new Error(`Offline cache miss: ${url.pathname}`);
+        });
     })
   );
 });

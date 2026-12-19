@@ -125,13 +125,16 @@ function readLsJson(key) {
   }
 }
 
-function scoreStateRichness(candidate) {
+export function scoreStateRichness(candidate) {
   if (!candidate || typeof candidate !== "object") return -1;
   const smokes = Array.isArray(candidate.smokeHistory) ? candidate.smokeHistory.length : 0;
+  const deleted = Math.max(0, Math.floor(Number(candidate.deletedSticksCount) || 0));
+  const urges = Array.isArray(candidate.urgeHistory) ? candidate.urgeHistory.length : 0;
   const onboarded = candidate.onboarded ? 1 : 0;
   const quitBonus = candidate.phase === "quit" && candidate.quitStartTime ? 2 : 0;
+  if (!onboarded && smokes === 0 && !quitBonus && urges === 0) return 0;
   const updated = Number(candidate.updatedAt) || 0;
-  return (smokes + onboarded + quitBonus) * 1e13 + updated;
+  return (smokes + deleted + urges + onboarded + quitBonus) * 1e13 + updated;
 }
 
 export function loadFastSyncState(sanitizeFn) {
@@ -157,7 +160,6 @@ export async function reconcileAsyncVaults(currentState, sanitizeFn) {
   const [idbPrimary, cacheState] = await Promise.all([idbRead("primary"), cacheVaultRead()]);
   const candidates = [currentState, idbPrimary, cacheState].filter(Boolean);
   if (candidates.length <= 1) {
-    // Ensure secondary vaults get seeded with current state if meaningful
     if (currentState && currentState.onboarded) {
       await Promise.all([idbWrite("primary", currentState), cacheVaultWrite(currentState)]);
     }
@@ -246,6 +248,7 @@ const TRIGGER_TABLE = [
   "bed",
   "habit",
 ];
+const URGE_EXTENSION_TAG = 0x55; // 'U' optional trailing extension block in v2
 
 function writeVarint(out, value) {
   let v = Math.max(0, Math.floor(Number(value) || 0));
@@ -318,13 +321,23 @@ function packStateBinary(state) {
         .filter((x) => x && Number.isFinite(Number(x.timestamp)) && Number(x.timestamp) > 0)
         .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
     : [];
+  const urges = Array.isArray(state && state.urgeHistory)
+    ? [...state.urgeHistory]
+        .map((u) => {
+          const ts = typeof u === "number" ? u : Number(u && u.timestamp);
+          const ph = u && u.phase === "quit" ? 1 : 0;
+          return { timestamp: ts, phaseBit: ph };
+        })
+        .filter((u) => Number.isFinite(u.timestamp) && u.timestamp > 0)
+        .sort((a, b) => a.timestamp - b.timestamp)
+    : [];
 
   const curIdx = Math.max(0, CURRENCY_TABLE.indexOf(s.currency || "UAH")) & 0x03;
   const hasQuit = Number.isFinite(Number(state && state.quitStartTime)) && Number(state.quitStartTime) > 0;
   const hasPrep = Number.isFinite(Number(state && state.prepStartDate)) && Number(state.prepStartDate) > 0;
   const hasAppStart = Number.isFinite(Number(state && state.appStartDate)) && Number(state.appStartDate) > 0;
 
-  let flags = (curIdx << 6);
+  let flags = curIdx << 6;
   if (state && state.phase === "quit") flags |= 1;
   if (s.autoStepProtocol !== false) flags |= 2;
   if (s.liveNotificationWidget) flags |= 4;
@@ -332,7 +345,7 @@ function packStateBinary(state) {
   if (hasPrep) flags |= 16;
   if (hasAppStart) flags |= 32;
 
-  out.push(2); // binary format v2 (exact second precision on active timer)
+  out.push(2); // binary format v2 (backward + forward compatible with v6.6.27)
   out.push(flags);
 
   writeVarint(out, Math.round(Math.max(0, Number(s.packPrice) || 0) * 100));
@@ -377,6 +390,22 @@ function packStateBinary(state) {
     out.push(Math.max(0, Math.min(59, Math.floor((qTs % 60000) / 1000))));
   }
 
+  // Optional trailing urgeHistory block (ignored safely by older v6.6.27 decoders)
+  if (urges.length > 0) {
+    out.push(URGE_EXTENSION_TAG);
+    writeVarint(out, urges.length);
+    let prevUrgeMin = Math.floor(urges[0].timestamp / 60000);
+    writeVarint(out, prevUrgeMin);
+    out.push(urges[0].phaseBit);
+    for (let i = 1; i < urges.length; i++) {
+      const curMin = Math.floor(urges[i].timestamp / 60000);
+      const delta = Math.max(0, curMin - prevUrgeMin);
+      writeVarint(out, delta);
+      prevUrgeMin += delta;
+      out.push(urges[i].phaseBit);
+    }
+  }
+
   return new Uint8Array(out);
 }
 
@@ -387,7 +416,7 @@ function unpackStateBinary(bytes) {
   if (version !== 1 && version !== 2) throw new Error(`Unsupported IQOS7 version: ${version}`);
 
   const flags = bytes[cursor.offset++];
-  const phase = (flags & 1) ? "quit" : "prep";
+  const phase = flags & 1 ? "quit" : "prep";
   const autoStepProtocol = Boolean(flags & 2);
   const liveNotificationWidget = Boolean(flags & 4);
   const hasQuit = Boolean(flags & 8);
@@ -455,6 +484,26 @@ function unpackStateBinary(bytes) {
     exactQuitStartTime = quitStartTime + qSec * 1000;
   }
 
+  const urgeHistory = [];
+  if (version >= 2 && cursor.offset < bytes.length && bytes[cursor.offset] === URGE_EXTENSION_TAG) {
+    try {
+      cursor.offset++;
+      const urgeCount = readVarint(bytes, cursor);
+      if (urgeCount > 0) {
+        let uMin = readVarint(bytes, cursor);
+        const p0 = cursor.offset < bytes.length ? bytes[cursor.offset++] : 0;
+        urgeHistory.push({ timestamp: uMin * 60000, phase: p0 ? "quit" : "prep" });
+        for (let i = 1; i < urgeCount; i++) {
+          uMin += readVarint(bytes, cursor);
+          const pb = cursor.offset < bytes.length ? bytes[cursor.offset++] : 0;
+          urgeHistory.push({ timestamp: uMin * 60000, phase: pb ? "quit" : "prep" });
+        }
+      }
+    } catch {
+      urgeHistory.length = 0;
+    }
+  }
+
   return {
     schema: "iqosfree-v7",
     data: {
@@ -465,7 +514,8 @@ function unpackStateBinary(bytes) {
       lastSmokeTime: smokeHistory.length > 0 ? smokeHistory[smokeHistory.length - 1].timestamp : null,
       personalReason,
       smokeHistory,
-      urgeHistory: [],
+      urgeHistory,
+      deletedSticksCount: 0,
       settings: {
         currency,
         packPrice,

@@ -1,0 +1,9 @@
+{
+  "name": "iqosfree",
+  "version": "6.6.28",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/iqosfree.test.mjs"
+  }
+}

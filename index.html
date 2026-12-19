@@ -8,7 +8,7 @@
     />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta name="theme-color" content="#000000" />
@@ -25,19 +25,10 @@
       href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2216%22 fill=%22%23071422%22/><rect x=%223%22 y=%223%22 width=%2258%22 height=%2258%22 rx=%2213%22 fill=%22none%22 stroke=%22%2334d399%22 stroke-opacity=%220.45%22 stroke-width=%222%22/><path d=%22M32 13v17M32 25l-6 5M32 25l6 5M27 21c-8 1-13 9-13 20 0 6 4 9 9 9 4 0 6-3 6-8V27M37 21c8 1 13 9 13 20 0 6-4 9-9 9-4 0-6-3-6-8V27%22 fill=%22none%22 stroke=%22%2334d399%22 stroke-width=%223%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/></svg>"
     />
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
-    <link rel="manifest" href="manifest.json?v=4" />
+    <link rel="manifest" href="manifest.json?v=5" />
 
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      id="googleFontsLink"
-      href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&family=Outfit:wght@600;700;800&display=swap"
-      rel="stylesheet"
-      media="print"
-    />
-
-    <link rel="stylesheet" href="style.css?v=44" />
-    <script type="module" src="js/app.js?v=72"></script>
+    <link rel="stylesheet" href="style.css?v=45" />
+    <script type="module" src="js/app.js?v=73"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -416,7 +407,7 @@
             <button type="button" class="prep-dur-btn" data-days="21">21 сходинка · М'яко (+5 хв)</button>
           </div>
           <span class="sub-selector-note">
-            Без фіксованого дедлайну в календарі: перехід на нову сходинку лише після доби з Вчасно ≥ 60%, при зривах вмикається плато без відкату назад.
+            Без фіксованого дедлайну в календарі: перехід на нову сходинку після зміни з Вчасно ≥ 60%, при зривах вмикається плато (м'який крок назад лише після 3 важких змін поспіль).
           </span>
         </div>
       </div>
@@ -494,6 +485,16 @@
       <p id="slipShieldStreakText" class="confirm-desc">
         Гостра біохімічна хвиля тяги спадає сама за 60–90 секунд, якщо не підкидати нікотин.
       </p>
+      <div class="wave-timer-box">
+        <div class="wave-timer-top">
+          <span id="slipUrgeCountMeta" class="wave-urge-count">Відбито хвиль тяги: 0</span>
+          <span id="slipWaveClock" class="wave-timer-clock">01:30</span>
+        </div>
+        <div class="detox-track"><div id="slipWaveBar" class="detox-fill"></div></div>
+        <button type="button" id="slipStartWaveBtn" class="btn-utility btn-full">
+          Дихальний таймер хвилі · 90 с
+        </button>
+      </div>
       <div class="stack-actions">
         <button type="button" id="slipHoldStreakBtn" class="btn-primary-save btn-no-margin">
           Закрити і зберегти серію
@@ -555,7 +556,7 @@
               Відновити
             </button>
           </div>
-          <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.27 · Перевірка часу UTC…</p>
+          <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.28 · Перевірка часу UTC…</p>
         </div>
 
         <div class="widget-option-card">
@@ -618,12 +619,15 @@
 
         <div class="widget-option-card">
           <div class="widget-card-top">
-            <span class="widget-card-title">Останні 5 записів</span>
+            <span id="historyListTitle" class="widget-card-title">Історія записів</span>
             <span id="historyLogCountMeta" class="insights-meta"></span>
           </div>
           <div id="recentSticksList" class="recent-sticks-list">
             <span class="trigger-stat-empty">Записів ще немає</span>
           </div>
+          <button type="button" id="loadMoreHistoryBtn" class="btn-utility btn-full hidden">
+            Показати ще
+          </button>
         </div>
       </div>
     </dialog>
@@ -746,38 +750,34 @@
       </div>
     </dialog>
 
-    <!-- Centered Trigger Selection & Undo Modal -->
-    <div
+    <!-- Native Top-Layer Trigger Selection & Undo Dialog -->
+    <dialog
       id="undoNotification"
-      class="trigger-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
+      class="modal-sheet trigger-dialog"
       aria-labelledby="undoToastTitle"
     >
-      <div class="trigger-modal-card">
-        <div class="trigger-modal-head">
-          <span id="undoToastTitle" class="trigger-modal-title">Стік зафіксовано</span>
-          <span id="undoTimerText" class="trigger-modal-sub">Оберіть причину · автозбереження через 25 с</span>
-        </div>
-
-        <div class="toast-triggers-row" aria-label="Причина викуреного стіка">
-          <button type="button" class="toast-trig-btn trig-btn-wide" data-trigger="craving">Тяга / за графіком</button>
-          <button type="button" class="toast-trig-btn" data-trigger="wake">Прокинувся</button>
-          <button type="button" class="toast-trig-btn" data-trigger="meal">Після їжі</button>
-          <button type="button" class="toast-trig-btn" data-trigger="stress">Стрес / тривога</button>
-          <button type="button" class="toast-trig-btn" data-trigger="boredom">Від нудьги</button>
-          <button type="button" class="toast-trig-btn" data-trigger="focus">Перемкнути голову</button>
-          <button type="button" class="toast-trig-btn" data-trigger="reward">Видихнути / пауза</button>
-          <button type="button" class="toast-trig-btn" data-trigger="bed">Перед сном</button>
-          <button type="button" class="toast-trig-btn" data-trigger="habit">На автоматі</button>
-        </div>
-
-        <div class="trigger-modal-actions">
-          <button type="button" id="undoActionBtn" class="btn-trigger-undo">Скасувати стік</button>
-          <button type="button" id="saveTriggerBtn" class="btn-trigger-save">Зберегти</button>
-        </div>
+      <div class="trigger-modal-head">
+        <span id="undoToastTitle" class="trigger-modal-title">Стік зафіксовано</span>
+        <span id="undoTimerText" class="trigger-modal-sub">Оберіть причину · автозбереження через 25 с</span>
       </div>
-    </div>
+
+      <div class="toast-triggers-row" aria-label="Причина викуреного стіка">
+        <button type="button" class="toast-trig-btn trig-btn-wide" data-trigger="craving">Тяга / за графіком</button>
+        <button type="button" class="toast-trig-btn" data-trigger="wake">Прокинувся</button>
+        <button type="button" class="toast-trig-btn" data-trigger="meal">Після їжі</button>
+        <button type="button" class="toast-trig-btn" data-trigger="stress">Стрес / тривога</button>
+        <button type="button" class="toast-trig-btn" data-trigger="boredom">Від нудьги</button>
+        <button type="button" class="toast-trig-btn" data-trigger="focus">Перемкнути голову</button>
+        <button type="button" class="toast-trig-btn" data-trigger="reward">Видихнути / пауза</button>
+        <button type="button" class="toast-trig-btn" data-trigger="bed">Перед сном</button>
+        <button type="button" class="toast-trig-btn" data-trigger="habit">На автоматі</button>
+      </div>
+
+      <div class="trigger-modal-actions">
+        <button type="button" id="undoActionBtn" class="btn-trigger-undo">Скасувати стік</button>
+        <button type="button" id="saveTriggerBtn" class="btn-trigger-save">Зберегти</button>
+      </div>
+    </dialog>
 
     <!-- PWA Install Banner -->
     <div id="pwaInstallBanner" class="floating-toast" role="region" aria-label="Встановлення застосунку">

@@ -1,6 +1,7 @@
 import {
   getStickPluralForm,
   getTriggerLabel,
+  TRIGGER_LABELS,
   VALID_TRIGGERS,
   normalizeTriggerKey,
   formatHoursToReadable,
@@ -13,7 +14,7 @@ import {
   getWorldClockMeta,
   syncWorldClock,
 } from "./utils.js?v=26";
-import { renderSmokeChart } from "./charts.js?v=49";
+import { renderSmokeChart } from "./charts.js?v=50";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -22,7 +23,7 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=23";
+} from "./storage.js?v=24";
 
 // --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
 // 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
@@ -285,6 +286,7 @@ function getDefaultAppData() {
     personalReason: DEFAULT_REASON,
     smokeHistory: [],
     urgeHistory: [],
+    deletedSticksCount: 0,
     settings: {
       currency: "UAH",
       packPrice: 135,
@@ -329,6 +331,54 @@ function sanitizeSmokeHistory(rawHistory, migrateLegacyBoredom = false) {
 
   cleaned.sort((a, b) => a.timestamp - b.timestamp);
   return cleaned;
+}
+
+function sanitizeUrgeHistory(rawUrges) {
+  if (!Array.isArray(rawUrges)) return [];
+  const rawList = [];
+  for (const item of rawUrges) {
+    const rawTs = typeof item === "number" ? item : Number(item && item.timestamp);
+    if (!Number.isFinite(rawTs) || rawTs <= 0) continue;
+    const ts = Math.floor(rawTs / 1000) * 1000;
+    const phase = item && item.phase === "prep" ? "prep" : "quit";
+    rawList.push({ timestamp: ts, phase });
+  }
+  rawList.sort((a, b) => a.timestamp - b.timestamp);
+  const deduped = [];
+  for (const u of rawList) {
+    if (deduped.length === 0 || u.timestamp - deduped[deduped.length - 1].timestamp >= 10000) {
+      deduped.push(u);
+    }
+  }
+  return deduped;
+}
+
+export function computeHistoricalLongestStreakHours(state, nowMs = null) {
+  if (!state || typeof state !== "object") return 0;
+  const history = Array.isArray(state.smokeHistory) ? state.smokeHistory : [];
+  let maxGapMs = 0;
+
+  for (let i = 1; i < history.length; i++) {
+    const gap = history[i].timestamp - history[i - 1].timestamp;
+    if (gap > maxGapMs) maxGapMs = gap;
+  }
+
+  const quitTs = Number(state.quitStartTime);
+  if (Number.isFinite(quitTs) && quitTs > 0) {
+    const firstSlipAfterQuit = history.find((s) => s.timestamp > quitTs);
+    if (firstSlipAfterQuit) {
+      maxGapMs = Math.max(maxGapMs, firstSlipAfterQuit.timestamp - quitTs);
+    }
+  }
+
+  if (Number.isFinite(nowMs) && nowMs > 0) {
+    const cleanOrigin = getCleanOriginTime(state);
+    if (cleanOrigin) {
+      maxGapMs = Math.max(maxGapMs, Math.max(0, nowMs - cleanOrigin));
+    }
+  }
+
+  return Math.max(0, Math.floor(maxGapMs / 3600000));
 }
 
 export function sanitizeAppData(raw) {
@@ -403,7 +453,14 @@ export function sanitizeAppData(raw) {
   const rawReason = typeof raw.personalReason === "string" ? raw.personalReason.trim().slice(0, 90) : "";
   const personalReason = rawReason || DEFAULT_REASON;
 
-  const longestSmokeFreeStreakHours = Math.max(0, Math.floor(Number(raw.longestSmokeFreeStreakHours) || 0));
+  const urges = sanitizeUrgeHistory(raw.urgeHistory);
+  const deletedSticksCount = Math.max(0, Math.floor(Number(raw.deletedSticksCount) || 0));
+  const storedLongestHours = Math.max(0, Math.floor(Number(raw.longestSmokeFreeStreakHours) || 0));
+  const historicalGapHours = computeHistoricalLongestStreakHours(
+    { phase, quitStartTime, lastSmokeTime, smokeHistory: history },
+    null
+  );
+  const longestSmokeFreeStreakHours = Math.max(storedLongestHours, historicalGapHours);
   const lastExternalBackupAt = Math.max(0, Number(raw.lastExternalBackupAt) || 0);
 
   return {
@@ -414,7 +471,8 @@ export function sanitizeAppData(raw) {
     lastSmokeTime,
     personalReason,
     smokeHistory: history,
-    urgeHistory: Array.isArray(raw.urgeHistory) ? raw.urgeHistory : [],
+    urgeHistory: urges,
+    deletedSticksCount,
     settings: {
       currency,
       packPrice,
@@ -565,7 +623,7 @@ export function getPrepStepMeta(state, now) {
     return { limit, interval };
   };
 
-  const stepProg = evaluateAdaptiveStepProgression(state.smokeHistory, anchorStart, now);
+  const stepProg = evaluateAdaptiveStepProgression(state.smokeHistory, anchorStart, now, startInterval);
   const currentStepNum = Math.min(totalDays, stepProg.advancedSteps + 1);
   const readyForQuit = hasFirstStick && stepProg.advancedSteps >= totalDays;
 
@@ -622,7 +680,7 @@ export function getPrepStepMeta(state, now) {
       dailyLimit,
       shiftInfo,
       stepTitle: `План на ${totalDays} кроків готовий · Чекаємо 1-й стік`,
-      stepSub: `Рівномірно від ${startInterval} хв до ${endInterval} хв із плато без відкатів`,
+      stepSub: `Рівномірно від ${startInterval} хв до ${endInterval} хв із плато при зривах`,
       readyForQuit: false,
     };
   }
@@ -668,6 +726,26 @@ export function getCleanOriginTime(state) {
   }
   return state.lastSmokeTime || null;
 }
+export function evaluateStickTypeAtIndex(state, index) {
+  const history = state && Array.isArray(state.smokeHistory) ? state.smokeHistory : [];
+  if (index < 0 || index >= history.length) return "regular";
+  const item = history[index];
+  if (state.phase === "quit" && state.quitStartTime && item.timestamp >= state.quitStartTime) {
+    return "slip";
+  }
+  if (index === 0) return "regular";
+  const prevItem = history[index - 1];
+  const histBefore = history.slice(0, index);
+  const metaAtStick = getPrepStepMeta(
+    { ...state, phase: "prep", smokeHistory: histBefore },
+    item.timestamp
+  );
+  const { wakeShiftMs } = getSleepThresholdsMs(metaAtStick.intervalMinutes);
+  const gapMs = item.timestamp - prevItem.timestamp;
+  if (gapMs >= wakeShiftMs) return "regular";
+  return gapMs < metaAtStick.intervalMinutes * 60000 ? "emergency" : "regular";
+}
+
 
 function computePrepCourseProgress(state, now) {
   const totalDays = state.settings.autoStepProtocol ? state.settings.prepDurationDays || 14 : 14;
@@ -679,8 +757,13 @@ function computePrepCourseProgress(state, now) {
   const endRef =
     state.phase === "quit" && state.quitStartTime ? Math.min(now, state.quitStartTime) : now;
 
-  const stepProg = evaluateAdaptiveStepProgression(state.smokeHistory, anchorTs, endRef);
-  const shiftNow = analyzeWakeShiftAndWakingHours(state.smokeHistory, endRef, 60);
+  const oldH = Math.max(4, (state.settings && state.settings.oldHabit) || 20);
+  const startQuota = Math.max(4, Math.round(oldH * 0.8));
+  const baseIv = state.settings && !state.settings.autoStepProtocol
+    ? state.settings.smokeIntervalMinutes || 60
+    : Math.max(25, Math.round(960 / startQuota / 5) * 5);
+  const stepProg = evaluateAdaptiveStepProgression(state.smokeHistory, anchorTs, endRef, baseIv);
+  const shiftNow = analyzeWakeShiftAndWakingHours(state.smokeHistory, endRef, baseIv);
   const activeSessionFraction = shiftNow.willNextStickBeWakeUp
     ? 0
     : Math.min(1, Math.max(0, (endRef - shiftNow.currentShiftStartTs) / (16 * 3600000)));
@@ -954,6 +1037,9 @@ let tickIntervalId = null;
 let undoTimeoutId = null;
 let undoIntervalId = null;
 let toastTimeoutId = null;
+let waveIntervalId = null;
+let waveSecondsLeft = 90;
+let historyVisibleLimit = 10;
 
 let lastRenderedStage = -1;
 let lastRenderedHealth = -1;
@@ -1115,6 +1201,10 @@ function cacheDom() {
   dom.slipShieldModal = document.getElementById("slipShieldModal");
   dom.slipAnchorQuote = document.getElementById("slipAnchorQuote");
   dom.slipShieldStreakText = document.getElementById("slipShieldStreakText");
+  dom.slipUrgeCountMeta = document.getElementById("slipUrgeCountMeta");
+  dom.slipWaveClock = document.getElementById("slipWaveClock");
+  dom.slipWaveBar = document.getElementById("slipWaveBar");
+  dom.slipStartWaveBtn = document.getElementById("slipStartWaveBtn");
   dom.slipHoldStreakBtn = document.getElementById("slipHoldStreakBtn");
   dom.slipConfirmBtn = document.getElementById("slipConfirmBtn");
 
@@ -1137,8 +1227,10 @@ function cacheDom() {
   dom.addStickTimeInput = document.getElementById("addStickTimeInput");
   dom.addStickTriggerSelect = document.getElementById("addStickTriggerSelect");
   dom.addBackdatedStickBtn = document.getElementById("addBackdatedStickBtn");
+  dom.historyListTitle = document.getElementById("historyListTitle");
   dom.historyLogCountMeta = document.getElementById("historyLogCountMeta");
   dom.recentSticksList = document.getElementById("recentSticksList");
+  dom.loadMoreHistoryBtn = document.getElementById("loadMoreHistoryBtn");
 
   dom.settingsModal = document.getElementById("settingsModal");
   dom.closeSettingsButton = document.getElementById("closeSettingsButton");
@@ -2010,7 +2102,9 @@ function showUndoAndTriggerToast(titleText, activeTrig) {
   let secondsLeft = 25;
   dom.undoToastTitle.textContent = titleText;
   dom.undoTimerText.textContent = `Оберіть причину · автозбереження через ${secondsLeft} с`;
-  dom.undoNotification.classList.add("is-visible");
+  if (dom.undoNotification && !dom.undoNotification.open) {
+    dom.undoNotification.showModal();
+  }
 
   undoIntervalId = setInterval(() => {
     secondsLeft--;
@@ -2039,7 +2133,7 @@ function updateLastEventTrigger(newTrigger) {
 }
 
 function handleSaveTriggerModal() {
-  if (!dom.undoNotification.classList.contains("is-visible")) return;
+  if (!dom.undoNotification || !dom.undoNotification.open) return;
   hideUndoToast();
   const last = appData.smokeHistory[appData.smokeHistory.length - 1];
   const trigLabel = last ? getTriggerLabel(last.trigger) : "";
@@ -2047,7 +2141,9 @@ function handleSaveTriggerModal() {
 }
 
 function hideUndoToast() {
-  dom.undoNotification.classList.remove("is-visible");
+  if (dom.undoNotification && dom.undoNotification.open) {
+    dom.undoNotification.close();
+  }
   clearInterval(undoIntervalId);
   clearTimeout(undoTimeoutId);
 }
@@ -2055,6 +2151,7 @@ function hideUndoToast() {
 function handleUndoAction() {
   if (appData.smokeHistory.length === 0) return;
   appData.smokeHistory.pop();
+  appData.deletedSticksCount = (appData.deletedSticksCount || 0) + 1;
   appData.lastSmokeTime =
     appData.smokeHistory.length > 0
       ? appData.smokeHistory[appData.smokeHistory.length - 1].timestamp
@@ -2062,6 +2159,10 @@ function handleUndoAction() {
   if (appData.smokeHistory.length === 0 && appData.phase === "prep") {
     appData.prepStartDate = null;
   }
+  appData.longestSmokeFreeStreakHours = computeHistoricalLongestStreakHours(
+    appData,
+    getWorldNowMs()
+  );
 
   hideUndoToast();
   lastRenderedStage = -1;
@@ -2216,7 +2317,94 @@ async function handleSwitchBackToPrep() {
   renderFullDashboard();
 }
 
+function stopCravingWaveTimer() {
+  if (waveIntervalId !== null) {
+    clearInterval(waveIntervalId);
+    waveIntervalId = null;
+  }
+}
+
+function recordDefeatedUrge() {
+  const now = Math.floor(getWorldNowMs() / 1000) * 1000;
+  if (!Array.isArray(appData.urgeHistory)) appData.urgeHistory = [];
+  const last = appData.urgeHistory[appData.urgeHistory.length - 1];
+  if (!last || now - last.timestamp >= 30000) {
+    appData.urgeHistory.push({ timestamp: now, phase: appData.phase });
+    persistState(appData, true);
+  }
+  return appData.urgeHistory.length;
+}
+
+function syncSlipWaveUI() {
+  const urgeCount = Array.isArray(appData.urgeHistory) ? appData.urgeHistory.length : 0;
+  if (dom.slipUrgeCountMeta) {
+    dom.slipUrgeCountMeta.textContent = `Відбито хвиль тяги: ${urgeCount}`;
+  }
+  if (dom.slipWaveClock) {
+    dom.slipWaveClock.textContent = formatCountdownMs(waveSecondsLeft * 1000);
+  }
+  if (dom.slipWaveBar) {
+    const pct = Math.min(100, Math.max(0, Math.round(((90 - waveSecondsLeft) / 90) * 100)));
+    dom.slipWaveBar.style.width = `${pct}%`;
+    dom.slipWaveBar.classList.toggle("is-complete", waveSecondsLeft <= 0);
+  }
+}
+
+function startCravingWaveTimer() {
+  if (waveIntervalId !== null) {
+    stopCravingWaveTimer();
+    waveSecondsLeft = 90;
+    if (dom.slipStartWaveBtn) {
+      dom.slipStartWaveBtn.textContent = "Дихальний таймер хвилі · 90 с";
+      dom.slipStartWaveBtn.classList.remove("is-active");
+    }
+    syncSlipWaveUI();
+    return;
+  }
+
+  waveSecondsLeft = 90;
+  if (dom.slipStartWaveBtn) {
+    dom.slipStartWaveBtn.classList.add("is-active");
+    dom.slipStartWaveBtn.textContent = "Вдих носом · 4 с (зупинити)";
+  }
+  syncSlipWaveUI();
+
+  waveIntervalId = setInterval(() => {
+    waveSecondsLeft = Math.max(0, waveSecondsLeft - 1);
+    const elapsed = 90 - waveSecondsLeft;
+    if (dom.slipStartWaveBtn && waveSecondsLeft > 0) {
+      const inCycle = elapsed % 10;
+      dom.slipStartWaveBtn.textContent =
+        inCycle < 4 ? "Вдих носом · 4 с (зупинити)" : "Плавний видих · 6 с (зупинити)";
+    }
+    syncSlipWaveUI();
+
+    if (waveSecondsLeft <= 0) {
+      stopCravingWaveTimer();
+      const count = recordDefeatedUrge();
+      syncSlipWaveUI();
+      if (dom.slipStartWaveBtn) {
+        dom.slipStartWaveBtn.classList.remove("is-active");
+        dom.slipStartWaveBtn.textContent = "Хвилю подолано · Запустити ще раз";
+      }
+      if (dom.healGlow) {
+        dom.healGlow.classList.add("active");
+        setTimeout(() => dom.healGlow.classList.remove("active"), 900);
+      }
+      showStatusToast("Хвилю тяги подолано", `Відбито хвиль: ${count} · серія триває`);
+    }
+  }, 1000);
+}
+
 function openSlipShieldModal() {
+  stopCravingWaveTimer();
+  waveSecondsLeft = 90;
+  if (dom.slipStartWaveBtn) {
+    dom.slipStartWaveBtn.textContent = "Дихальний таймер хвилі · 90 с";
+    dom.slipStartWaveBtn.classList.remove("is-active");
+  }
+  syncSlipWaveUI();
+
   const now = getWorldNowMs();
   const cleanOrigin = getCleanOriginTime(appData);
   const mins = cleanOrigin ? Math.floor(Math.max(0, now - cleanOrigin) / 60000) : 0;
@@ -2251,7 +2439,7 @@ function syncVaultStandaloneUI() {
   }
 }
 
-const APP_BUILD_VERSION = "v6.6.27";
+const APP_BUILD_VERSION = "v6.6.28";
 
 function updateVaultSyncMetaUI() {
   if (!dom.vaultSyncMeta) return;
@@ -2328,15 +2516,28 @@ function formatRecentStickTimeLabel(ts, now) {
   return `${timeStr} · ${pad(d.getDate())}.${pad(d.getMonth() + 1)}`;
 }
 
-function syncAfterHistoryMutation() {
-  appData.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
-  appData.lastSmokeTime =
-    appData.smokeHistory.length > 0
-      ? appData.smokeHistory[appData.smokeHistory.length - 1].timestamp
-      : null;
-  if (appData.smokeHistory.length > 0) {
-    appData.prepStartDate = appData.smokeHistory[0].timestamp;
+export function applyJournalMutationRecalc(state, affectedIndices = [], nowMs = getWorldNowMs()) {
+  state.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
+  const len = state.smokeHistory.length;
+  const uniqueSorted = [...new Set(affectedIndices)]
+    .filter((i) => Number.isInteger(i) && i >= 0 && i < len)
+    .sort((a, b) => a - b);
+
+  for (const idx of uniqueSorted) {
+    state.smokeHistory[idx].type = evaluateStickTypeAtIndex(state, idx);
   }
+
+  state.lastSmokeTime = len > 0 ? state.smokeHistory[len - 1].timestamp : null;
+  if (len > 0) {
+    state.prepStartDate = state.smokeHistory[0].timestamp;
+  } else if (state.phase === "prep") {
+    state.prepStartDate = null;
+  }
+  state.longestSmokeFreeStreakHours = computeHistoricalLongestStreakHours(state, nowMs);
+}
+
+function syncAfterHistoryMutation(affectedIndices = []) {
+  applyJournalMutationRecalc(appData, affectedIndices, getWorldNowMs());
   lastRenderedStage = -1;
   lastRenderedHealth = -1;
   lastRenderedArcPct = -1;
@@ -2349,17 +2550,32 @@ function renderRecentSticksList() {
   if (dom.historyLogCountMeta) {
     dom.historyLogCountMeta.textContent = total > 0 ? `Усього ${total} шт` : "";
   }
+  if (dom.historyListTitle) {
+    dom.historyListTitle.textContent =
+      total > historyVisibleLimit
+        ? `Останні ${historyVisibleLimit} із ${total}`
+        : "Історія записів";
+  }
 
   if (total === 0) {
     const empty = document.createElement("span");
     empty.className = "trigger-stat-empty";
     empty.textContent = "Записів ще немає";
     dom.recentSticksList.replaceChildren(empty);
+    if (dom.loadMoreHistoryBtn) dom.loadMoreHistoryBtn.classList.add("hidden");
     return;
   }
 
   const now = getWorldNowMs();
-  const startIdx = Math.max(0, total - 5);
+  const startIdx = Math.max(0, total - historyVisibleLimit);
+  const remainingCount = startIdx;
+  if (dom.loadMoreHistoryBtn) {
+    dom.loadMoreHistoryBtn.classList.toggle("hidden", remainingCount <= 0);
+    if (remainingCount > 0) {
+      dom.loadMoreHistoryBtn.textContent = `Показати ще (${remainingCount} старіших)`;
+    }
+  }
+
   const frag = document.createDocumentFragment();
 
   for (let idx = total - 1; idx >= startIdx; idx--) {
@@ -2400,7 +2616,7 @@ function renderRecentSticksList() {
     const editBtn = document.createElement("button");
     editBtn.type = "button";
     editBtn.className = "btn-mini";
-    editBtn.textContent = "Час";
+    editBtn.textContent = "Змінити";
 
     const delBtn = document.createElement("button");
     delBtn.type = "button";
@@ -2416,13 +2632,26 @@ function renderRecentSticksList() {
     dtInput.className = "reason-text-input history-dt-input";
     dtInput.value = toLocalDateTimeInputValue(item.timestamp);
     dtInput.max = toLocalDateTimeInputValue(getWorldNowMs());
+    dtInput.setAttribute("aria-label", "Час запису");
+
+    const trigSelect = document.createElement("select");
+    trigSelect.className = "setting-select history-trig-select";
+    trigSelect.setAttribute("aria-label", "Причина");
+    const activeTrig = normalizeTriggerKey(item.trigger, item.type === "regular");
+    for (const [tKey, tLabel] of Object.entries(TRIGGER_LABELS)) {
+      const opt = document.createElement("option");
+      opt.value = tKey;
+      opt.textContent = tLabel;
+      if (tKey === activeTrig) opt.selected = true;
+      trigSelect.appendChild(opt);
+    }
 
     const saveEditBtn = document.createElement("button");
     saveEditBtn.type = "button";
     saveEditBtn.className = "btn-mini btn-mini-save";
     saveEditBtn.textContent = "Ок";
 
-    editRow.append(dtInput, saveEditBtn);
+    editRow.append(dtInput, trigSelect, saveEditBtn);
 
     editBtn.addEventListener("click", () => {
       const willOpen = editRow.classList.contains("hidden");
@@ -2443,16 +2672,30 @@ function renderRecentSticksList() {
         showStatusToast("Час у майбутньому", "Неможливо записати стік наперед");
         return;
       }
-      let finalTs = parsedTs;
-      while (
-        appData.smokeHistory.some((ev, i) => i !== idx && ev.timestamp === finalTs)
-      ) {
-        finalTs += 1000;
+
+      const prevMinuteTs = Math.floor(item.timestamp / 60000) * 60000;
+      const newMinuteTs = Math.floor(parsedTs / 60000) * 60000;
+      const timeChanged = newMinuteTs !== prevMinuteTs;
+      const newTrig = normalizeTriggerKey(trigSelect.value, item.type === "regular");
+
+      item.trigger = newTrig;
+      if (timeChanged) {
+        let finalTs = Math.floor(parsedTs / 1000) * 1000;
+        while (
+          appData.smokeHistory.some((ev, i) => i !== idx && ev.timestamp === finalTs)
+        ) {
+          finalTs += 1000;
+        }
+        item.timestamp = finalTs;
+        appData.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
+        const newIdx = appData.smokeHistory.indexOf(item);
+        syncAfterHistoryMutation([idx, newIdx, newIdx + 1]);
+      } else {
+        persistState(appData, true);
+        renderFullDashboard();
       }
-      appData.smokeHistory[idx].timestamp = finalTs;
-      syncAfterHistoryMutation();
       renderRecentSticksList();
-      showStatusToast("Час оновлено", "Таймер та статистику перераховано");
+      showStatusToast("Запис оновлено", "Статистику та графіки перераховано");
     });
 
     delBtn.addEventListener("click", async () => {
@@ -2463,7 +2706,8 @@ function renderRecentSticksList() {
       );
       if (!ok) return;
       appData.smokeHistory.splice(idx, 1);
-      syncAfterHistoryMutation();
+      appData.deletedSticksCount = (appData.deletedSticksCount || 0) + 1;
+      syncAfterHistoryMutation([idx]);
       renderRecentSticksList();
       showStatusToast("Запис видалено", "Таймер та графіки оновлено");
     });
@@ -2478,6 +2722,7 @@ function renderRecentSticksList() {
 }
 
 function openHistoryLogModal() {
+  historyVisibleLimit = 10;
   const now = getWorldNowMs();
   dom.addStickTimeInput.max = toLocalDateTimeInputValue(now);
   dom.addStickTimeInput.value = toLocalDateTimeInputValue(now - 15 * 60000);
@@ -2498,31 +2743,19 @@ function handleAddBackdatedStick() {
     return;
   }
 
-  let finalTs = Math.min(parsedTs, now);
+  let finalTs = Math.floor(Math.min(parsedTs, now) / 1000) * 1000;
   while (appData.smokeHistory.some((ev) => ev.timestamp === finalTs)) {
     finalTs += 1000;
   }
 
   const trigger = normalizeTriggerKey(dom.addStickTriggerSelect.value, true);
-  let stickType = "regular";
-  if (appData.phase === "quit" && appData.quitStartTime && finalTs >= appData.quitStartTime) {
-    stickType = "slip";
-  } else {
-    const prevStick = [...appData.smokeHistory]
-      .filter((ev) => ev.timestamp < finalTs)
-      .sort((a, b) => b.timestamp - a.timestamp)[0];
-    if (prevStick) {
-      const prepMeta = getPrepStepMeta(appData, finalTs);
-      const gapMs = finalTs - prevStick.timestamp;
-      if (gapMs < prepMeta.intervalMinutes * 60000) {
-        stickType = "emergency";
-      }
-    }
-  }
+  const newEntry = { timestamp: finalTs, type: "regular", trigger };
 
   appData.onboarded = true;
-  appData.smokeHistory.push({ timestamp: finalTs, type: stickType, trigger });
-  syncAfterHistoryMutation();
+  appData.smokeHistory.push(newEntry);
+  appData.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
+  const newIdx = appData.smokeHistory.indexOf(newEntry);
+  syncAfterHistoryMutation([newIdx, newIdx + 1]);
   dom.addStickTimeInput.max = toLocalDateTimeInputValue(getWorldNowMs());
   renderRecentSticksList();
   showStatusToast("Стік додано заднім числом", "Таймер та графіки перераховано");
@@ -3001,7 +3234,9 @@ function setupPwaAndServiceWorker() {
         (dom.settingsModal && dom.settingsModal.open) ||
         (dom.historyLogModal && dom.historyLogModal.open) ||
         (dom.onboardingModal && dom.onboardingModal.open) ||
-        (dom.confirmModal && dom.confirmModal.open)
+        (dom.confirmModal && dom.confirmModal.open) ||
+        (dom.undoNotification && dom.undoNotification.open) ||
+        (dom.slipShieldModal && dom.slipShieldModal.open)
     );
 
   navigator.serviceWorker.addEventListener("controllerchange", () => {
@@ -3075,10 +3310,7 @@ function handleShortcutDeepLink() {
 }
 
 // --- Bootstrap ---
-if (typeof document !== "undefined") {
-  const gfLink = document.getElementById("googleFontsLink");
-  if (gfLink) gfLink.media = "all";
-}
+
 
 if (typeof document !== "undefined")
 document.addEventListener("DOMContentLoaded", async () => {
@@ -3124,25 +3356,34 @@ document.addEventListener("DOMContentLoaded", async () => {
   dom.undoNotification.addEventListener("click", (e) => {
     if (e.target === dom.undoNotification) handleSaveTriggerModal();
   });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && dom.undoNotification.classList.contains("is-visible")) {
-      handleSaveTriggerModal();
-    }
+  dom.undoNotification.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    handleSaveTriggerModal();
   });
 
   dom.toastTriggerBtns.forEach((btn) => {
     btn.addEventListener("click", () => updateLastEventTrigger(btn.dataset.trigger));
   });
 
+  if (dom.slipStartWaveBtn) {
+    dom.slipStartWaveBtn.addEventListener("click", startCravingWaveTimer);
+  }
+  dom.slipShieldModal.addEventListener("close", stopCravingWaveTimer);
+  dom.slipShieldModal.addEventListener("click", (e) => {
+    if (e.target === dom.slipShieldModal) dom.slipShieldModal.close();
+  });
   dom.slipHoldStreakBtn.addEventListener("click", () => {
+    stopCravingWaveTimer();
+    const count = recordDefeatedUrge();
     dom.slipShieldModal.close();
     if (dom.healGlow) {
       dom.healGlow.classList.add("active");
       setTimeout(() => dom.healGlow.classList.remove("active"), 900);
     }
-    showStatusToast("Серію збережено", "Імпульс минає за 60–90 секунд — випийте холодної води");
+    showStatusToast("Серію збережено", `Відбито хвиль тяги: ${count} — випийте холодної води`);
   });
   dom.slipConfirmBtn.addEventListener("click", () => {
+    stopCravingWaveTimer();
     dom.slipShieldModal.close();
     handleSmoke("slip");
   });
@@ -3168,6 +3409,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
   dom.addBackdatedStickBtn.addEventListener("click", handleAddBackdatedStick);
+  if (dom.loadMoreHistoryBtn) {
+    dom.loadMoreHistoryBtn.addEventListener("click", () => {
+      historyVisibleLimit += 15;
+      renderRecentSticksList();
+    });
+  }
   dom.shareCloudBackupBtn.addEventListener("click", handleShareCloudBackup);
   dom.copyRecoveryCodeBtn.addEventListener("click", handleCopyRecoveryCode);
   dom.restoreFromCodeBtn.addEventListener("click", handleRestoreFromCode);

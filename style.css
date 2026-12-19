@@ -1,3 +1,49 @@
+/* --- Self-Hosted Variable Typography (100% Offline, Zero Third-Party Requests) --- */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("assets/fonts/inter-cyrillic-ext.woff2") format("woff2");
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("assets/fonts/inter-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("assets/fonts/inter-greek.woff2") format("woff2");
+  unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("assets/fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 600 800;
+  font-display: swap;
+  src: url("assets/fonts/outfit-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   --bg-canvas: #000000;
   --bg-oled: #000000;
@@ -1458,12 +1504,16 @@ body.is-bg-paused .lungs-breathe-wrap {
 }
 
 .heatmap-labels.is-dense-24 > span {
-  font-size: 8.5px;
-  letter-spacing: -0.03em;
+  font-size: var(--text-sm);
+  letter-spacing: -0.02em;
+}
+
+.heatmap-labels.is-dense-24 > span:not(:nth-child(3n + 1)) {
+  visibility: hidden;
 }
 
 .heatmap-labels.is-dense-12 > span {
-  font-size: 10px;
+  font-size: var(--text-sm);
   letter-spacing: -0.02em;
 }
 
@@ -1872,7 +1922,7 @@ dialog::backdrop {
 }
 
 .recent-stick-badge {
-  font-size: 11px;
+  font-size: var(--text-sm);
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
@@ -1923,16 +1973,22 @@ dialog::backdrop {
 
 .recent-stick-edit-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
 
-.recent-stick-edit-row .history-dt-input {
-  height: 36px;
+.recent-stick-edit-row .history-dt-input,
+.recent-stick-edit-row .history-trig-select {
+  height: 38px;
   padding: 0 10px;
   font-size: var(--text-sm);
-  flex: 1;
+  flex: 1 1 148px;
   min-width: 0;
+}
+
+.recent-stick-edit-row .history-trig-select {
+  padding-right: 28px;
 }
 
 .setting-row {
@@ -2154,44 +2210,46 @@ dialog::backdrop {
   font-size: var(--text-sm);
 }
 
-/* --- Centered Trigger Selection Modal --- */
-.trigger-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  background: rgba(0, 0, 0, 0.85);
+/* --- 90s Craving Wave Timer inside Stop-Valve Shield --- */
+.wave-timer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0 14px;
+  margin-bottom: 14px;
+  border-top: 1px solid var(--border-divider);
+  border-bottom: 1px solid var(--border-divider);
+  text-align: left;
+}
+
+.wave-timer-top {
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 18px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.trigger-modal-backdrop.is-visible {
-  opacity: 1;
-  pointer-events: auto;
+.wave-urge-count {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--emerald-text);
 }
 
-.trigger-modal-card {
-  width: min(444px, 100%);
-  background: var(--bg-chassis);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-modal);
+.wave-timer-clock {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 800;
+  color: var(--cyan-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Native Top-Layer Trigger Selection Dialog --- */
+.trigger-dialog[open] {
+  width: min(444px, calc(100vw - 24px));
   padding: 22px 18px 18px;
-  box-shadow:
-    var(--rim-specular),
-    0 28px 64px rgba(0, 0, 0, 0.95);
   display: flex;
   flex-direction: column;
   gap: 16px;
-  transform: scale(0.95) translateY(8px);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.trigger-modal-backdrop.is-visible .trigger-modal-card {
-  transform: scale(1) translateY(0);
 }
 
 .trigger-modal-head {
@@ -2461,11 +2519,12 @@ dialog::backdrop {
   }
 
   .heatmap-labels.is-dense-24 > span {
-    font-size: 11px;
+    font-size: var(--text-sm);
+    visibility: visible;
   }
 
   .heatmap-labels.is-dense-12 > span {
-    font-size: 12px;
+    font-size: var(--text-sm);
   }
 }
 
