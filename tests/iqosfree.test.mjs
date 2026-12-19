@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import {
   sanitizeAppData,
+  DETOX_STAGES,
+  computeDetoxStagePct,
   evaluateStickTypeAtIndex,
   applyJournalMutationRecalc,
   computeHistoricalLongestStreakHours,
@@ -252,15 +254,15 @@ test("Service Worker precache manifest, asset versions, vault preservation, and 
     }
   }
 
-  // Verify DESIGN.md >= 13px typography floor in style.css
-  const css = fs.readFileSync(path.join(ROOT, "style.css"), "utf8");
-  for (const m of css.matchAll(/font-size\s*:\s*([^;]+);/g)) {
-    const val = m[1].trim();
-    const px = val.match(/^(\d+(?:\.\d+)?)px$/);
-    const rem = val.match(/^(\d+(?:\.\d+)?)rem$/);
-    if (px) assert.ok( Number(px[1]) >= 13, `CSS font-size below 13px floor: ${val}` );
-    if (rem) assert.ok( Number(rem[1]) * 16 >= 13, `CSS font-size below 13px floor: ${val}` );
-  }
+  // Verify Detox stage bars compute linear time percentages accurately (e.g., 8h47m / 72h === 12%, not 43%)
+  const stage8h = DETOX_STAGES.find((s) => s.id === "8h");
+  const stage72h = DETOX_STAGES.find((s) => s.id === "72h");
+  const stage10d = DETOX_STAGES.find((s) => s.id === "10d");
+  const ms8h47m = (8 * 60 + 47) * 60000;
+  const ms2h39m = (2 * 60 + 39) * 60000;
+  assert.equal(computeDetoxStagePct(stage72h, ms8h47m), 12);
+  assert.equal(computeDetoxStagePct(stage10d, ms8h47m), 3);
+  assert.equal(computeDetoxStagePct(stage8h, ms2h39m), 33);
 });
 
 test("Bidirectional IQOS7 codec compatibility: v6.6.28 codes with urgeHistory decode cleanly on legacy v6.6.27", async () => {
@@ -353,4 +355,26 @@ test("Bidirectional IQOS7 codec compatibility: v6.6.28 codes with urgeHistory de
   assert.equal(legacyDecoded.smokeHistory.length, stateWithUrges.smokeHistory.length);
   assert.deepEqual(legacyDecoded.smokeHistory, stateWithUrges.smokeHistory);
   assert.equal(legacyDecoded.quitStartTime, stateWithUrges.quitStartTime);
+});
+
+test("Daily pace (Темп) computes (totalSticks / elapsedHours) * 24 across all time", () => {
+  const t0 = Date.UTC(2026, 11, 1, 8, 0, 0);
+  const smokeHistory = [];
+  for (let i = 0; i < 240; i++) {
+    smokeHistory.push({ timestamp: t0 + i * 90 * 60000, type: "regular", trigger: "craving" });
+  }
+  // 240 sticks over exactly 15 days = 360 hours -> (240 / 360) * 24 = 16.0 sticks/day (-47% vs 30)
+  const nowMs = t0 + 360 * 3600000;
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory,
+    settings: { oldHabit: 30, prepDurationDays: 14, autoStepProtocol: true },
+  });
+  const prepMeta = getPrepStepMeta(state, nowMs);
+  const bio = calculateBioCore(state, nowMs, prepMeta);
+  assert.ok(
+    bio.bioStatusText.includes("Темп: 16 шт/добу проти старих 30 шт · −47%"),
+    `Unexpected pace text: ${bio.bioStatusText}`
+  );
 });

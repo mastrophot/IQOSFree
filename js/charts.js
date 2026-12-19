@@ -687,22 +687,16 @@ function paintChart() {
     const x2 = x1 + slotW;
     const centerX = x1 + slotW / 2;
 
-    const showXLabel =
-      !isHourly ||
-      isWide ||
-      hoverIndex === i ||
-      (i % 3 === 0 && (hoverIndex === null || Math.abs(hoverIndex - i) > 1));
-
-    if (showXLabel) {
-      const xTickFont = isHourly ? (isWide ? 11 : 11) : axisFontSize;
-      ctx.fillStyle = hoverIndex === i ? "#f4f5f7" : "#848e9e";
-      ctx.font =
-        hoverIndex === i
-          ? `700 ${xTickFont}px Inter, system-ui, sans-serif`
-          : `500 ${xTickFont}px Inter, system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.fillText(labels[i], centerX, padTop + plotH + (isWide ? 18 : 14));
-    }
+    const xTickFont = isHourly
+      ? Math.min(isWide ? 11 : 8.5, Math.max(7.2, slotW * 0.66))
+      : axisFontSize;
+    ctx.fillStyle = hoverIndex === i ? "#f4f5f7" : "#848e9e";
+    ctx.font =
+      hoverIndex === i
+        ? `700 ${xTickFont}px Inter, system-ui, sans-serif`
+        : `500 ${xTickFont}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.fillText(labels[i], centerX, padTop + plotH + (isWide ? 18 : 13));
 
     const slotLimit =
       Array.isArray(limitValues) && limitValues[i] != null ? limitValues[i] : limitValue;

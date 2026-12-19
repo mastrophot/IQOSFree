@@ -1504,16 +1504,12 @@ body.is-bg-paused .lungs-breathe-wrap {
 }
 
 .heatmap-labels.is-dense-24 > span {
-  font-size: var(--text-sm);
-  letter-spacing: -0.02em;
-}
-
-.heatmap-labels.is-dense-24 > span:not(:nth-child(3n + 1)) {
-  visibility: hidden;
+  font-size: 8.5px;
+  letter-spacing: -0.03em;
 }
 
 .heatmap-labels.is-dense-12 > span {
-  font-size: var(--text-sm);
+  font-size: 10px;
   letter-spacing: -0.02em;
 }
 

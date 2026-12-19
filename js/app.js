@@ -14,7 +14,7 @@ import {
   getWorldClockMeta,
   syncWorldClock,
 } from "./utils.js?v=26";
-import { renderSmokeChart } from "./charts.js?v=50";
+import { renderSmokeChart } from "./charts.js?v=51";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -95,11 +95,6 @@ export const DETOX_STAGES = [
 export function computeDetoxStagePct(stage, cleanMs) {
   if (!cleanMs || cleanMs <= 0) return 0;
   if (cleanMs >= stage.ms) return 100;
-  if (stage.kinetics === "exp" && stage.halfLifeMs > 0) {
-    const clearedNow = 1 - Math.pow(0.5, cleanMs / stage.halfLifeMs);
-    const clearedAtTarget = 1 - Math.pow(0.5, stage.ms / stage.halfLifeMs);
-    return Math.min(99, Math.max(0, Math.floor((clearedNow / clearedAtTarget) * 100)));
-  }
   return Math.min(99, Math.max(0, Math.floor((cleanMs / stage.ms) * 100)));
 }
 
@@ -840,31 +835,14 @@ export function calculateBioCore(state, now, prepMeta) {
 
     const anchorTs = state.smokeHistory[0].timestamp;
     const elapsedMs = Math.max(0, now - anchorTs);
-    const elapsedDays = elapsedMs / 86400000;
+    const elapsedHours = elapsedMs / 3600000;
+    const totalSticks = state.smokeHistory.length;
 
     let dailyRate = null;
-    if (elapsedDays >= 1) {
-      const windowMs = Math.min(elapsedMs, 3 * 86400000);
-      const windowStart = now - windowMs;
-      let countInWindow = 0;
-      for (let i = state.smokeHistory.length - 1; i >= 0; i--) {
-        const ts = state.smokeHistory[i].timestamp;
-        if (ts > windowStart) countInWindow++;
-        else break;
-      }
-      dailyRate = countInWindow / (windowMs / 86400000);
-    } else if (state.smokeHistory.length >= 2) {
-      const planIv = (prepMeta && prepMeta.intervalMinutes) || 60;
-      const { wakeShiftMs } = getSleepThresholdsMs(planIv);
-      const gaps = [];
-      for (let i = 1; i < state.smokeHistory.length; i++) {
-        const g = state.smokeHistory[i].timestamp - state.smokeHistory[i - 1].timestamp;
-        if (g > 0 && g < wakeShiftMs) gaps.push(g / 60000);
-      }
-      if (gaps.length > 0) {
-        const avgGap = gaps.reduce((a, b) => a + b, 0) / gaps.length;
-        dailyRate = wakingMin / avgGap;
-      }
+    if (totalSticks >= 2 || elapsedHours >= 1) {
+      const safeHours = Math.max(1, elapsedHours);
+      const sticksPerHour = totalSticks / safeHours;
+      dailyRate = sticksPerHour * 24;
     }
 
     if (dailyRate === null) {
@@ -1288,7 +1266,8 @@ function computeDetoxEtaText(item, cleanOrigin, cleanMs, now) {
   }
   if (item.kinetics === "exp" && item.halfLifeMs > 0) {
     const clearedPct = ((1 - Math.pow(0.5, cleanMs / item.halfLifeMs)) * 100).toFixed(1);
-    return `${item.chemLabel} ${clearedPct}% · рубіж ${formatExactTargetDateUk(targetTs, now)}`;
+    const leftMin = Math.max(1, Math.ceil((targetTs - now) / 60000));
+    return `${item.chemLabel} ${clearedPct}% · рубіж ${formatExactTargetDateUk(targetTs, now)} (ще ${formatMinutesToReadable(leftMin)})`;
   }
   const leftMin = Math.max(1, Math.ceil((targetTs - now) / 60000));
   return `Завершення вікна ${formatExactTargetDateUk(targetTs, now)} · ще ${formatMinutesToReadable(leftMin)}`;
@@ -1839,9 +1818,20 @@ function renderInsightsAndTriggers(now, shiftInfo) {
       displayItems.push({ key: "other", label: "Інші причини", count: restCount });
     }
 
+    const exactPcts = displayItems.map((entry) => (entry.count / triggerTotal) * 100);
+    const roundedPcts = exactPcts.map((p) => Math.floor(p));
+    let remainderBudget = 100 - roundedPcts.reduce((a, b) => a + b, 0);
+    const orderByRem = exactPcts
+      .map((p, idx) => ({ idx, rem: p - Math.floor(p) }))
+      .sort((a, b) => b.rem - a.rem);
+    for (let r = 0; r < remainderBudget && r < orderByRem.length; r++) {
+      roundedPcts[orderByRem[r].idx]++;
+    }
+
     const frag = document.createDocumentFragment();
-    for (const entry of displayItems) {
-      const pct = Math.round((entry.count / triggerTotal) * 100);
+    for (let dIdx = 0; dIdx < displayItems.length; dIdx++) {
+      const entry = displayItems[dIdx];
+      const pct = roundedPcts[dIdx];
       const barWidth = Math.max(4, pct);
       let toneClass = "is-routine";
       if (entry.key === "craving") {
@@ -2439,7 +2429,7 @@ function syncVaultStandaloneUI() {
   }
 }
 
-const APP_BUILD_VERSION = "v6.6.28";
+const APP_BUILD_VERSION = "v6.6.29";
 
 function updateVaultSyncMetaUI() {
   if (!dom.vaultSyncMeta) return;
