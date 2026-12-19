@@ -626,8 +626,34 @@ function paintChart() {
 
   const isWide = width >= 520;
   const axisFontSize = isWide ? 12.5 : 11.5;
-  const padLeft = mode === "money" || mode === "intervals" ? (isWide ? 52 : 44) : (isWide ? 38 : 32);
-  const padRight = isWide ? 14 : 10;
+  ctx.font = `500 ${axisFontSize}px Inter, system-ui, sans-serif`;
+  ctx.textBaseline = "middle";
+
+  const formatYTick = (val) => {
+    if (mode === "money") {
+      if (val >= 100) return `${Math.round(val)}`;
+      if (val === 0) return "0";
+      if (yMax <= 4) return `${Number(val.toFixed(2))}`;
+      return `${Number(val.toFixed(val % 1 === 0 ? 0 : 1))}`;
+    }
+    if (mode === "intervals") {
+      return `${Math.round(val)}хв`;
+    }
+    return `${Math.round(val)}`;
+  };
+
+  const tickLabels = [];
+  let maxTickW = 0;
+  for (let s = 0; s <= steps; s++) {
+    const lbl = formatYTick(yMax * (1 - s / steps));
+    tickLabels.push(lbl);
+    const w = ctx.measureText(lbl).width;
+    if (w > maxTickW) maxTickW = w;
+  }
+
+  const labelGap = isWide ? 8 : 5;
+  const padLeft = Math.max(isWide ? 24 : 18, Math.ceil(maxTickW) + labelGap + 2);
+  const padRight = isWide ? 4 : 2;
   const statsCard = activeCanvas.closest("#statisticsSection");
   if (statsCard) {
     statsCard.style.setProperty("--chart-pad-left", `${padLeft}px`);
@@ -638,12 +664,8 @@ function paintChart() {
   const plotW = Math.max(40, width - padLeft - padRight);
   const plotH = Math.max(40, height - padTop - padBottom);
 
-  ctx.font = `500 ${axisFontSize}px Inter, system-ui, sans-serif`;
-  ctx.textBaseline = "middle";
-
   for (let s = 0; s <= steps; s++) {
     const ratio = s / steps;
-    const val = yMax * (1 - ratio);
     const y = padTop + ratio * plotH;
 
     ctx.strokeStyle = "rgba(255, 255, 255, 0.065)";
@@ -655,16 +677,7 @@ function paintChart() {
 
     ctx.fillStyle = "#848e9e";
     ctx.textAlign = "right";
-    let tickLabel = `${Math.round(val)}`;
-    if (mode === "money") {
-      if (val >= 100) tickLabel = `${Math.round(val)}`;
-      else if (val === 0) tickLabel = "0";
-      else if (yMax <= 4) tickLabel = `${Number(val.toFixed(2))}`;
-      else tickLabel = `${Number(val.toFixed(val % 1 === 0 ? 0 : 1))}`;
-    } else if (mode === "intervals") {
-      tickLabel = `${Math.round(val)}хв`;
-    }
-    ctx.fillText(tickLabel, padLeft - (isWide ? 8 : 5), y);
+    ctx.fillText(tickLabels[s], padLeft - labelGap, y);
   }
 
   const count = labels.length;
@@ -689,7 +702,7 @@ function paintChart() {
     const centerX = x1 + slotW / 2;
 
     const xTickFont = isHourly
-      ? Math.min(isWide ? 11 : 8.5, Math.max(7.2, slotW * 0.66))
+      ? Math.min(isWide ? 11 : 9, Math.max(7.2, slotW * 0.64))
       : axisFontSize;
     ctx.fillStyle = hoverIndex === i ? "#f4f5f7" : "#848e9e";
     ctx.font =

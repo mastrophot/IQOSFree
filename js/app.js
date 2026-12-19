@@ -15,7 +15,7 @@ import {
   getWorldClockMeta,
   syncWorldClock,
 } from "./utils.js?v=27";
-import { renderSmokeChart } from "./charts.js?v=52";
+import { renderSmokeChart } from "./charts.js?v=53";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -2443,7 +2443,7 @@ function syncVaultStandaloneUI() {
   }
 }
 
-const APP_BUILD_VERSION = "v6.6.30";
+const APP_BUILD_VERSION = "v6.6.31";
 
 function updateVaultSyncMetaUI() {
   if (!dom.vaultSyncMeta) return;
