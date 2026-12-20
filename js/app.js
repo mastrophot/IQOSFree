@@ -140,7 +140,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
     const curTs = smokeHistory[i].timestamp;
     const gap = curTs - prevTs;
 
-    if (gap >= wakeShiftMs || curTs - currentShiftStartTs > 20 * 3600000) {
+    if (gap >= wakeShiftMs) {
       currentShiftStartTs = curTs;
       rawSessions.push({ startTs: curTs, endTs: curTs, sticks: [smokeHistory[i]] });
     } else {
@@ -2443,7 +2443,7 @@ function syncVaultStandaloneUI() {
   }
 }
 
-const APP_BUILD_VERSION = "v6.6.31";
+const APP_BUILD_VERSION = "v6.6.32";
 
 function updateVaultSyncMetaUI() {
   if (!dom.vaultSyncMeta) return;

@@ -499,3 +499,26 @@ test("4h wake-shift threshold ignores 3h40m daytime pause but preserves 4h+ biph
   assert.equal(meta.shiftInfo.smokedInCurrentShift, 1);
   assert.equal(meta.prepDay, 2);
 });
+
+test("Sleepless 24h+ marathon never splits into a fake new session without real 4h+ sleep", () => {
+  const t0 = Date.UTC(2026, 11, 19, 12, 0, 0);
+  const smokeHistory = [];
+  // 25 sticks every 60 min across 24 hours without sleeping (no gap >= 240m)
+  for (let i = 0; i < 25; i++) {
+    smokeHistory.push({
+      timestamp: t0 + i * 60 * 60000,
+      type: "regular",
+      trigger: "habit",
+    });
+  }
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory,
+    settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
+  });
+
+  const meta = getPrepStepMeta(state, t0 + 24.5 * 3600000);
+  assert.equal(meta.shiftInfo.sessions.length, 1);
+  assert.equal(meta.shiftInfo.smokedInCurrentShift, 25);
+});
