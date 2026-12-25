@@ -425,6 +425,62 @@ body[data-aura="sleep"] .crown-aura::before {
   color: var(--text-muted);
 }
 
+@media (max-width: 520px) {
+  .step-guide-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .step-guide-actions {
+    justify-content: flex-start;
+  }
+}
+
+.step-guide-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.step-freeze-btn {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.12s ease;
+}
+
+.step-freeze-btn:hover {
+  background: var(--bg-control-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.step-freeze-btn.is-frozen {
+  background: var(--cyan-soft);
+  border-color: var(--cyan-border);
+  color: var(--cyan-text);
+}
+
+.step-freeze-btn.is-grace {
+  background: var(--amber-soft);
+  border-color: var(--amber-border);
+  color: var(--amber-text);
+}
+
 .step-cta-btn {
   flex-shrink: 0;
   padding: 8px 13px;
@@ -667,6 +723,50 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 .meta-pill.hp-bad {
   color: var(--crimson-text);
+}
+
+/* Adaptive Red Zone & Automatic Morning Wake Strips */
+.context-alert-strip {
+  margin-top: 10px;
+  padding: 8px 13px;
+  border-radius: 13px;
+  font-size: var(--text-sm);
+  line-height: 1.38;
+  text-align: center;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-alert-strip.is-red-zone {
+  background: var(--crimson-soft);
+  border: 1px solid var(--crimson-border);
+  color: var(--crimson-text);
+  font-weight: 600;
+}
+
+.context-alert-strip.is-wake-buffer {
+  background: var(--cyan-soft);
+  border: 1px solid var(--cyan-border);
+  color: var(--cyan-text);
+}
+
+.context-alert-strip.is-wake-buffer.is-achieved {
+  background: var(--emerald-soft);
+  border-color: var(--emerald-border);
+  color: var(--emerald-text);
+}
+
+.wake-strip-primary {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.wake-strip-secondary {
+  font-weight: 600;
 }
 
 /* Monumental Biometric Timer Readout */
@@ -1362,6 +1462,177 @@ body.is-bg-paused .lungs-breathe-wrap {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
+}
+
+.insights-block-head-center {
+  align-items: center;
+}
+
+.heatpaq-summary-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.heatpaq-score-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.heatpaq-score-main {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 800;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.heatpaq-score-band {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.heatpaq-score-band.band-low {
+  color: var(--emerald-text);
+}
+
+.heatpaq-score-band.band-mid {
+  color: var(--cyan-text);
+}
+
+.heatpaq-score-band.band-elevated {
+  color: var(--amber-text);
+}
+
+.heatpaq-score-band.band-high {
+  color: var(--crimson-text);
+}
+
+.heatpaq-profile-note {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.quit-science-note {
+  font-size: var(--text-sm);
+  line-height: 1.44;
+  color: var(--text-muted);
+  text-align: left;
+  padding: 11px 0 14px;
+  margin-bottom: 14px;
+  border-top: 1px solid var(--border-divider);
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.heatpaq-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 10px;
+}
+
+.heatpaq-lead {
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.heatpaq-questions-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.heatpaq-q-item {
+  padding: 12px 0;
+  border-top: 1px solid var(--border-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.heatpaq-q-text {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.heatpaq-scale-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.heatpaq-opt-btn {
+  height: 38px;
+  border-radius: 10px;
+  background: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.heatpaq-opt-btn:hover {
+  background: var(--bg-control-hover);
+  color: var(--text-primary);
+}
+
+.heatpaq-opt-btn.active {
+  background: var(--cyan-soft);
+  border-color: var(--cyan-border);
+  color: var(--cyan-text);
+}
+
+.heatpaq-live-footer {
+  position: sticky;
+  bottom: -22px;
+  margin: 0 -20px -22px;
+  padding: 12px 20px 18px;
+  background: var(--bg-chassis);
+  border-top: 1px solid var(--border-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 6;
+}
+
+.heatpaq-live-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.heatpaq-progress-text {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.heatpaq-live-score {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 800;
+  color: var(--cyan-text);
+}
+
+.heatpaq-history-wrap {
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .insights-subhead {

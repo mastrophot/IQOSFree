@@ -27,8 +27,8 @@
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
     <link rel="manifest" href="manifest.json?v=5" />
 
-    <link rel="stylesheet" href="style.css?v=48" />
-    <script type="module" src="js/app.js?v=78"></script>
+    <link rel="stylesheet" href="style.css?v=50" />
+    <script type="module" src="js/app.js?v=80"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -80,17 +80,27 @@
               <span id="stepTitleText" class="step-guide-title">Крок 1 · План розширення пауз</span>
               <span id="stepSubText" class="step-guide-sub hidden"></span>
             </div>
-            <button
-              type="button"
-              id="launchQuitCta"
-              class="step-cta-btn"
-              title="Достроково завершити курс пауз і перейти на повну відмову"
-            >
-              Кинути зовсім
-            </button>
-            <button type="button" id="switchPhaseLinkBtn" class="step-link-btn hidden" title="Повернути режим таймера пауз">
-              На таймер
-            </button>
+            <div class="step-guide-actions">
+              <button
+                type="button"
+                id="stepFreezeToggleBtn"
+                class="step-freeze-btn hidden"
+                title="Застрахувати поточну паузу від відкату вниз"
+              >
+                Заморозити
+              </button>
+              <button
+                type="button"
+                id="launchQuitCta"
+                class="step-cta-btn"
+                title="Достроково завершити курс пауз і перейти на повну відмову"
+              >
+                Кинути зовсім
+              </button>
+              <button type="button" id="switchPhaseLinkBtn" class="step-link-btn hidden" title="Повернути режим таймера пауз">
+                На таймер
+              </button>
+            </div>
           </div>
 
           <!-- Pure OLED Botanical Lungs Stage -->
@@ -123,6 +133,15 @@
 
             <div class="tree-badges">
               <span id="healthValue" class="meta-pill hp-neutral">Стара норма: 20 шт/добу · Чекаємо 1-й стік</span>
+            </div>
+
+            <div id="redZoneBanner" class="context-alert-strip is-red-zone hidden" role="status" aria-live="polite">
+              <span id="redZoneText">Червона зона зривів · Приберіть кейс подалі від рук</span>
+            </div>
+
+            <div id="wakeMorningBanner" class="context-alert-strip is-wake-buffer hidden" role="status" aria-live="polite">
+              <span id="wakeSleepSummary" class="wake-strip-primary"></span>
+              <span id="wakeHoldSummary" class="wake-strip-secondary"></span>
             </div>
 
             <div class="timer-readout">
@@ -371,6 +390,16 @@
                 <span class="trigger-stat-empty">З'явиться після записів</span>
               </div>
             </div>
+
+            <div id="heatpaqInsightBlock" class="insights-section-block">
+              <div class="insights-block-head insights-block-head-center">
+                <span class="insights-subhead">Індекс залежності HeaTPAQ</span>
+                <button type="button" id="openHeatpaqBtn" class="stats-log-btn">Пройти тест</button>
+              </div>
+              <div id="heatpaqSummaryBox" class="heatpaq-summary-box">
+                <span class="trigger-stat-empty">Клінічна шкала для IQOS/HTP (2025) · 13 питань на 30 секунд</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -461,6 +490,9 @@
       <h3 id="quitLaunchTitle" class="modal-title">Кинути курити вже зараз?</h3>
       <p id="quitLaunchDesc" class="confirm-desc">
         Ця дія вимкне режим таймера пауз і запустить фінальний Крок 2: повну відмову без стіків та нормалізацію рецепторів мозку (вікно 6–12 тижнів).
+      </p>
+      <p class="quit-science-note">
+        За даними ВООЗ (2025) та Tob Induc Dis (2026, N=8000): не перебивайте тягу звичайними сигаретами, вейпом чи паучами — змішування підвищує ризик важкої залежності у 5.4 раза. Якщо фізична абстиненція перших 72 год зриває спробу, доказовою безнікотиновою підтримкою є курс цитизину або варенікліну за порадою лікаря (Tob Control 2026).
       </p>
       <div class="stack-actions">
         <button type="button" id="quitKeepStreakBtn" class="btn-primary-save hidden">
@@ -556,7 +588,7 @@
               Відновити
             </button>
           </div>
-          <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.33 · Перевірка часу UTC…</p>
+          <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.34 · Перевірка часу UTC…</p>
         </div>
 
         <div class="widget-option-card">
@@ -735,6 +767,42 @@
         <button type="button" id="resetDataButton" class="btn-danger-outline">
           Скинути всю історію з пристрою
         </button>
+      </div>
+    </dialog>
+
+    <!-- Native Confirmation Modal -->
+    <dialog id="heatpaqModal" class="modal-sheet modal-sheet-sticky" aria-labelledby="heatpaqModalTitle">
+      <div class="modal-head">
+        <h2 id="heatpaqModalTitle" class="modal-title">Індекс залежності HeaTPAQ</h2>
+        <button type="button" id="closeHeatpaqModalBtn" class="icon-btn" aria-label="Закрити тест">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="heatpaq-modal-body">
+        <p class="heatpaq-lead">
+          Клінічний опитувальник залежності від систем нагрівання тютюну (Fekih-Romdhane et al., 2025, N=754; середній бал курців IQOS — 24 із 52). Оцініть кожне твердження від <strong>0</strong> (зовсім ні) до <strong>4</strong> (точно про мене):
+        </p>
+
+        <div id="heatpaqQuestionsList" class="heatpaq-questions-list"></div>
+
+        <div class="heatpaq-live-footer">
+          <div class="heatpaq-live-meta">
+            <span id="heatpaqProgressText" class="heatpaq-progress-text">Відповідей: 0 із 13</span>
+            <strong id="heatpaqLiveScoreText" class="heatpaq-live-score">Сума: 0 / 52</strong>
+          </div>
+          <button type="button" id="saveHeatpaqBtn" class="btn-primary-save btn-no-margin" disabled>
+            Зберегти замір
+          </button>
+        </div>
+
+        <div id="heatpaqHistoryWrap" class="heatpaq-history-wrap hidden">
+          <span class="maintenance-title">Історія замірів</span>
+          <div id="heatpaqHistoryList" class="recent-sticks-list"></div>
+        </div>
       </div>
     </dialog>
 

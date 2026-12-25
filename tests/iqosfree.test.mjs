@@ -7,11 +7,19 @@ import { fileURLToPath } from "node:url";
 import {
   sanitizeAppData,
   DETOX_STAGES,
+  HEATPAQ_ITEMS,
+  analyzeHeatpaqProfile,
   computeDetoxStagePct,
   evaluateStickTypeAtIndex,
   applyJournalMutationRecalc,
   computeHistoricalLongestStreakHours,
   evaluateAdaptiveStepProgression,
+  computeAdaptiveRedZone,
+  findCircularPeakThreeHourWindow,
+  formatCircularThreeHourWindow,
+  syncWakeOpenTracker,
+  consumeWakeDelayOnStick,
+  NIGHT_PEEK_RESET_MS,
   calculateBioCore,
   calculateHonestFinances,
   getPrepStepMeta,
@@ -614,4 +622,174 @@ test("Week chart buckets by true calendar day across midnight, splits Prep Money
   assert.deepEqual(sixMonth.activeSlotFlags, [false, false, false, false, false, true]);
   assert.equal(formatAxisMoneyTick(4.5, 6, "USD"), "$4.5");
   assert.equal(formatAxisMoneyTick(150, 200, "UAH"), "150₴");
+});
+
+test("Step Freeze blocks downward rollback while allowing >=60% step growth, and Unfreeze arms a 1-shift Grace Day before -1 rollback", () => {
+  const t0 = Date.UTC(2026, 11, 1, 8, 0, 0);
+  const mkSession = (dayIdx, pass) => {
+    const base = t0 + dayIdx * 86400000;
+    const gap = pass ? 75 : 20;
+    return [
+      { timestamp: base, type: "regular", trigger: "wake" },
+      { timestamp: base + gap * 60000, type: pass ? "regular" : "emergency", trigger: "habit" },
+      { timestamp: base + 2 * gap * 60000, type: pass ? "regular" : "emergency", trigger: "habit" },
+    ];
+  };
+
+  // Day 0 & Day 1 pass -> user reaches Step 3 (advancedSteps = 2)
+  const smokeHistory = [...mkSession(0, true), ...mkSession(1, true)];
+  const freezeTs = t0 + 2 * 86400000 - 1800000; // Froze before Day 2
+  const stepControlEvents = [{ timestamp: freezeTs, action: "freeze" }];
+
+  // Day 2, Day 3, Day 4, Day 5 all fail (<60%) while frozen -> NO rollback, stays on Step 3!
+  smokeHistory.push(
+    ...mkSession(2, false),
+    ...mkSession(3, false),
+    ...mkSession(4, false),
+    ...mkSession(5, false)
+  );
+  let state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory,
+    stepControlEvents,
+    settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
+  });
+  let meta = getPrepStepMeta(state, t0 + 5 * 86400000 + 7 * 3600000);
+  assert.equal(meta.prepDay, 3, "Frozen pause must never roll back even after 4 failed shifts");
+  assert.equal(meta.isFrozenNow, true);
+
+  // Day 6 passes (>=60%) while STILL frozen -> advances up to Step 4 once Day 6 shift finishes (>=4h sleep)!
+  smokeHistory.push(...mkSession(6, true));
+  state = sanitizeAppData({ ...state, smokeHistory });
+  meta = getPrepStepMeta(state, t0 + 6 * 86400000 + 7 * 3600000);
+  assert.equal(meta.prepDay, 4, "Frozen pause must still advance when a shift achieves >=60%");
+
+  // User clicks Unfreeze mid-shift during Day 7 (which is a bad <60% day):
+  // Day 7 itself must NOT drop the pause, and Day 8 must open as Grace Shift ("День-шанс") STILL on Step 4!
+  const day7Sticks = mkSession(7, false);
+  const unfreezeMidDay7 = day7Sticks[1].timestamp + 5 * 60000;
+  smokeHistory.push(...day7Sticks);
+  stepControlEvents.push({ timestamp: unfreezeMidDay7, action: "unfreeze" });
+
+  state = sanitizeAppData({ ...state, smokeHistory, stepControlEvents });
+  // Morning of Day 8 before 1st stick (wake-up state): must be Step 4 + isGraceShiftNow === true!
+  const day8Morning = t0 + 8 * 86400000 - 600000;
+  meta = getPrepStepMeta(state, day8Morning);
+  assert.equal(meta.prepDay, 4, "Next shift after unfreeze must keep the exact same step/interval");
+  assert.equal(meta.isGraceShiftNow, true);
+  assert.ok(meta.stepTitle.includes("День-шанс"));
+
+  // Branch A: Day 8 (Grace Shift) FAILS (<60%) -> Day 9 smoothly drops -1 step to Step 3!
+  const failGraceState = sanitizeAppData({
+    ...state,
+    smokeHistory: [...smokeHistory, ...mkSession(8, false)],
+  });
+  const day9AfterFail = getPrepStepMeta(failGraceState, t0 + 9 * 86400000);
+  assert.equal(day9AfterFail.prepDay, 3, "Failing the Grace Shift must step down -1 on the following shift");
+  assert.equal(day9AfterFail.isRollbackToday, true);
+
+  // Branch B: Day 8 (Grace Shift) PASSES (>=60%) -> Day 9 advances +1 step to Step 5!
+  const passGraceState = sanitizeAppData({
+    ...state,
+    smokeHistory: [...smokeHistory, ...mkSession(8, true)],
+  });
+  const day9AfterPass = getPrepStepMeta(passGraceState, t0 + 9 * 86400000);
+  assert.equal(day9AfterPass.prepDay, 5, "Passing the Grace Shift must advance to Step 5 with zero drop");
+});
+
+test("Wake-on-open tracker automatically resets 04:30 night peek after 60m closed-screen silence and records real morning buffer", () => {
+  const lastEveningStick = Date.UTC(2026, 11, 24, 23, 0, 0);
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [{ timestamp: lastEveningStick, type: "regular", trigger: "bed" }],
+    settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
+  });
+
+  // 04:30 UTC (5.5h later -> sleep detected): user peeks at Telegram & opens site, doesn't smoke, locks phone
+  const nightPeekTs = lastEveningStick + 5.5 * 3600000;
+  const metaAtPeek = getPrepStepMeta(state, nightPeekTs);
+  assert.equal(metaAtPeek.shiftInfo.willNextStickBeWakeUp, true);
+  syncWakeOpenTracker(state, metaAtPeek.shiftInfo, nightPeekTs, true);
+  assert.equal(state.wakeTracker.wakeOpenTs, nightPeekTs);
+
+  // User goes back to sleep for 3.5 hours (>= 60m NIGHT_PEEK_RESET_MS) and wakes up for real at 08:00 UTC
+  const realMorningOpenTs = nightPeekTs + 3.5 * 3600000;
+  assert.ok(realMorningOpenTs - nightPeekTs >= NIGHT_PEEK_RESET_MS);
+  const metaAtMorning = getPrepStepMeta(state, realMorningOpenTs);
+  const syncRes = syncWakeOpenTracker(state, metaAtMorning.shiftInfo, realMorningOpenTs, true);
+  assert.equal(syncRes.wasNightPeekReset, true);
+  assert.equal(state.wakeTracker.wakeOpenTs, realMorningOpenTs);
+  assert.equal(syncRes.holdMin, 0);
+
+  // User holds off 1st stick for 24 minutes after real morning wake-up (until 08:24 UTC), checking at 08:12
+  syncWakeOpenTracker(state, metaAtMorning.shiftInfo, realMorningOpenTs + 12 * 60000, true);
+  const firstMorningStickTs = realMorningOpenTs + 24 * 60000;
+  const recorded = consumeWakeDelayOnStick(state, lastEveningStick, firstMorningStickTs);
+  assert.equal(recorded.delayMin, 24, "Must record 24m real morning hold, not 234m from 04:30 night peek");
+  assert.equal(recorded.sleepMin, Math.round((firstMorningStickTs - lastEveningStick) / 60000));
+});
+
+test("Adaptive Red Zone detects cross-midnight slip clusters (23:00-02:00) and adapts when slip hours shift", () => {
+  const mkLocalTs = (dayOffset, hour) => new Date(2026, 11, 15 + dayOffset, hour, 15, 0).getTime();
+  const history = [
+    { timestamp: mkLocalTs(0, 23), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(1, 0), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(1, 1), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(2, 23), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(2, 0), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(2, 14), type: "emergency", trigger: "meal" },
+  ];
+
+  const atMidnight = new Date(2026, 11, 20, 0, 30, 0).getTime();
+  const rzNight = computeAdaptiveRedZone(history, atMidnight);
+  assert.equal(rzNight.hasZone, true);
+  assert.equal(rzNight.windowLabel, "23:00–02:00");
+  assert.equal(rzNight.isActiveNow, true);
+
+  const atNoon = new Date(2026, 11, 20, 12, 0, 0).getTime();
+  assert.equal(computeAdaptiveRedZone(history, atNoon).isActiveNow, false);
+
+  // Now simulate behavior shifting 20 days later to afternoon slips (13:00-16:00)
+  const shifted = [
+    ...history,
+    { timestamp: mkLocalTs(20, 13), type: "emergency", trigger: "meal" },
+    { timestamp: mkLocalTs(21, 14), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(22, 15), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(23, 13), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(24, 14), type: "emergency", trigger: "habit" },
+  ];
+  const futureAfternoon = new Date(2027, 0, 10, 14, 10, 0).getTime();
+  const rzShifted = computeAdaptiveRedZone(shifted, futureAfternoon);
+  assert.equal(rzShifted.windowLabel, "13:00–16:00");
+  assert.equal(rzShifted.isActiveNow, true);
+  assert.equal(formatCircularThreeHourWindow(21), "21:00–24:00");
+  assert.equal(findCircularPeakThreeHourWindow(new Array(24).fill(0)).maxSum, 0);
+});
+
+test("HeaTPAQ 13-item profile scoring and IQOS7 binary extension round-trip cleanly alongside freeze & wake extensions", async () => {
+  assert.equal(HEATPAQ_ITEMS.length, 13);
+  const maxAnswers = [4, 4, 2, 3, 3, 4, 4, 4, 4, 2, 3, 4, 4];
+  const prof = analyzeHeatpaqProfile(maxAnswers);
+  assert.equal(prof.score, 45);
+  assert.equal(prof.bandClass, "band-high");
+  assert.ok(prof.profileNote.includes("ритуал"));
+
+  const base = sanitizeAppData(buildThreeWeekPhoneFixture());
+  base.heatpaqHistory = [{ timestamp: Date.UTC(2026, 11, 25, 3, 0, 0), score: prof.score, answers: maxAnswers }];
+  base.stepControlEvents = [
+    { timestamp: Date.UTC(2026, 11, 20, 12, 0, 0), action: "freeze" },
+    { timestamp: Date.UTC(2026, 11, 23, 12, 0, 0), action: "unfreeze" },
+  ];
+  base.wakeDelayHistory = [{ timestamp: Date.UTC(2026, 11, 24, 9, 0, 0), sleepMin: 460, delayMin: 22 }];
+
+  const code = await encodeRecoveryString(base);
+  const restored = sanitizeAppData((await decodeRecoveryInput(code)).data);
+
+  assert.equal(restored.heatpaqHistory.length, 1);
+  assert.equal(restored.heatpaqHistory[0].score, 45);
+  assert.deepEqual(restored.heatpaqHistory[0].answers, maxAnswers);
+  assert.deepEqual(restored.stepControlEvents, base.stepControlEvents);
+  assert.deepEqual(restored.wakeDelayHistory, base.wakeDelayHistory);
 });

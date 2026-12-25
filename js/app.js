@@ -25,7 +25,7 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=26";
+} from "./storage.js?v=27";
 
 // --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
 // 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
@@ -42,6 +42,60 @@ const RECEPTOR_NORM_MS = RECEPTOR_NORM_DAYS * 86400000;
 const PLATEAU_ADHERENCE_MIN = 0.6;
 const SGR_TARGET_CEILING_MIN = 140;
 const ARC_CIRCUMFERENCE = 2 * Math.PI * 102;
+export const NIGHT_PEEK_RESET_MS = 60 * 60 * 1000;
+export const WAKE_BUFFER_TARGET_MIN = 20;
+const DIRECT_LOG_GRACE_MS = 2 * 60 * 1000;
+
+export const HEATPAQ_ITEMS = [
+  "Мені важко почати день без IQOS.",
+  "Відколи я почав користуватися IQOS, добова кількість стіків поступово зросла.",
+  "Без звичної дози IQOS мені стає фізично зле.",
+  "Без IQOS з'являється дискомфорт, пригніченість, важче спати або концентруватися.",
+  "Якщо утримуюсь від IQOS, стаю дратівливим і неспокійним.",
+  "Я курю IQOS, коли треба сісти за важливе завдання.",
+  "Через перекури IQOS я часто відкладаю або не роблю заплановані справи.",
+  "Мені здається, що я не зміг би нормально функціонувати без IQOS.",
+  "Мені було б важко кинути IQOS навіть попри напругу з близькими.",
+  "Важко стриматися від IQOS там, де курити заборонено.",
+  "Я б продовжував курити IQOS навіть при появі проблем зі здоров'ям.",
+  "Я курю IQOS навіть під час хвороби (застуда, температура), коли лежу в ліжку.",
+  "Я вже намагався кинути IQOS раніше, але зірвався.",
+];
+
+export function analyzeHeatpaqProfile(answers) {
+  const clean = Array.isArray(answers)
+    ? answers.slice(0, 13).map((v) => Math.max(0, Math.min(4, Math.round(Number(v) || 0))))
+    : [];
+  while (clean.length < 13) clean.push(0);
+  const score = clean.reduce((a, b) => a + b, 0);
+
+  let bandLabel = "Висока залежність";
+  let bandClass = "band-high";
+  if (score <= 12) {
+    bandLabel = "Низька прив'язка";
+    bandClass = "band-low";
+  } else if (score <= 24) {
+    bandLabel = "Помірна прив'язка";
+    bandClass = "band-mid";
+  } else if (score <= 36) {
+    bandLabel = "Підвищена залежність";
+    bandClass = "band-elevated";
+  }
+
+  const physAvg = (clean[2] + clean[3] + clean[4]) / 3;
+  const behavAvg = (clean[0] + clean[5] + clean[6] + clean[11]) / 4;
+
+  let profileNote = "Змішана фізична та ритуальна прив'язка · Медіана курців IQOS: 24/52";
+  if (score === 0) {
+    profileNote = "Нульова прив'язка до девайса · Медіана курців IQOS: 24/52";
+  } else if (behavAvg >= physAvg + 0.45) {
+    profileNote = "Домінує домашньо-робочий ритуал без гальм · Медіана курців IQOS: 24/52";
+  } else if (physAvg >= behavAvg + 0.45) {
+    profileNote = "Виражена фізична абстиненція без дози · Медіана курців IQOS: 24/52";
+  }
+
+  return { score, answers: clean, bandLabel, bandClass, profileNote };
+}
 
 export const DETOX_STAGES = [
   {
@@ -49,14 +103,14 @@ export const DETOX_STAGES = [
     ms: 30 * 60 * 1000,
     kinetics: "window",
     scienceNote:
-      "Після затяжок IQOS пульс і периферичний тиск пікують на 5–15 хв та повертаються до базового рівня за 25–30 хв (TID 2022, Atherosclerosis 2024).",
+      "За метааналізом 30 досліджень (Nicotine Tob Res 2025, PMID 39162577) стік IQOS дає такий самий пік Cmax і швидкість удару нікотину в кров Tmax, як звичайна сигарета. Пульс і тиск спадають за 25–30 хв.",
   },
   {
     id: "90m",
     ms: 90 * 60 * 1000,
     kinetics: "window",
     scienceNote:
-      "За кросовер-РКД IQOS на людях жорсткість артерій (PWV) і спазм ендотелію тримаються 60–90 хв. Коротші паузи не дають судинам розслабитись (Atherosclerosis 2024, Medicines 2022).",
+      "Консенсус кардіологів Європи (Eur Heart J 2025, PMID 41406987) визнав нікотин прямим судинним токсином навіть без диму: жорсткість артерій (PWV) і спазм ендотелію після стіка тримаються 60–90 хв.",
   },
   {
     id: "8h",
@@ -65,7 +119,7 @@ export const DETOX_STAGES = [
     halfLifeMs: NICOTINE_HALF_LIFE_MS,
     chemLabel: "Із плазми вже виведено",
     scienceNote:
-      "Виведення першого порядку з плазми має середній T½ ≈ 2 год: за 8 год без нових стіків минає 4 періоди напіврозпаду й концентрація в плазмі падає на 93.8% (Benowitz 2009).",
+      "Виведення першого порядку з плазми має середній T½ ≈ 2 год: за 8 год сну чи паузи минає 4 періоди напіврозпаду й концентрація нікотину в крові падає на 93.8% (Benowitz 2009).",
   },
   {
     id: "72h",
@@ -74,7 +128,7 @@ export const DETOX_STAGES = [
     halfLifeMs: TISSUE_NICOTINE_HALF_LIFE_MS,
     chemLabel: "Із тканин вимито",
     scienceNote:
-      "Повільна тканинна фаза (T½ ≈ 11 год) вимиває >99% вільного нікотину за 72 год, але симптоми абстиненції пікують упродовж усього 1-го тижня і спадають за 2–4 тижні (Hughes 2007).",
+      "Повільна тканинна фаза (T½ ≈ 11 год) вимиває >99% вільного нікотину за 72 год; тяга пікує у 1-й тиждень, тому не можна перебивати її вейпом чи сигаретою (ріст залежності у 5.4 раза, TID 2026).",
   },
   {
     id: "10d",
@@ -90,7 +144,7 @@ export const DETOX_STAGES = [
     ms: 56 * 24 * 60 * 60 * 1000,
     kinetics: "window",
     scienceNote:
-      "За SPECT-скануванням мозку людей підвищена щільність β2-нікотинових рецепторів зберігається до 4 тижнів і вирівнюється з некурцями у вікні 6–12 тижнів, хоча умовні рефлекси тривають довше (Cosgrove 2009).",
+      "Щільність β2-рецепторів мозку вирівнюється з некурцями за 6–12 тижнів (Cosgrove 2009). Моторний рефлекс «на автоматі» запускає дофамін у дорсолатеральному стріатумі від вигляду девайса під рукою (JPET 2025, PMID 40812200).",
   },
 ];
 
@@ -275,6 +329,10 @@ function getDefaultAppData() {
     personalReason: DEFAULT_REASON,
     smokeHistory: [],
     urgeHistory: [],
+    heatpaqHistory: [],
+    stepControlEvents: [],
+    wakeTracker: null,
+    wakeDelayHistory: [],
     deletedSticksCount: 0,
     settings: {
       currency: "UAH",
@@ -340,6 +398,75 @@ function sanitizeUrgeHistory(rawUrges) {
     }
   }
   return deduped;
+}
+
+function sanitizeHeatpaqHistory(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const cleaned = [];
+  for (const item of rawList) {
+    const ts = Math.floor(Number(item && item.timestamp) / 1000) * 1000;
+    if (!Number.isFinite(ts) || ts <= 0 || !Array.isArray(item.answers) || item.answers.length < 13) {
+      continue;
+    }
+    const answers = item.answers
+      .slice(0, 13)
+      .map((v) => Math.max(0, Math.min(4, Math.round(Number(v) || 0))));
+    const score = answers.reduce((a, b) => a + b, 0);
+    cleaned.push({ timestamp: ts, score, answers });
+  }
+  cleaned.sort((a, b) => a.timestamp - b.timestamp);
+  return cleaned.slice(-32);
+}
+
+function sanitizeStepControlEvents(rawEvents) {
+  if (!Array.isArray(rawEvents)) return [];
+  const cleaned = [];
+  for (const ev of rawEvents) {
+    const ts = Math.round(Number(ev && ev.timestamp));
+    const action = ev && (ev.action === "freeze" || ev.action === "unfreeze") ? ev.action : null;
+    if (!Number.isFinite(ts) || ts <= 0 || !action) continue;
+    cleaned.push({ timestamp: ts, action });
+  }
+  cleaned.sort((a, b) => a.timestamp - b.timestamp);
+  const deduped = [];
+  for (const ev of cleaned) {
+    if (deduped.length === 0 || deduped[deduped.length - 1].action !== ev.action) {
+      deduped.push(ev);
+    }
+  }
+  return deduped.slice(-64);
+}
+
+function sanitizeWakeTracker(rawTracker) {
+  if (!rawTracker || typeof rawTracker !== "object") return null;
+  const forLastSmokeTs = Number(rawTracker.forLastSmokeTs);
+  const wakeOpenTs = Number(rawTracker.wakeOpenTs);
+  const lastSeenOpenTs = Number(rawTracker.lastSeenOpenTs);
+  if (
+    !Number.isFinite(forLastSmokeTs) ||
+    forLastSmokeTs <= 0 ||
+    !Number.isFinite(wakeOpenTs) ||
+    wakeOpenTs <= 0 ||
+    !Number.isFinite(lastSeenOpenTs) ||
+    lastSeenOpenTs < wakeOpenTs
+  ) {
+    return null;
+  }
+  return { forLastSmokeTs, wakeOpenTs, lastSeenOpenTs };
+}
+
+function sanitizeWakeDelayHistory(rawDelays) {
+  if (!Array.isArray(rawDelays)) return [];
+  const cleaned = [];
+  for (const item of rawDelays) {
+    const ts = Math.floor(Number(item && item.timestamp) / 1000) * 1000;
+    if (!Number.isFinite(ts) || ts <= 0) continue;
+    const sleepMin = Math.max(0, Math.round(Number(item.sleepMin) || 0));
+    const delayMin = Math.max(0, Math.round(Number(item.delayMin) || 0));
+    cleaned.push({ timestamp: ts, sleepMin, delayMin });
+  }
+  cleaned.sort((a, b) => a.timestamp - b.timestamp);
+  return cleaned.slice(-60);
 }
 
 export function computeHistoricalLongestStreakHours(state, nowMs = null) {
@@ -443,6 +570,10 @@ export function sanitizeAppData(raw) {
   const personalReason = rawReason || DEFAULT_REASON;
 
   const urges = sanitizeUrgeHistory(raw.urgeHistory);
+  const heatpaqHistory = sanitizeHeatpaqHistory(raw.heatpaqHistory);
+  const stepControlEvents = sanitizeStepControlEvents(raw.stepControlEvents);
+  const wakeTracker = sanitizeWakeTracker(raw.wakeTracker);
+  const wakeDelayHistory = sanitizeWakeDelayHistory(raw.wakeDelayHistory);
   const deletedSticksCount = Math.max(0, Math.floor(Number(raw.deletedSticksCount) || 0));
   const storedLongestHours = Math.max(0, Math.floor(Number(raw.longestSmokeFreeStreakHours) || 0));
   const historicalGapHours = computeHistoricalLongestStreakHours(
@@ -461,6 +592,10 @@ export function sanitizeAppData(raw) {
     personalReason,
     smokeHistory: history,
     urgeHistory: urges,
+    heatpaqHistory,
+    stepControlEvents,
+    wakeTracker,
+    wakeDelayHistory,
     deletedSticksCount,
     settings: {
       currency,
@@ -482,77 +617,141 @@ export function sanitizeAppData(raw) {
   };
 }
 
-// --- Adaptive Linear-Minute SGR with 140m Ceiling, Plateau & 3-Fail Soft Rollback ---
-export function evaluateAdaptiveStepProgression(smokeHistory, anchorStart, now, planIntervalMinutes = 60) {
-  if (!anchorStart || !smokeHistory || smokeHistory.length === 0) {
-    return {
-      completedSessions: 0,
-      advancedSteps: 0,
-      plateauDays: 0,
-      isPlateauToday: false,
-      isRollbackToday: false,
-    };
-  }
-
-  const shiftData = analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMinutes);
-  const sessions = shiftData.sessions || [];
-  const completedCount = shiftData.willNextStickBeWakeUp
-    ? sessions.length
-    : Math.max(0, sessions.length - 1);
-
-  if (completedCount === 0) {
-    return {
-      completedSessions: 0,
-      advancedSteps: 0,
-      plateauDays: 0,
-      isPlateauToday: false,
-      isRollbackToday: false,
-    };
-  }
-
+// --- Adaptive Linear-Minute SGR with 140m Ceiling, Plateau, Freeze & Grace-Shift Rollback ---
+function replaySessionsWithStepControls(
+  sessions,
+  completedCount,
+  stepControlEvents = [],
+  now = 0,
+  willNextStickBeWakeUp = false
+) {
+  const events = sanitizeStepControlEvents(stepControlEvents);
+  let evIdx = 0;
   let advancedSteps = 0;
   let plateauDays = 0;
   let consecutiveFails = 0;
+  let isFrozen = false;
+  let graceArmedForNextShift = false;
   let isPlateauToday = false;
   let isRollbackToday = false;
+  let ongoingSessionIsGrace = false;
+  const sessionAdvAtStart = [];
 
-  for (let sIdx = 0; sIdx < completedCount; sIdx++) {
-    const sticks = sessions[sIdx].sticks;
-    // Skip stub 1-stick sessions (0 intra-session pauses)
-    if (sticks.length <= 1) continue;
-
-    let ev = 0;
-    let reg = 0;
-    for (let j = 1; j < sticks.length; j++) {
-      ev++;
-      if (sticks[j].type === "regular") reg++;
+  for (let sIdx = 0; sIdx < sessions.length; sIdx++) {
+    const sess = sessions[sIdx];
+    while (evIdx < events.length && events[evIdx].timestamp <= sess.startTs) {
+      const act = events[evIdx++].action;
+      if (act === "freeze") {
+        isFrozen = true;
+        graceArmedForNextShift = false;
+      } else if (act === "unfreeze" && isFrozen) {
+        isFrozen = false;
+        graceArmedForNextShift = true;
+      }
     }
-    if (ev === 0) continue;
 
-    const passed = reg / ev >= PLATEAU_ADHERENCE_MIN;
-    if (passed) {
-      advancedSteps++;
-      consecutiveFails = 0;
-      if (sIdx === completedCount - 1) {
-        isPlateauToday = false;
-        isRollbackToday = false;
+    sessionAdvAtStart.push(advancedSteps);
+    let isGraceSession = !isFrozen && graceArmedForNextShift;
+    let unfrozeDuringThisSession = false;
+    const boundTs = sIdx < completedCount ? sess.endTs : Math.max(sess.endTs, now);
+
+    while (evIdx < events.length && events[evIdx].timestamp <= boundTs) {
+      const act = events[evIdx++].action;
+      if (act === "freeze") {
+        isFrozen = true;
+        graceArmedForNextShift = false;
+        isGraceSession = false;
+        unfrozeDuringThisSession = false;
+      } else if (act === "unfreeze" && isFrozen) {
+        isFrozen = false;
+        graceArmedForNextShift = true;
+        unfrozeDuringThisSession = true;
+      }
+    }
+
+    if (sIdx < completedCount) {
+      const sticks = sess.sticks;
+      if (sticks.length <= 1) continue;
+
+      let ev = 0;
+      let reg = 0;
+      for (let j = 1; j < sticks.length; j++) {
+        ev++;
+        if (sticks[j].type === "regular") reg++;
+      }
+      if (ev === 0) continue;
+
+      const passed = reg / ev >= PLATEAU_ADHERENCE_MIN;
+      if (passed) {
+        advancedSteps++;
+        consecutiveFails = 0;
+        if (isGraceSession) {
+          graceArmedForNextShift = false;
+        }
+        if (sIdx === completedCount - 1) {
+          isPlateauToday = false;
+          isRollbackToday = false;
+        }
+      } else {
+        plateauDays++;
+        if (isFrozen || unfrozeDuringThisSession) {
+          consecutiveFails = 0;
+          if (sIdx === completedCount - 1) {
+            isPlateauToday = true;
+            isRollbackToday = false;
+          }
+        } else if (isGraceSession) {
+          advancedSteps = Math.max(0, advancedSteps - 1);
+          consecutiveFails = 0;
+          graceArmedForNextShift = false;
+          if (sIdx === completedCount - 1) {
+            isRollbackToday = true;
+            isPlateauToday = false;
+          }
+        } else {
+          consecutiveFails++;
+          if (consecutiveFails >= 3) {
+            advancedSteps = Math.max(0, advancedSteps - 1);
+            consecutiveFails = 0;
+            if (sIdx === completedCount - 1) {
+              isRollbackToday = true;
+              isPlateauToday = false;
+            }
+          } else if (sIdx === completedCount - 1) {
+            isPlateauToday = true;
+            isRollbackToday = false;
+          }
+        }
       }
     } else {
-      plateauDays++;
-      consecutiveFails++;
-      if (consecutiveFails >= 3) {
-        advancedSteps = Math.max(0, advancedSteps - 1);
-        consecutiveFails = 0;
-        if (sIdx === completedCount - 1) {
-          isRollbackToday = true;
-          isPlateauToday = false;
-        }
-      } else if (sIdx === completedCount - 1) {
-        isPlateauToday = true;
-        isRollbackToday = false;
-      }
+      ongoingSessionIsGrace = isGraceSession;
     }
   }
+
+  const effectiveNow =
+    events.length > 0 ? Math.max(now, events[events.length - 1].timestamp) : now;
+  while (evIdx < events.length && events[evIdx].timestamp <= effectiveNow) {
+    const act = events[evIdx++].action;
+    if (act === "freeze") {
+      isFrozen = true;
+      graceArmedForNextShift = false;
+    } else if (act === "unfreeze" && isFrozen) {
+      isFrozen = false;
+      graceArmedForNextShift = true;
+    }
+  }
+
+  const isFrozenNow = isFrozen;
+  const isGraceShiftNow =
+    sessions.length > 0 &&
+    !isFrozen &&
+    (willNextStickBeWakeUp ? graceArmedForNextShift : ongoingSessionIsGrace);
+  const isGraceArmedNextShift =
+    sessions.length > 0 &&
+    !willNextStickBeWakeUp &&
+    !isFrozen &&
+    !ongoingSessionIsGrace &&
+    graceArmedForNextShift;
 
   return {
     completedSessions: completedCount,
@@ -560,7 +759,36 @@ export function evaluateAdaptiveStepProgression(smokeHistory, anchorStart, now, 
     plateauDays,
     isPlateauToday,
     isRollbackToday,
+    isFrozenNow,
+    isGraceShiftNow,
+    isGraceArmedNextShift,
+    sessionAdvAtStart,
   };
+}
+
+export function evaluateAdaptiveStepProgression(
+  smokeHistory,
+  anchorStart,
+  now,
+  planIntervalMinutes = 60,
+  stepControlEvents = []
+) {
+  const shiftData =
+    anchorStart && smokeHistory && smokeHistory.length > 0
+      ? analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMinutes)
+      : { sessions: [], willNextStickBeWakeUp: false };
+  const sessions = shiftData.sessions || [];
+  const completedCount = shiftData.willNextStickBeWakeUp
+    ? sessions.length
+    : Math.max(0, sessions.length - 1);
+
+  return replaySessionsWithStepControls(
+    sessions,
+    completedCount,
+    stepControlEvents,
+    now,
+    shiftData.willNextStickBeWakeUp
+  );
 }
 
 export function getPrepStepMeta(state, now) {
@@ -586,6 +814,9 @@ export function getPrepStepMeta(state, now) {
       intervalMinutes: state.settings.smokeIntervalMinutes,
       dailyLimit: state.settings.desiredDailySticks,
       shiftInfo,
+      isFrozenNow: false,
+      isGraceShiftNow: false,
+      isGraceArmedNextShift: false,
       stepTitle: hasFirstStick
         ? `Крок 1 · Ручний таймер (${state.settings.smokeIntervalMinutes} хв)`
         : "Крок 1 · Очікує першого стіка для старту",
@@ -612,7 +843,13 @@ export function getPrepStepMeta(state, now) {
     return { limit, interval };
   };
 
-  const stepProg = evaluateAdaptiveStepProgression(state.smokeHistory, anchorStart, now, startInterval);
+  const stepProg = evaluateAdaptiveStepProgression(
+    state.smokeHistory,
+    anchorStart,
+    now,
+    startInterval,
+    state.stepControlEvents
+  );
   const currentStepNum = Math.min(totalDays, stepProg.advancedSteps + 1);
   const readyForQuit = hasFirstStick && stepProg.advancedSteps >= totalDays;
 
@@ -622,41 +859,26 @@ export function getPrepStepMeta(state, now) {
 
   const shiftInfo = analyzeWakeShiftAndWakingHours(state.smokeHistory, now, intervalMinutes);
 
-  // Annotate every session with its active historical targetInterval and dailyLimit
+  // Annotate every session with its active historical targetInterval and dailyLimit (respecting freeze/grace history)
   if (shiftInfo.sessions && shiftInfo.sessions.length > 0) {
     const completedCount = shiftInfo.willNextStickBeWakeUp
       ? shiftInfo.sessions.length
       : Math.max(0, shiftInfo.sessions.length - 1);
-    let adv = 0;
-    let fails = 0;
+    const annotatedProg = replaySessionsWithStepControls(
+      shiftInfo.sessions,
+      completedCount,
+      state.stepControlEvents,
+      now,
+      shiftInfo.willNextStickBeWakeUp
+    );
     for (let sIdx = 0; sIdx < shiftInfo.sessions.length; sIdx++) {
       const sess = shiftInfo.sessions[sIdx];
+      const adv = annotatedProg.sessionAdvAtStart[sIdx] || 0;
       const sNum = Math.min(totalDays, adv + 1);
       const sched = calcStepSchedule(sNum);
       sess.stepNum = sNum;
       sess.targetInterval = sched.interval;
       sess.dailyLimit = sched.limit;
-
-      if (sIdx < completedCount && sess.sticks.length > 1) {
-        let ev = 0;
-        let reg = 0;
-        for (let j = 1; j < sess.sticks.length; j++) {
-          ev++;
-          if (sess.sticks[j].type === "regular") reg++;
-        }
-        if (ev > 0) {
-          if (reg / ev >= PLATEAU_ADHERENCE_MIN) {
-            adv++;
-            fails = 0;
-          } else {
-            fails++;
-            if (fails >= 3) {
-              adv = Math.max(0, adv - 1);
-              fails = 0;
-            }
-          }
-        }
-      }
     }
   }
 
@@ -668,6 +890,9 @@ export function getPrepStepMeta(state, now) {
       intervalMinutes,
       dailyLimit,
       shiftInfo,
+      isFrozenNow: stepProg.isFrozenNow,
+      isGraceShiftNow: false,
+      isGraceArmedNextShift: false,
       stepTitle: `План на ${totalDays} кроків готовий · Чекаємо 1-й стік`,
       stepSub: `Рівномірно від ${startInterval} хв до ${endInterval} хв із плато при зривах`,
       readyForQuit: false,
@@ -677,17 +902,28 @@ export function getPrepStepMeta(state, now) {
   let stepSub = "";
   if (readyForQuit) {
     stepSub = `Рубіж ${endInterval} хв закріплено · час переходити на 0 стіків`;
+  } else if (stepProg.isFrozenNow) {
+    stepSub = `Паузу ${intervalMinutes} хв застраховано від падіння · при ≥60% вчасно сходинка росте`;
+  } else if (stepProg.isGraceShiftNow) {
+    stepSub = `День-шанс після розморозки · втримайте ≥60% вчасно, щоб не знижувати ${intervalMinutes} хв`;
+  } else if (stepProg.isGraceArmedNextShift) {
+    stepSub = `Розморожено · сьогодні й наступну зміну діє ${intervalMinutes} хв (День-шанс)`;
   } else if (stepProg.isRollbackToday) {
-    stepSub = "3 сесії <60% · м'який відкат на 1 крок для закріплення";
+    stepSub = "М'який відкат на 1 крок назад для спокійного закріплення паузи";
   } else if (stepProg.isPlateauToday) {
-    stepSub = "Минула сесія <60% вчасно · пауза заморожена для закріплення";
+    stepSub = "Минула сесія <60% вчасно · пауза утримується для закріплення";
   }
 
-  const titleSuffix = stepProg.isRollbackToday
-    ? " · Відкат −1"
-    : stepProg.isPlateauToday
-      ? " · Плато"
-      : "";
+  let titleSuffix = "";
+  if (stepProg.isFrozenNow) {
+    titleSuffix = " · Заморожено";
+  } else if (stepProg.isGraceShiftNow) {
+    titleSuffix = " · День-шанс";
+  } else if (stepProg.isRollbackToday) {
+    titleSuffix = " · Відкат −1";
+  } else if (stepProg.isPlateauToday) {
+    titleSuffix = " · Плато";
+  }
 
   return {
     hasFirstStick: true,
@@ -697,6 +933,10 @@ export function getPrepStepMeta(state, now) {
     dailyLimit,
     shiftInfo,
     isPlateauToday: stepProg.isPlateauToday,
+    isRollbackToday: stepProg.isRollbackToday,
+    isFrozenNow: stepProg.isFrozenNow,
+    isGraceShiftNow: stepProg.isGraceShiftNow,
+    isGraceArmedNextShift: stepProg.isGraceArmedNextShift,
     plateauDays: stepProg.plateauDays,
     stepTitle: readyForQuit
       ? `Усі ${totalDays} сходинок (${endInterval} хв) пройдено`
@@ -751,7 +991,13 @@ function computePrepCourseProgress(state, now) {
   const baseIv = state.settings && !state.settings.autoStepProtocol
     ? state.settings.smokeIntervalMinutes || 60
     : Math.max(25, Math.round(960 / startQuota / 5) * 5);
-  const stepProg = evaluateAdaptiveStepProgression(state.smokeHistory, anchorTs, endRef, baseIv);
+  const stepProg = evaluateAdaptiveStepProgression(
+    state.smokeHistory,
+    anchorTs,
+    endRef,
+    baseIv,
+    state.stepControlEvents
+  );
   const shiftNow = analyzeWakeShiftAndWakingHours(state.smokeHistory, endRef, baseIv);
   const activeSessionFraction = shiftNow.willNextStickBeWakeUp
     ? 0
@@ -1008,6 +1254,160 @@ function computeCurrentPauseState(state, now) {
   };
 }
 
+export function formatCircularThreeHourWindow(startHour) {
+  const h = ((Math.floor(Number(startHour) || 0) % 24) + 24) % 24;
+  const endH = (h + 3) % 24;
+  const endLabel = h === 21 ? "24:00" : `${String(endH).padStart(2, "0")}:00`;
+  return `${String(h).padStart(2, "0")}:00–${endLabel}`;
+}
+
+export function findCircularPeakThreeHourWindow(buckets) {
+  if (!Array.isArray(buckets) || buckets.length < 24) {
+    return { bestHour: -1, maxSum: 0 };
+  }
+  let maxSum = 0;
+  let bestHour = -1;
+  let bestPrimaryPair = -1;
+  for (let h = 0; h < 24; h++) {
+    const b0 = Number(buckets[h]) || 0;
+    const b1 = Number(buckets[(h + 1) % 24]) || 0;
+    const b2 = Number(buckets[(h + 2) % 24]) || 0;
+    const sum = b0 + b1 + b2;
+    const primaryPair = b0 + b1;
+    if (sum > maxSum || (sum === maxSum && sum > 0 && primaryPair > bestPrimaryPair)) {
+      maxSum = sum;
+      bestHour = h;
+      bestPrimaryPair = primaryPair;
+    }
+  }
+  return { bestHour, maxSum };
+}
+
+export function computeAdaptiveRedZone(smokeHistory, now) {
+  const empty = {
+    hasZone: false,
+    isActiveNow: false,
+    startHour: -1,
+    windowLabel: "",
+    slipCount: 0,
+    sharePct: 0,
+  };
+  if (!Array.isArray(smokeHistory) || smokeHistory.length === 0) return empty;
+
+  const allSlips = smokeHistory.filter((s) => s && (s.type === "emergency" || s.type === "slip"));
+  if (allSlips.length < 4) return empty;
+
+  const cutoff14d = now - 14 * 86400000;
+  const recentSlips = allSlips.filter((s) => s.timestamp >= cutoff14d);
+  const pool = recentSlips.length >= 4 ? recentSlips : allSlips;
+
+  const buckets = new Array(24).fill(0);
+  for (const s of pool) {
+    buckets[new Date(s.timestamp).getHours()]++;
+  }
+
+  const { bestHour, maxSum } = findCircularPeakThreeHourWindow(buckets);
+  if (bestHour < 0 || maxSum < 3) return empty;
+
+  const share = maxSum / pool.length;
+  if (share < 0.2) return empty;
+
+  const curHour = new Date(now).getHours();
+  const isActiveNow =
+    curHour === bestHour || curHour === (bestHour + 1) % 24 || curHour === (bestHour + 2) % 24;
+
+  return {
+    hasZone: true,
+    isActiveNow,
+    startHour: bestHour,
+    windowLabel: formatCircularThreeHourWindow(bestHour),
+    slipCount: maxSum,
+    sharePct: Math.round(share * 100),
+  };
+}
+
+export function syncWakeOpenTracker(state, shiftInfo, now, isPageVisible = true) {
+  if (!state || typeof state !== "object") {
+    return { changed: false, wasNightPeekReset: false, holdMin: 0 };
+  }
+  const isWakeSleepState =
+    state.phase === "prep" &&
+    Array.isArray(state.smokeHistory) &&
+    state.smokeHistory.length > 0 &&
+    Boolean(shiftInfo && shiftInfo.willNextStickBeWakeUp);
+
+  if (!isWakeSleepState) {
+    if (state.wakeTracker !== null) {
+      state.wakeTracker = null;
+      return { changed: true, wasNightPeekReset: false, holdMin: 0 };
+    }
+    return { changed: false, wasNightPeekReset: false, holdMin: 0 };
+  }
+
+  const lastSmokeTs = state.smokeHistory[state.smokeHistory.length - 1].timestamp;
+  const tr = state.wakeTracker;
+
+  if (isPageVisible) {
+    if (!tr || tr.forLastSmokeTs !== lastSmokeTs) {
+      state.wakeTracker = {
+        forLastSmokeTs: lastSmokeTs,
+        wakeOpenTs: now,
+        lastSeenOpenTs: now,
+      };
+      return { changed: true, wasNightPeekReset: false, holdMin: 0 };
+    }
+
+    if (now - tr.lastSeenOpenTs >= NIGHT_PEEK_RESET_MS) {
+      state.wakeTracker = {
+        forLastSmokeTs: lastSmokeTs,
+        wakeOpenTs: now,
+        lastSeenOpenTs: now,
+      };
+      return { changed: true, wasNightPeekReset: true, holdMin: 0 };
+    }
+
+    const shouldPersist = now - tr.lastSeenOpenTs >= 45000;
+    if (now > tr.lastSeenOpenTs) {
+      tr.lastSeenOpenTs = now;
+    }
+    const holdMin = Math.max(0, Math.floor((now - tr.wakeOpenTs) / 60000));
+    return { changed: shouldPersist, wasNightPeekReset: false, holdMin };
+  }
+
+  if (!tr || tr.forLastSmokeTs !== lastSmokeTs || now - tr.lastSeenOpenTs >= NIGHT_PEEK_RESET_MS) {
+    return { changed: false, wasNightPeekReset: false, holdMin: 0 };
+  }
+  const holdMin = Math.max(0, Math.floor((now - tr.wakeOpenTs) / 60000));
+  return { changed: false, wasNightPeekReset: false, holdMin };
+}
+
+export function consumeWakeDelayOnStick(state, prevLastSmokeTs, stickNowTs) {
+  const sleepMin = Math.max(0, Math.round((stickNowTs - prevLastSmokeTs) / 60000));
+  let delayMin = 0;
+  const tr = state && state.wakeTracker;
+  if (
+    tr &&
+    tr.forLastSmokeTs === prevLastSmokeTs &&
+    stickNowTs - tr.lastSeenOpenTs < NIGHT_PEEK_RESET_MS
+  ) {
+    const rawHoldMs = Math.max(0, stickNowTs - tr.wakeOpenTs);
+    if (rawHoldMs >= DIRECT_LOG_GRACE_MS) {
+      delayMin = Math.round(rawHoldMs / 60000);
+    }
+  }
+  if (!Array.isArray(state.wakeDelayHistory)) state.wakeDelayHistory = [];
+  state.wakeDelayHistory.push({
+    timestamp: stickNowTs,
+    sleepMin,
+    delayMin,
+  });
+  if (state.wakeDelayHistory.length > 60) {
+    state.wakeDelayHistory = state.wakeDelayHistory.slice(-60);
+  }
+  state.wakeTracker = null;
+  return { sleepMin, delayMin };
+}
+
 // --- Runtime State ---
 const initialLoad = loadFastSyncState(sanitizeAppData);
 let appData = initialLoad.state;
@@ -1058,6 +1458,11 @@ async function maybeUpdateLiveNotificationWidget(state, force = false) {
     const bio = calculateBioCore(state, now, prepMeta);
     const fin = calculateHonestFinances(state, now, prepMeta.shiftInfo);
     const cleanReadable = formatMinutesToReadable(Math.floor(bio.cleanMs / 60000));
+    const redZone = computeAdaptiveRedZone(state.smokeHistory, now);
+    const redZoneSuffix =
+      redZone.hasZone && redZone.isActiveNow && !prepMeta.shiftInfo.willNextStickBeWakeUp
+        ? ` · Червона зона ${redZone.windowLabel}`
+        : "";
 
     const title =
       state.phase === "quit"
@@ -1065,7 +1470,7 @@ async function maybeUpdateLiveNotificationWidget(state, force = false) {
         : prepMeta.hasFirstStick
           ? `Зміна: ${prepMeta.shiftInfo.smokedInCurrentShift}/${prepMeta.dailyLimit} · Пауза ${prepMeta.intervalMinutes} хв`
           : "IQOSFree · Очікує 1-го стіка для старту";
-    const body = `${bio.bioStatusText} · ${fin.subText}`;
+    const body = `${bio.bioStatusText}${redZoneSuffix} · ${fin.subText}`;
 
     await reg.showNotification(title, {
       body,
@@ -1094,6 +1499,7 @@ function cacheDom() {
 
   dom.stepTitleText = document.getElementById("stepTitleText");
   dom.stepSubText = document.getElementById("stepSubText");
+  dom.stepFreezeToggleBtn = document.getElementById("stepFreezeToggleBtn");
   dom.launchQuitCta = document.getElementById("launchQuitCta");
   dom.switchPhaseLinkBtn = document.getElementById("switchPhaseLinkBtn");
 
@@ -1103,6 +1509,11 @@ function cacheDom() {
   dom.healGlow = document.getElementById("healGlow");
   dom.treeImage = document.getElementById("treeImage");
   dom.healthValue = document.getElementById("healthValue");
+  dom.redZoneBanner = document.getElementById("redZoneBanner");
+  dom.redZoneText = document.getElementById("redZoneText");
+  dom.wakeMorningBanner = document.getElementById("wakeMorningBanner");
+  dom.wakeSleepSummary = document.getElementById("wakeSleepSummary");
+  dom.wakeHoldSummary = document.getElementById("wakeHoldSummary");
   dom.timer = document.getElementById("timer");
   dom.statusMessage = document.getElementById("statusMessage");
 
@@ -1162,6 +1573,16 @@ function cacheDom() {
   dom.topTriggerValue = document.getElementById("topTriggerValue");
   dom.activityHeatmap = document.getElementById("activityHeatmap");
   dom.heatmapLabels = document.getElementById("heatmapLabels");
+  dom.openHeatpaqBtn = document.getElementById("openHeatpaqBtn");
+  dom.heatpaqSummaryBox = document.getElementById("heatpaqSummaryBox");
+  dom.heatpaqModal = document.getElementById("heatpaqModal");
+  dom.closeHeatpaqModalBtn = document.getElementById("closeHeatpaqModalBtn");
+  dom.heatpaqQuestionsList = document.getElementById("heatpaqQuestionsList");
+  dom.heatpaqProgressText = document.getElementById("heatpaqProgressText");
+  dom.heatpaqLiveScoreText = document.getElementById("heatpaqLiveScoreText");
+  dom.saveHeatpaqBtn = document.getElementById("saveHeatpaqBtn");
+  dom.heatpaqHistoryWrap = document.getElementById("heatpaqHistoryWrap");
+  dom.heatpaqHistoryList = document.getElementById("heatpaqHistoryList");
 
   dom.onboardingModal = document.getElementById("onboardingModal");
   dom.onboardModePrep = document.getElementById("onboardModePrep");
@@ -1388,6 +1809,52 @@ function tickRealtimeUI() {
     document.body.dataset.aura = targetAura;
   }
 
+  const isPageVisible = typeof document !== "undefined" ? !document.hidden : true;
+  const wakeSync = syncWakeOpenTracker(appData, shiftInfo, now, isPageVisible);
+  if (wakeSync.changed) {
+    saveToAllVaults(appData, false);
+  }
+
+  const redZone = computeAdaptiveRedZone(appData.smokeHistory, now);
+  const showWakeStrip =
+    appData.phase === "prep" && prepMeta.hasFirstStick && shiftInfo.willNextStickBeWakeUp;
+  const showRedZoneStrip =
+    !showWakeStrip &&
+    !shiftInfo.isQuietSleepNow &&
+    (appData.phase === "quit" || prepMeta.hasFirstStick) &&
+    redZone.hasZone &&
+    redZone.isActiveNow;
+
+  if (dom.redZoneBanner && dom.redZoneText) {
+    dom.redZoneBanner.classList.toggle("hidden", !showRedZoneStrip);
+    if (showRedZoneStrip) {
+      const nextRedText = `Червона зона зривів (${redZone.windowLabel}) · Приберіть кейс подалі зі столу`;
+      if (dom.redZoneText.textContent !== nextRedText) {
+        dom.redZoneText.textContent = nextRedText;
+      }
+    }
+  }
+
+  if (dom.wakeMorningBanner && dom.wakeSleepSummary && dom.wakeHoldSummary) {
+    dom.wakeMorningBanner.classList.toggle("hidden", !showWakeStrip);
+    if (showWakeStrip) {
+      const sleepMins = Math.floor(bio.cleanMs / 60000);
+      const sleepText = `Після сну: ${formatMinutesToReadable(sleepMins)} без стіків · Кров чиста на ${bio.plasmaClearPct}%`;
+      const holdMin = wakeSync.holdMin;
+      const achieved = holdMin >= WAKE_BUFFER_TARGET_MIN;
+      dom.wakeMorningBanner.classList.toggle("is-achieved", achieved);
+      const holdText = achieved
+        ? `Ранкова витримка +${holdMin} хв · Ціль +${WAKE_BUFFER_TARGET_MIN} хв виконано`
+        : `Ранкова витримка: ${holdMin} хв із ${WAKE_BUFFER_TARGET_MIN} хв · Потягніть перед 1-м стіком`;
+      if (dom.wakeSleepSummary.textContent !== sleepText) {
+        dom.wakeSleepSummary.textContent = sleepText;
+      }
+      if (dom.wakeHoldSummary.textContent !== holdText) {
+        dom.wakeHoldSummary.textContent = holdText;
+      }
+    }
+  }
+
   if (appData.phase === "quit") {
     dom.timer.textContent = formatFreedomClockMs(bio.cleanMs);
     dom.timer.classList.remove("is-locked", "is-open");
@@ -1428,7 +1895,7 @@ function tickRealtimeUI() {
       dom.smokeButton.classList.add("is-ready");
 
       if (shiftInfo.willNextStickBeWakeUp) {
-        dom.statusMessage.textContent = "Режим сну активний · Наступний стік відкриє нову зміну";
+        dom.statusMessage.textContent = "З пробудженням · Наступний стік відкриє нову зміну";
         dom.smokeButtonLabel.textContent = "Покурив стік · Пробудження";
       } else if (shiftInfo.isQuietSleepNow) {
         dom.statusMessage.textContent = "Довга пауза / імовірний сон · Рівень нікотину падає";
@@ -1626,12 +2093,32 @@ function renderFullDashboard() {
     dom.stepTitleText.textContent = "Крок 2 · Повна відмова (0 стіків)";
     dom.stepSubText.textContent = quitSub;
     dom.stepSubText.classList.remove("hidden");
+    if (dom.stepFreezeToggleBtn) dom.stepFreezeToggleBtn.classList.add("hidden");
   } else {
     dom.stepTitleText.textContent = prepMeta.stepTitle;
     dom.stepSubText.textContent = prepMeta.stepSub;
     dom.stepSubText.classList.toggle("hidden", !prepMeta.stepSub);
     dom.launchQuitCta.textContent = prepMeta.readyForQuit ? "Кинути зовсім →" : "Кинути зовсім";
     dom.launchQuitCta.classList.toggle("is-pulsing", prepMeta.readyForQuit);
+
+    if (dom.stepFreezeToggleBtn) {
+      const showFreeze =
+        Boolean(appData.settings.autoStepProtocol) &&
+        prepMeta.hasFirstStick &&
+        !prepMeta.readyForQuit;
+      dom.stepFreezeToggleBtn.classList.toggle("hidden", !showFreeze);
+      if (showFreeze) {
+        dom.stepFreezeToggleBtn.textContent = prepMeta.isFrozenNow ? "Розморозити" : "Заморозити";
+        dom.stepFreezeToggleBtn.classList.toggle("is-frozen", Boolean(prepMeta.isFrozenNow));
+        dom.stepFreezeToggleBtn.classList.toggle(
+          "is-grace",
+          Boolean(!prepMeta.isFrozenNow && (prepMeta.isGraceShiftNow || prepMeta.isGraceArmedNextShift))
+        );
+        dom.stepFreezeToggleBtn.title = prepMeta.isFrozenNow
+          ? "Розморозити паузу: сьогодні й наступну зміну (День-шанс) час між стіками не зменшиться"
+          : "Застрахувати поточну паузу від падіння вниз (при ≥60% вчасно сходинка росте далі)";
+      }
+    }
   }
 
   tickRealtimeUI();
@@ -1742,7 +2229,11 @@ function renderFullDashboard() {
       } else {
         const refTs = i === 0 ? now : Math.min(now, dayEnd - 1);
         const histUpToDay = appData.smokeHistory.filter((s) => s.timestamp <= refTs);
-        const dayMeta = getPrepStepMeta({ ...appData, smokeHistory: histUpToDay }, refTs);
+        const ctrlsUpToDay = (appData.stepControlEvents || []).filter((e) => e.timestamp <= refTs);
+        const dayMeta = getPrepStepMeta(
+          { ...appData, smokeHistory: histUpToDay, stepControlEvents: ctrlsUpToDay },
+          refTs
+        );
         weeklyLimits.push(dayMeta.dailyLimit);
         weeklyTargetIntervals.push(dayMeta.intervalMinutes);
       }
@@ -1909,18 +2400,10 @@ function renderInsightsAndTriggers(now, shiftInfo, chartSeries = null) {
   let hasPeak = false;
   if (currentChartPeriod === "day") {
     dom.insightsTitle.textContent = "Добовий ритм";
-    let maxSum = 0;
-    let bestHour = 0;
-    for (let h = 0; h <= 21; h++) {
-      const sum = buckets[h] + buckets[h + 1] + buckets[h + 2];
-      if (sum > maxSum) {
-        maxSum = sum;
-        bestHour = h;
-      }
-    }
-    if (maxSum > 0) {
+    const { bestHour, maxSum } = findCircularPeakThreeHourWindow(buckets);
+    if (maxSum > 0 && bestHour >= 0) {
       hasPeak = true;
-      peakText = `${String(bestHour).padStart(2, "0")}:00–${String(bestHour + 3).padStart(2, "0")}:00`;
+      peakText = formatCircularThreeHourWindow(bestHour);
     }
   } else if (currentChartPeriod === "week") {
     dom.insightsTitle.textContent = "Ритм за 7 днів";
@@ -2001,6 +2484,242 @@ function renderInsightsAndTriggers(now, shiftInfo, chartSeries = null) {
     rhythmBlock.classList.add("is-fused-hourly");
   }
   dom.heatmapLabels.classList.add("hidden");
+  renderHeatpaqInsightSummary(now);
+}
+
+let heatpaqDraftAnswers = new Array(13).fill(null);
+
+function renderHeatpaqInsightSummary(now = getWorldNowMs()) {
+  if (!dom.heatpaqSummaryBox || !dom.openHeatpaqBtn) return;
+  const hist = Array.isArray(appData.heatpaqHistory) ? appData.heatpaqHistory : [];
+  if (hist.length === 0) {
+    dom.openHeatpaqBtn.textContent = "Пройти тест";
+    const empty = document.createElement("span");
+    empty.className = "trigger-stat-empty";
+    empty.textContent = "Клінічна шкала для IQOS/HTP (2025) · 13 питань на 30 секунд";
+    dom.heatpaqSummaryBox.replaceChildren(empty);
+    return;
+  }
+
+  dom.openHeatpaqBtn.textContent = "Оновити бал";
+  const latest = hist[hist.length - 1];
+  const first = hist[0];
+  const prof = analyzeHeatpaqProfile(latest.answers);
+  const pct = Math.max(3, Math.round((prof.score / 52) * 100));
+
+  const frag = document.createDocumentFragment();
+
+  const scoreRow = document.createElement("div");
+  scoreRow.className = "heatpaq-score-row";
+
+  const mainSpan = document.createElement("span");
+  mainSpan.className = "heatpaq-score-main";
+  let deltaStr = "";
+  if (hist.length >= 2) {
+    const diff = prof.score - first.score;
+    if (diff < 0) deltaStr = ` · ↓ −${Math.abs(diff)} до старту`;
+    else if (diff > 0) deltaStr = ` · ↑ +${diff} до старту`;
+    else deltaStr = " · без змін до старту";
+  }
+  mainSpan.textContent = `${prof.score} / 52${deltaStr}`;
+
+  const bandSpan = document.createElement("span");
+  bandSpan.className = `heatpaq-score-band ${prof.bandClass}`;
+  bandSpan.textContent = prof.bandLabel;
+
+  scoreRow.append(mainSpan, bandSpan);
+
+  const track = document.createElement("div");
+  track.className = "trigger-meter-track";
+  const fill = document.createElement("div");
+  const toneCls =
+    prof.score <= 24 ? "is-scheduled" : prof.score <= 36 ? "is-routine" : "is-impulsive";
+  fill.className = `trigger-meter-fill ${toneCls}`;
+  fill.style.width = `${pct}%`;
+  track.appendChild(fill);
+
+  const note = document.createElement("span");
+  note.className = "heatpaq-profile-note";
+  note.textContent = `${prof.profileNote} · замір ${formatRecentStickTimeLabel(latest.timestamp, now)}`;
+
+  frag.append(scoreRow, track, note);
+  dom.heatpaqSummaryBox.replaceChildren(frag);
+}
+
+function updateHeatpaqModalFooterUI() {
+  if (!dom.heatpaqProgressText || !dom.heatpaqLiveScoreText || !dom.saveHeatpaqBtn) return;
+  let answered = 0;
+  let sum = 0;
+  for (const v of heatpaqDraftAnswers) {
+    if (v !== null && Number.isFinite(v)) {
+      answered++;
+      sum += v;
+    }
+  }
+  dom.heatpaqProgressText.textContent = `Відповідей: ${answered} із 13`;
+  dom.heatpaqLiveScoreText.textContent = `Сума: ${sum} / 52`;
+  dom.saveHeatpaqBtn.disabled = answered < 13;
+}
+
+function renderHeatpaqModalQuestions() {
+  if (!dom.heatpaqQuestionsList) return;
+  const frag = document.createDocumentFragment();
+  for (let qIdx = 0; qIdx < HEATPAQ_ITEMS.length; qIdx++) {
+    const row = document.createElement("div");
+    row.className = "heatpaq-q-item";
+
+    const qText = document.createElement("span");
+    qText.className = "heatpaq-q-text";
+    qText.textContent = `${qIdx + 1}. ${HEATPAQ_ITEMS[qIdx]}`;
+
+    const scaleRow = document.createElement("div");
+    scaleRow.className = "heatpaq-scale-row";
+
+    for (let val = 0; val <= 4; val++) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "heatpaq-opt-btn";
+      if (heatpaqDraftAnswers[qIdx] === val) btn.classList.add("active");
+      btn.textContent = String(val);
+      btn.addEventListener("click", () => {
+        heatpaqDraftAnswers[qIdx] = val;
+        for (const sib of scaleRow.children) {
+          sib.classList.toggle("active", sib === btn);
+        }
+        updateHeatpaqModalFooterUI();
+      });
+      scaleRow.appendChild(btn);
+    }
+
+    row.append(qText, scaleRow);
+    frag.appendChild(row);
+  }
+  dom.heatpaqQuestionsList.replaceChildren(frag);
+  updateHeatpaqModalFooterUI();
+}
+
+function renderHeatpaqModalHistory() {
+  if (!dom.heatpaqHistoryWrap || !dom.heatpaqHistoryList) return;
+  const hist = Array.isArray(appData.heatpaqHistory) ? appData.heatpaqHistory : [];
+  dom.heatpaqHistoryWrap.classList.toggle("hidden", hist.length === 0);
+  if (hist.length === 0) return;
+
+  const now = getWorldNowMs();
+  const frag = document.createDocumentFragment();
+  for (let i = hist.length - 1; i >= 0; i--) {
+    const entry = hist[i];
+    const prof = analyzeHeatpaqProfile(entry.answers);
+    const card = document.createElement("div");
+    card.className = "recent-stick-item";
+
+    const row = document.createElement("div");
+    row.className = "recent-stick-row";
+
+    const main = document.createElement("div");
+    main.className = "recent-stick-main";
+
+    const top = document.createElement("div");
+    top.className = "recent-stick-top";
+    const scoreEl = document.createElement("span");
+    scoreEl.className = "recent-stick-time";
+    scoreEl.textContent = `${prof.score} / 52 · ${prof.bandLabel}`;
+    top.appendChild(scoreEl);
+
+    const sub = document.createElement("span");
+    sub.className = "recent-stick-sub";
+    sub.textContent = formatRecentStickTimeLabel(entry.timestamp, now);
+    main.append(top, sub);
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn-mini btn-mini-danger";
+    delBtn.textContent = "✕";
+    delBtn.setAttribute("aria-label", "Видалити замір");
+    delBtn.addEventListener("click", () => {
+      appData.heatpaqHistory.splice(i, 1);
+      persistState(appData, true);
+      renderHeatpaqModalHistory();
+      renderHeatpaqInsightSummary();
+    });
+
+    row.append(main, delBtn);
+    card.appendChild(row);
+    frag.appendChild(card);
+  }
+  dom.heatpaqHistoryList.replaceChildren(frag);
+}
+
+function openHeatpaqModal() {
+  if (!dom.heatpaqModal) return;
+  const hist = Array.isArray(appData.heatpaqHistory) ? appData.heatpaqHistory : [];
+  if (hist.length > 0) {
+    heatpaqDraftAnswers = [...hist[hist.length - 1].answers];
+  } else {
+    heatpaqDraftAnswers = new Array(13).fill(null);
+  }
+  renderHeatpaqModalQuestions();
+  renderHeatpaqModalHistory();
+  dom.heatpaqModal.showModal();
+}
+
+function handleSaveHeatpaqAssessment() {
+  if (heatpaqDraftAnswers.some((v) => v === null || !Number.isFinite(v))) return;
+  const prof = analyzeHeatpaqProfile(heatpaqDraftAnswers);
+  let now = Math.floor(getWorldNowMs() / 1000) * 1000;
+  if (!Array.isArray(appData.heatpaqHistory)) appData.heatpaqHistory = [];
+  const last = appData.heatpaqHistory[appData.heatpaqHistory.length - 1];
+  if (last && now <= last.timestamp) now = last.timestamp + 1000;
+
+  appData.heatpaqHistory.push({
+    timestamp: now,
+    score: prof.score,
+    answers: prof.answers,
+  });
+  if (appData.heatpaqHistory.length > 32) {
+    appData.heatpaqHistory = appData.heatpaqHistory.slice(-32);
+  }
+
+  persistState(appData, true);
+  if (dom.heatpaqModal && dom.heatpaqModal.open) dom.heatpaqModal.close();
+  renderFullDashboard();
+  showStatusToast(
+    `Індекс HeaTPAQ: ${prof.score} із 52`,
+    `${prof.bandLabel} · медіана курців IQOS: 24/52`
+  );
+}
+
+function handleToggleStepFreeze() {
+  if (appData.phase !== "prep" || !appData.settings.autoStepProtocol) return;
+  let now = Math.round(getWorldNowMs());
+  if (!Array.isArray(appData.stepControlEvents)) appData.stepControlEvents = [];
+  const lastEv = appData.stepControlEvents[appData.stepControlEvents.length - 1];
+  if (lastEv && now <= lastEv.timestamp) {
+    now = lastEv.timestamp + 1;
+  }
+
+  const prepMeta = getPrepStepMeta(appData, Math.max(now, getWorldNowMs()));
+  if (!prepMeta.hasFirstStick || prepMeta.readyForQuit) return;
+
+  const nextAction = prepMeta.isFrozenNow ? "unfreeze" : "freeze";
+  appData.stepControlEvents.push({ timestamp: now, action: nextAction });
+  if (appData.stepControlEvents.length > 64) {
+    appData.stepControlEvents = appData.stepControlEvents.slice(-64);
+  }
+
+  persistState(appData, true);
+  renderFullDashboard();
+
+  if (nextAction === "freeze") {
+    showStatusToast(
+      `Паузу ${prepMeta.intervalMinutes} хв заморожено`,
+      "Захищено від відкатів назад · при ≥60% вчасно сходинка росте далі"
+    );
+  } else {
+    showStatusToast(
+      "Паузу розморожено · День-шанс",
+      `Інтервал ${prepMeta.intervalMinutes} хв збережено сьогодні й на наступну зміну`
+    );
+  }
 }
 
 // --- Core User Actions ---
@@ -2040,8 +2759,13 @@ function handleSmoke(type = "regular") {
     now = appData.lastSmokeTime + 1000;
   }
   const prepMetaBefore = getPrepStepMeta(appData, now);
+  const prevLastSmokeTime = appData.lastSmokeTime;
   const isFirstEverStick = appData.smokeHistory.length === 0;
   const isWakeUpStick = !isFirstEverStick && prepMetaBefore.shiftInfo.willNextStickBeWakeUp;
+  let wakeDelayMin = 0;
+  if (isWakeUpStick && prevLastSmokeTime) {
+    wakeDelayMin = consumeWakeDelayOnStick(appData, prevLastSmokeTime, now).delayMin;
+  }
 
   const isHeavy = type === "emergency" || type === "slip";
   if (!isFirstEverStick) {
@@ -2078,7 +2802,10 @@ function handleSmoke(type = "regular") {
   if (isFirstEverStick) {
     toastTitle = "Відлік запущено · 1-й стік";
   } else if (isWakeUpStick) {
-    toastTitle = "З пробудженням · Нова зміна";
+    toastTitle =
+      wakeDelayMin >= 2
+        ? `З пробудженням · Витримка +${wakeDelayMin} хв`
+        : "З пробудженням · Нова зміна";
   } else if (type === "emergency") {
     toastTitle = "Достроковий стік записано";
   } else if (type === "slip") {
@@ -2140,7 +2867,15 @@ function hideUndoToast() {
 
 function handleUndoAction() {
   if (appData.smokeHistory.length === 0) return;
-  appData.smokeHistory.pop();
+  const removed = appData.smokeHistory.pop();
+  if (
+    removed &&
+    Array.isArray(appData.wakeDelayHistory) &&
+    appData.wakeDelayHistory.length > 0 &&
+    appData.wakeDelayHistory[appData.wakeDelayHistory.length - 1].timestamp === removed.timestamp
+  ) {
+    appData.wakeDelayHistory.pop();
+  }
   appData.deletedSticksCount = (appData.deletedSticksCount || 0) + 1;
   appData.lastSmokeTime =
     appData.smokeHistory.length > 0
@@ -2429,7 +3164,7 @@ function syncVaultStandaloneUI() {
   }
 }
 
-const APP_BUILD_VERSION = "v6.6.33";
+const APP_BUILD_VERSION = "v6.6.34";
 
 function updateVaultSyncMetaUI() {
   if (!dom.vaultSyncMeta) return;
@@ -3236,6 +3971,7 @@ function setupPwaAndServiceWorker() {
     dom.confirmModal,
     dom.undoNotification,
     dom.slipShieldModal,
+    dom.heatpaqModal,
   ].filter(Boolean);
   const isAnyInputModalOpen = () => modalList.some((m) => m.open);
 
@@ -3356,6 +4092,23 @@ document.addEventListener("DOMContentLoaded", async () => {
   dom.onboardStartBtn.addEventListener("click", completeOnboarding);
 
   dom.launchQuitCta.addEventListener("click", openQuitLaunchModal);
+  if (dom.stepFreezeToggleBtn) {
+    dom.stepFreezeToggleBtn.addEventListener("click", handleToggleStepFreeze);
+  }
+  if (dom.openHeatpaqBtn) {
+    dom.openHeatpaqBtn.addEventListener("click", openHeatpaqModal);
+  }
+  if (dom.closeHeatpaqModalBtn) {
+    dom.closeHeatpaqModalBtn.addEventListener("click", () => dom.heatpaqModal.close());
+  }
+  if (dom.heatpaqModal) {
+    dom.heatpaqModal.addEventListener("click", (e) => {
+      if (e.target === dom.heatpaqModal) dom.heatpaqModal.close();
+    });
+  }
+  if (dom.saveHeatpaqBtn) {
+    dom.saveHeatpaqBtn.addEventListener("click", handleSaveHeatpaqAssessment);
+  }
   dom.switchPhaseLinkBtn.addEventListener("click", handleSwitchBackToPrep);
   dom.quitKeepStreakBtn.addEventListener("click", () => activateQuitPhase("keep"));
   dom.quitFreshNowBtn.addEventListener("click", () => activateQuitPhase("fresh"));
