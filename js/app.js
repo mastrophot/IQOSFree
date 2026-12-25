@@ -1096,17 +1096,8 @@ export function calculateBioCore(state, now, prepMeta) {
 
   let plasmaClearPct = 100;
   if (cleanOrigin && cleanMs < NICOTINE_CUTOFF_MS && hasActiveLoadSource) {
-    if (effectiveActiveLoad < 0.05) {
-      plasmaClearPct = 99;
-    } else {
-      plasmaClearPct = Math.max(
-        0,
-        Math.min(
-          98,
-          Math.round((1 - Math.min(1, effectiveActiveLoad / Math.max(1, baselinePeakLoad))) * 100)
-        )
-      );
-    }
+    const decayedFraction = 1 - Math.pow(0.5, cleanMs / NICOTINE_HALF_LIFE_MS);
+    plasmaClearPct = Math.max(0, Math.min(99, Math.round(decayedFraction * 100)));
   }
 
   const formatDailyPaceStatus = () => {
@@ -1859,7 +1850,7 @@ function tickRealtimeUI() {
     dom.wakeMorningBanner.classList.toggle("hidden", !showWakeStrip);
     if (showWakeStrip) {
       const sleepMins = Math.floor(bio.cleanMs / 60000);
-      const sleepText = `Після сну: ${formatMinutesToReadable(sleepMins)} без стіків · Кров чиста на ${bio.plasmaClearPct}%`;
+      const sleepText = `Після сну: ${formatMinutesToReadable(sleepMins)} без стіків`;
       const holdMin = wakeSync.holdMin;
       const achieved = holdMin >= WAKE_BUFFER_TARGET_MIN;
       dom.wakeMorningBanner.classList.toggle("is-achieved", achieved);
@@ -1942,7 +1933,7 @@ function tickRealtimeUI() {
   // KPI Card 2: Live Plasma Clearance in Phase 2, or Waking Pause Rhythm in Phase 1
   if (appData.phase === "quit") {
     const receptorPct = Math.min(100, Math.floor((bio.cleanMs / RECEPTOR_NORM_MS) * 100));
-    dom.rhythmCardLabel.textContent = "Виведення нікотину";
+    dom.rhythmCardLabel.textContent = "Нікотин із плазми";
     dom.rhythmCardValue.textContent = `${bio.plasmaClearPct}%`;
     dom.rhythmCardValue.classList.remove("val-warn");
     dom.rhythmCardValue.classList.toggle("val-good", bio.plasmaClearPct >= 90);
@@ -3165,7 +3156,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v6.6.37";
+const APP_BUILD_VERSION = "v6.6.38";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {

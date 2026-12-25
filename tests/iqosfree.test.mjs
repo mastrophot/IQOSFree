@@ -923,3 +923,30 @@ test("Journal timeline computes real pause deltas (+XX хв, після сну),
   assert.equal(formatCompactPauseMin(60), "1 год");
   assert.equal(formatCompactPauseMin(70), "1г 10хв");
 });
+
+test("Wake strip never claims clean blood after sleep and plasma nicotine clearance tracks true half-life from last stick", () => {
+  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const appSrc = fs.readFileSync(path.join(ROOT, "js/app.js"), "utf8");
+  const htmlSrc = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(!appSrc.includes("Кров чиста на"), "Wake banner must never claim clean blood while cotinine remains");
+  assert.ok(!htmlSrc.includes("Кров чиста на"), "HTML must never claim clean blood");
+
+  const t0 = Date.UTC(2026, 11, 25, 8, 0, 0);
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [{ timestamp: t0, type: "regular", trigger: "wake" }],
+    settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
+  });
+
+  // Immediately after 1 stick (even with oldHabit=30), plasma clearance since last stick is 0%, not 84%!
+  assert.equal(calculateBioCore(state, t0, getPrepStepMeta(state, t0)).plasmaClearPct, 0);
+  assert.equal(
+    calculateBioCore(state, t0 + 2 * 3600000, getPrepStepMeta(state, t0 + 2 * 3600000)).plasmaClearPct,
+    50
+  );
+  assert.equal(
+    calculateBioCore(state, t0 + 8 * 3600000, getPrepStepMeta(state, t0 + 8 * 3600000)).plasmaClearPct,
+    94
+  );
+});
