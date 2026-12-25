@@ -1345,6 +1345,11 @@ body.is-bg-paused .lungs-breathe-wrap {
   height: 15px;
 }
 
+.insights-rhythm-block.is-fused-hourly .heatmap-strip.is-wide-slots {
+  gap: 4px;
+  height: 16px;
+}
+
 .insights-rhythm-block.is-fused-hourly .insights-block-head {
   order: 2;
   margin-top: 8px;
@@ -2325,7 +2330,7 @@ dialog::backdrop {
 
 .trigger-modal-actions {
   display: grid;
-  grid-template-columns: 1fr 1.35fr;
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
   margin-top: 2px;
 }

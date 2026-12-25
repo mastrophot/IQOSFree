@@ -3,6 +3,7 @@ import {
   getTriggerLabel,
   TRIGGER_LABELS,
   VALID_TRIGGERS,
+  NO_TRIGGER_KEY,
   normalizeTriggerKey,
   formatHoursToReadable,
   formatMinutesToReadable,
@@ -14,8 +15,8 @@ import {
   getWorldNowMs,
   getWorldClockMeta,
   syncWorldClock,
-} from "./utils.js?v=27";
-import { renderSmokeChart } from "./charts.js?v=53";
+} from "./utils.js?v=28";
+import { renderSmokeChart } from "./charts.js?v=54";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -24,7 +25,7 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=25";
+} from "./storage.js?v=26";
 
 // --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
 // 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
@@ -263,14 +264,6 @@ export function analyzeRhythmMetrics(smokeHistory, shiftInfo, oldHabit = 20, pla
   };
 }
 
-function detectSmartDefaultTrigger(isWakeUpStick = false, stickType = "regular") {
-  if (isWakeUpStick) return "wake";
-  const h = new Date(getWorldNowMs()).getHours();
-  if (h >= 23 || h < 5) return "bed";
-  if (stickType === "regular") return "craving";
-  return "habit";
-}
-
 function getDefaultAppData() {
   const now = getWorldNowMs();
   return {
@@ -321,7 +314,7 @@ function sanitizeSmokeHistory(rawHistory, migrateLegacyBoredom = false) {
     const rawTrig = item && item.trigger;
     const mappedTrig =
       migrateLegacyBoredom && rawTrig === "boredom" ? "craving" : rawTrig;
-    const trigger = normalizeTriggerKey(mappedTrig, type === "regular");
+    const trigger = normalizeTriggerKey(mappedTrig);
     cleaned.push({ timestamp: ts, type, trigger });
   }
 
@@ -1742,7 +1735,7 @@ function renderFullDashboard() {
   if (!isQuit && currentChartPeriod === "week") {
     for (let i = 6; i >= 0; i--) {
       const d = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - i);
-      const dayEnd = d.getTime() + 86400000;
+      const dayEnd = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - i + 1).getTime();
       if (dayEnd <= processOrigin) {
         weeklyLimits.push(null);
         weeklyTargetIntervals.push(null);
@@ -1756,7 +1749,7 @@ function renderFullDashboard() {
     }
   }
 
-  renderSmokeChart(
+  const chartSeries = renderSmokeChart(
     dom.smokeChart,
     appData.smokeHistory,
     currentChartPeriod,
@@ -1770,18 +1763,18 @@ function renderFullDashboard() {
     weeklyLimits,
     weeklyTargetIntervals
   );
-  renderInsightsAndTriggers(now, shiftInfo);
+  renderInsightsAndTriggers(now, shiftInfo, chartSeries);
 }
 
-function renderInsightsAndTriggers(now, shiftInfo) {
+function renderInsightsAndTriggers(now, shiftInfo, chartSeries = null) {
   let buckets = [];
   let axisLabels = [];
+  let fullAxisLabels = [];
+  let activeSlotFlags = [];
   let peakText = "Збираємо дані";
 
   const events = appData.smokeHistory;
   const dNow = new Date(now);
-  const sessionStartTs =
-    shiftInfo && !shiftInfo.willNextStickBeWakeUp ? shiftInfo.currentShiftStartTs : now;
 
   let triggerCutoff = 0;
   let triggerHeading = "Причини за весь час";
@@ -1803,10 +1796,13 @@ function renderInsightsAndTriggers(now, shiftInfo) {
 
   const triggerCounts = {};
   let triggerTotal = 0;
+  let periodEventsCount = 0;
 
   for (const ev of events) {
     if (ev.timestamp >= triggerCutoff) {
-      const k = normalizeTriggerKey(ev.trigger, ev.type === "regular");
+      periodEventsCount++;
+      const k = normalizeTriggerKey(ev.trigger);
+      if (k === NO_TRIGGER_KEY) continue;
       triggerCounts[k] = (triggerCounts[k] || 0) + 1;
       triggerTotal++;
     }
@@ -1819,18 +1815,11 @@ function renderInsightsAndTriggers(now, shiftInfo) {
 
   if (triggerTotal > 0) {
     const sorted = Object.entries(triggerCounts).sort((a, b) => b[1] - a[1]);
-    const displayItems = [];
-    if (sorted.length <= 4) {
-      for (const [k, v] of sorted) {
-        displayItems.push({ key: k, label: getTriggerLabel(k), count: v });
-      }
-    } else {
-      for (const [k, v] of sorted.slice(0, 3)) {
-        displayItems.push({ key: k, label: getTriggerLabel(k), count: v });
-      }
-      const restCount = sorted.slice(3).reduce((acc, [, v]) => acc + v, 0);
-      displayItems.push({ key: "other", label: "Інші причини", count: restCount });
-    }
+    const displayItems = sorted.map(([k, v]) => ({
+      key: k,
+      label: getTriggerLabel(k),
+      count: v,
+    }));
 
     const exactPcts = displayItems.map((entry) => (entry.count / triggerTotal) * 100);
     const roundedPcts = exactPcts.map((p) => Math.floor(p));
@@ -1850,7 +1839,7 @@ function renderInsightsAndTriggers(now, shiftInfo) {
       let toneClass = "is-routine";
       if (entry.key === "craving") {
         toneClass = "is-scheduled";
-      } else if (entry.key === "stress" || entry.key === "boredom" || entry.key === "habit") {
+      } else if (entry.key === "stress" || entry.key === "habit") {
         toneClass = "is-impulsive";
       }
 
@@ -1892,20 +1881,34 @@ function renderInsightsAndTriggers(now, shiftInfo) {
   } else {
     const emptySpan = document.createElement("span");
     emptySpan.className = "trigger-stat-empty";
-    emptySpan.textContent = "З'явиться після записів";
+    emptySpan.textContent =
+      periodEventsCount > 0 ? "Причини не вказувались" : "З'явиться після записів";
     dom.topTriggerValue.replaceChildren(emptySpan);
+  }
+
+  if (chartSeries && Array.isArray(chartSeries.regularCounts)) {
+    buckets = chartSeries.regularCounts.map(
+      (r, idx) => r + (chartSeries.emergencyCounts[idx] || 0)
+    );
+    axisLabels = chartSeries.labels || [];
+    fullAxisLabels = chartSeries.fullLabels || axisLabels;
+    activeSlotFlags =
+      Array.isArray(chartSeries.activeSlotFlags) && chartSeries.activeSlotFlags.length === buckets.length
+        ? chartSeries.activeSlotFlags
+        : buckets.map(() => true);
+  } else {
+    buckets = new Array(24).fill(0);
+    axisLabels = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"));
+    fullAxisLabels = axisLabels;
+    for (const ev of events) {
+      buckets[new Date(ev.timestamp).getHours()]++;
+    }
+    activeSlotFlags = buckets.map(() => events.length > 0);
   }
 
   let hasPeak = false;
   if (currentChartPeriod === "day") {
     dom.insightsTitle.textContent = "Добовий ритм";
-    buckets = new Array(24).fill(0);
-    axisLabels = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"));
-
-    for (const ev of events) {
-      buckets[new Date(ev.timestamp).getHours()]++;
-    }
-
     let maxSum = 0;
     let bestHour = 0;
     for (let h = 0; h <= 21; h++) {
@@ -1920,33 +1923,27 @@ function renderInsightsAndTriggers(now, shiftInfo) {
       peakText = `${String(bestHour).padStart(2, "0")}:00–${String(bestHour + 3).padStart(2, "0")}:00`;
     }
   } else if (currentChartPeriod === "week") {
-    dom.insightsTitle.textContent = "Тижневий ритм";
-    const rawDays = new Array(7).fill(0);
-    for (const ev of events) {
-      rawDays[new Date(ev.timestamp).getDay()]++;
-    }
-    const order = [1, 2, 3, 4, 5, 6, 0];
-    axisLabels = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
-    buckets = order.map((idx) => rawDays[idx]);
-
+    dom.insightsTitle.textContent = "Ритм за 7 днів";
+    const activeCount = activeSlotFlags.filter(Boolean).length;
     const maxVal = Math.max(...buckets, 0);
-    if (maxVal > 0) {
+    if (maxVal > 0 && activeCount >= 2) {
+      const bestIdx = buckets.indexOf(maxVal);
       hasPeak = true;
-      peakText = axisLabels[buckets.indexOf(maxVal)];
+      peakText = `${axisLabels[bestIdx]} (${maxVal} шт)`;
+    } else if (maxVal > 0) {
+      peakText = "1-й день обліку";
     }
   } else {
-    dom.insightsTitle.textContent = "Річний ритм";
-    buckets = new Array(12).fill(0);
-    const months = ["Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру"];
-    axisLabels = months;
-
-    for (const ev of events) {
-      buckets[new Date(ev.timestamp).getMonth()]++;
-    }
+    dom.insightsTitle.textContent = "Динаміка за 6 міс";
+    const activeCount = activeSlotFlags.filter(Boolean).length;
     const maxVal = Math.max(...buckets, 0);
-    if (maxVal > 0) {
+    if (maxVal > 0 && activeCount >= 2) {
+      const bestIdx = buckets.indexOf(maxVal);
       hasPeak = true;
-      peakText = months[buckets.indexOf(maxVal)];
+      peakText = `${axisLabels[bestIdx]} (${maxVal} шт)`;
+    } else if (maxVal > 0) {
+      const onlyIdx = activeSlotFlags.lastIndexOf(true);
+      peakText = onlyIdx >= 0 ? `${axisLabels[onlyIdx]} · 1-й місяць` : "Збираємо дані";
     }
   }
 
@@ -1957,7 +1954,7 @@ function renderInsightsAndTriggers(now, shiftInfo) {
   dom.peakHourValue.classList.toggle("is-empty", !hasPeak);
 
   const HEATMAP_PALETTE = [
-    "#86efac", // 0: 0 стіків — світло-зелений
+    "#86efac", // 0: 0 стіків у активному періоді — світло-зелений
     "#34d399", // 1: мінімум — смарагдовий
     "#84cc16", // 2: дуже низька — лаймовий
     "#cde01a", // 3: низька — жовто-зелений
@@ -1974,40 +1971,36 @@ function renderInsightsAndTriggers(now, shiftInfo) {
   const frag = document.createDocumentFragment();
   for (let i = 0; i < buckets.length; i++) {
     const val = buckets[i];
+    const isSlotActive = Boolean(activeSlotFlags[i]);
     const cell = document.createElement("div");
     cell.className = "heatmap-cell";
-    cell.title = `${axisLabels[i] || i}: ${val} шт`;
-    if (!hasAnyBucketData) {
+    if (!isSlotActive) {
       cell.style.backgroundColor = "rgba(255, 255, 255, 0.05)";
+      cell.title = `${fullAxisLabels[i] || axisLabels[i] || i}: даних ще не було`;
+    } else if (!hasAnyBucketData) {
+      cell.style.backgroundColor = "rgba(255, 255, 255, 0.05)";
+      cell.title = `${fullAxisLabels[i] || axisLabels[i] || i}: 0 шт`;
     } else if (val === 0) {
       cell.style.backgroundColor = HEATMAP_PALETTE[0];
+      cell.title = `${fullAxisLabels[i] || axisLabels[i] || i}: 0 шт`;
     } else {
       const level = Math.min(9, Math.max(1, Math.round(1 + (val / maxBucket) * 8)));
       cell.style.backgroundColor = HEATMAP_PALETTE[level];
       if (level === 9) {
         cell.style.boxShadow = "0 0 6px rgba(220, 15, 34, 0.55)";
       }
+      cell.title = `${fullAxisLabels[i] || axisLabels[i] || i}: ${val} шт`;
     }
     frag.appendChild(cell);
   }
   dom.activityHeatmap.replaceChildren(frag);
+  dom.activityHeatmap.classList.toggle("is-wide-slots", buckets.length <= 12);
 
-  const isAlignedHourly = currentChartPeriod === "day" && axisLabels.length === 24;
   const rhythmBlock = dom.activityHeatmap.closest(".insights-rhythm-block");
   if (rhythmBlock) {
-    rhythmBlock.classList.toggle("is-fused-hourly", isAlignedHourly);
+    rhythmBlock.classList.add("is-fused-hourly");
   }
-
-  dom.heatmapLabels.classList.toggle("hidden", isAlignedHourly);
-  dom.heatmapLabels.classList.toggle("is-dense-24", axisLabels.length === 24);
-  dom.heatmapLabels.classList.toggle("is-dense-12", axisLabels.length === 12);
-  const labelFrag = document.createDocumentFragment();
-  for (const text of axisLabels) {
-    const span = document.createElement("span");
-    span.textContent = text;
-    labelFrag.appendChild(span);
-  }
-  dom.heatmapLabels.replaceChildren(labelFrag);
+  dom.heatmapLabels.classList.add("hidden");
 }
 
 // --- Core User Actions ---
@@ -2063,7 +2056,6 @@ function handleSmoke(type = "regular") {
     }, 900);
   }
 
-  const autoTrigger = detectSmartDefaultTrigger(isWakeUpStick, type);
   appData.onboarded = true;
   if (isFirstEverStick) {
     appData.prepStartDate = now;
@@ -2073,7 +2065,7 @@ function handleSmoke(type = "regular") {
   appData.smokeHistory.push({
     timestamp: now,
     type,
-    trigger: autoTrigger,
+    trigger: NO_TRIGGER_KEY,
   });
 
   lastRenderedHealth = -1;
@@ -2092,20 +2084,20 @@ function handleSmoke(type = "regular") {
   } else if (type === "slip") {
     toastTitle = "Осічку зафіксовано";
   }
-  showUndoAndTriggerToast(toastTitle, autoTrigger);
+  showUndoAndTriggerToast(toastTitle);
 }
 
-function showUndoAndTriggerToast(titleText, activeTrig) {
+function showUndoAndTriggerToast(titleText) {
   clearTimeout(undoTimeoutId);
   clearInterval(undoIntervalId);
 
   dom.toastTriggerBtns.forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.trigger === activeTrig);
+    btn.classList.remove("active");
   });
 
   let secondsLeft = 25;
   dom.undoToastTitle.textContent = titleText;
-  dom.undoTimerText.textContent = `Оберіть причину · автозбереження через ${secondsLeft} с`;
+  dom.undoTimerText.textContent = `Оберіть причину в 1 дотик · закриється через ${secondsLeft} с`;
   if (dom.undoNotification && !dom.undoNotification.open) {
     dom.undoNotification.showModal();
   }
@@ -2115,7 +2107,7 @@ function showUndoAndTriggerToast(titleText, activeTrig) {
     if (secondsLeft <= 0) {
       hideUndoToast();
     } else {
-      dom.undoTimerText.textContent = `Оберіть причину · автозбереження через ${secondsLeft} с`;
+      dom.undoTimerText.textContent = `Оберіть причину в 1 дотик · закриється через ${secondsLeft} с`;
     }
   }, 1000);
 
@@ -2127,21 +2119,15 @@ function updateLastEventTrigger(newTrigger) {
   if (appData.smokeHistory.length === 0) return;
 
   appData.smokeHistory[appData.smokeHistory.length - 1].trigger = newTrigger;
-  dom.toastTriggerBtns.forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.trigger === newTrigger);
-  });
   persistState(appData, true);
-  const now = getWorldNowMs();
-  const prepMeta = getPrepStepMeta(appData, now);
-  renderInsightsAndTriggers(now, prepMeta.shiftInfo);
+  hideUndoToast();
+  renderFullDashboard();
+  showStatusToast("Причину збережено", getTriggerLabel(newTrigger), "", null, 1800);
 }
 
 function handleSaveTriggerModal() {
   if (!dom.undoNotification || !dom.undoNotification.open) return;
   hideUndoToast();
-  const last = appData.smokeHistory[appData.smokeHistory.length - 1];
-  const trigLabel = last ? getTriggerLabel(last.trigger) : "";
-  showStatusToast("Збережено", trigLabel ? `Причина: ${trigLabel}` : "", "", null, 1800);
 }
 
 function hideUndoToast() {
@@ -2443,7 +2429,7 @@ function syncVaultStandaloneUI() {
   }
 }
 
-const APP_BUILD_VERSION = "v6.6.32";
+const APP_BUILD_VERSION = "v6.6.33";
 
 function updateVaultSyncMetaUI() {
   if (!dom.vaultSyncMeta) return;
@@ -2641,7 +2627,12 @@ function renderRecentSticksList() {
     const trigSelect = document.createElement("select");
     trigSelect.className = "setting-select history-trig-select";
     trigSelect.setAttribute("aria-label", "Причина");
-    const activeTrig = normalizeTriggerKey(item.trigger, item.type === "regular");
+    const activeTrig = normalizeTriggerKey(item.trigger);
+    const noneOpt = document.createElement("option");
+    noneOpt.value = NO_TRIGGER_KEY;
+    noneOpt.textContent = "Причину не вказано";
+    if (activeTrig === NO_TRIGGER_KEY) noneOpt.selected = true;
+    trigSelect.appendChild(noneOpt);
     for (const [tKey, tLabel] of Object.entries(TRIGGER_LABELS)) {
       const opt = document.createElement("option");
       opt.value = tKey;
@@ -2680,7 +2671,7 @@ function renderRecentSticksList() {
       const prevMinuteTs = Math.floor(item.timestamp / 60000) * 60000;
       const newMinuteTs = Math.floor(parsedTs / 60000) * 60000;
       const timeChanged = newMinuteTs !== prevMinuteTs;
-      const newTrig = normalizeTriggerKey(trigSelect.value, item.type === "regular");
+      const newTrig = normalizeTriggerKey(trigSelect.value);
 
       item.trigger = newTrig;
       if (timeChanged) {
@@ -2735,7 +2726,7 @@ function openHistoryLogModal() {
   const now = getWorldNowMs();
   dom.addStickTimeInput.max = toLocalDateTimeInputValue(now);
   dom.addStickTimeInput.value = toLocalDateTimeInputValue(now - 15 * 60000);
-  dom.addStickTriggerSelect.value = "craving";
+  dom.addStickTriggerSelect.value = NO_TRIGGER_KEY;
   renderRecentSticksList();
   dom.historyLogModal.showModal();
 }
@@ -2757,7 +2748,7 @@ function handleAddBackdatedStick() {
     finalTs += 1000;
   }
 
-  const trigger = normalizeTriggerKey(dom.addStickTriggerSelect.value, true);
+  const trigger = normalizeTriggerKey(dom.addStickTriggerSelect.value);
   const newEntry = { timestamp: finalTs, type: "regular", trigger };
 
   appData.onboarded = true;

@@ -27,8 +27,8 @@
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
     <link rel="manifest" href="manifest.json?v=5" />
 
-    <link rel="stylesheet" href="style.css?v=47" />
-    <script type="module" src="js/app.js?v=77"></script>
+    <link rel="stylesheet" href="style.css?v=48" />
+    <script type="module" src="js/app.js?v=78"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -556,7 +556,7 @@
               Відновити
             </button>
           </div>
-          <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.32 · Перевірка часу UTC…</p>
+          <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.33 · Перевірка часу UTC…</p>
         </div>
 
         <div class="widget-option-card">
@@ -601,15 +601,13 @@
           <div class="history-add-grid">
             <input type="datetime-local" id="addStickTimeInput" class="reason-text-input history-dt-input" aria-label="Час стіка" />
             <select id="addStickTriggerSelect" class="setting-select history-trig-select" aria-label="Причина">
+              <option value="none">Причину не вказано</option>
               <option value="craving">Тяга / за графіком</option>
-              <option value="wake">Прокинувся</option>
-              <option value="meal">Після їжі</option>
-              <option value="stress">Стрес / тривога</option>
-              <option value="boredom">Від нудьги</option>
-              <option value="focus">Перемкнути голову</option>
-              <option value="reward">Видихнути / пауза</option>
-              <option value="bed">Перед сном</option>
               <option value="habit">На автоматі</option>
+              <option value="meal">Після їжі</option>
+              <option value="stress">Стрес / нерви</option>
+              <option value="bed">Перед сном</option>
+              <option value="wake">Прокинувся</option>
             </select>
           </div>
           <button type="button" id="addBackdatedStickBtn" class="btn-primary-save btn-no-margin">
@@ -758,24 +756,21 @@
     >
       <div class="trigger-modal-head">
         <span id="undoToastTitle" class="trigger-modal-title">Стік зафіксовано</span>
-        <span id="undoTimerText" class="trigger-modal-sub">Оберіть причину · автозбереження через 25 с</span>
+        <span id="undoTimerText" class="trigger-modal-sub">Оберіть причину в 1 дотик · закриється через 25 с</span>
       </div>
 
       <div class="toast-triggers-row" aria-label="Причина викуреного стіка">
-        <button type="button" class="toast-trig-btn trig-btn-wide" data-trigger="craving">Тяга / за графіком</button>
-        <button type="button" class="toast-trig-btn" data-trigger="wake">Прокинувся</button>
-        <button type="button" class="toast-trig-btn" data-trigger="meal">Після їжі</button>
-        <button type="button" class="toast-trig-btn" data-trigger="stress">Стрес / тривога</button>
-        <button type="button" class="toast-trig-btn" data-trigger="boredom">Від нудьги</button>
-        <button type="button" class="toast-trig-btn" data-trigger="focus">Перемкнути голову</button>
-        <button type="button" class="toast-trig-btn" data-trigger="reward">Видихнути / пауза</button>
-        <button type="button" class="toast-trig-btn" data-trigger="bed">Перед сном</button>
+        <button type="button" class="toast-trig-btn" data-trigger="craving">Тяга / за графіком</button>
         <button type="button" class="toast-trig-btn" data-trigger="habit">На автоматі</button>
+        <button type="button" class="toast-trig-btn" data-trigger="meal">Після їжі</button>
+        <button type="button" class="toast-trig-btn" data-trigger="stress">Стрес / нерви</button>
+        <button type="button" class="toast-trig-btn" data-trigger="bed">Перед сном</button>
+        <button type="button" class="toast-trig-btn" data-trigger="wake">Прокинувся</button>
       </div>
 
       <div class="trigger-modal-actions">
         <button type="button" id="undoActionBtn" class="btn-trigger-undo">Скасувати стік</button>
-        <button type="button" id="saveTriggerBtn" class="btn-trigger-save">Зберегти</button>
+        <button type="button" id="saveTriggerBtn" class="btn-utility">Без причини</button>
       </div>
     </dialog>
 

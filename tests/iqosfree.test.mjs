@@ -24,6 +24,13 @@ import {
   VAULT_CACHE_NAME,
 } from "../js/storage.js";
 import { computeChartSeries } from "../js/charts.js";
+import {
+  TRIGGER_LABELS,
+  VALID_TRIGGERS,
+  NO_TRIGGER_KEY,
+  normalizeTriggerKey,
+  formatAxisMoneyTick,
+} from "../js/utils.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -521,4 +528,90 @@ test("Sleepless 24h+ marathon never splits into a fake new session without real 
   const meta = getPrepStepMeta(state, t0 + 24.5 * 3600000);
   assert.equal(meta.shiftInfo.sessions.length, 1);
   assert.equal(meta.shiftInfo.smokedInCurrentShift, 25);
+});
+
+test("6 motives + explicit none trigger round-trip in IQOS7 binary codec and map retired keys cleanly", async () => {
+  assert.equal(VALID_TRIGGERS.length, 6);
+  assert.equal(normalizeTriggerKey("none"), NO_TRIGGER_KEY);
+  assert.equal(normalizeTriggerKey(undefined), NO_TRIGGER_KEY);
+  assert.equal(normalizeTriggerKey("boredom"), "habit");
+  assert.equal(normalizeTriggerKey("focus"), "habit");
+  assert.equal(normalizeTriggerKey("reward"), "habit");
+  assert.ok(TRIGGER_LABELS.stress.includes("Стрес"));
+
+  const t0 = Date.UTC(2026, 11, 24, 18, 0, 0);
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: t0, type: "regular", trigger: "wake" },
+      { timestamp: t0 + 60 * 60000, type: "regular", trigger: "none" },
+      { timestamp: t0 + 120 * 60000, type: "emergency", trigger: "meal" },
+    ],
+    settings: { currency: "USD", packPrice: 4, packSize: 20, oldHabit: 30, prepDurationDays: 21 },
+  });
+
+  const code = await encodeRecoveryString(state);
+  const restored = sanitizeAppData((await decodeRecoveryInput(code)).data);
+  assert.equal(restored.smokeHistory[0].trigger, "wake");
+  assert.equal(restored.smokeHistory[1].trigger, "none");
+  assert.equal(restored.smokeHistory[2].trigger, "meal");
+});
+
+test("Week chart buckets by true calendar day across midnight, splits Prep Money planned vs emergency, and grays inactive months", () => {
+  const dec24_22 = new Date(2026, 11, 24, 22, 0, 0).getTime();
+  const dec25_00 = new Date(2026, 11, 25, 0, 45, 0).getTime();
+  const nowDec25 = new Date(2026, 11, 25, 1, 30, 0).getTime();
+
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: dec24_22, type: "regular", trigger: "craving" },
+      { timestamp: dec24_22 + 30 * 60000, type: "emergency", trigger: "habit" },
+      { timestamp: dec25_00, type: "regular", trigger: "none" },
+    ],
+    settings: { currency: "USD", packPrice: 4, packSize: 20, oldHabit: 30, prepDurationDays: 21 },
+  });
+  const meta = getPrepStepMeta(state, nowDec25);
+
+  const weekMoney = computeChartSeries(
+    state.smokeHistory,
+    "week",
+    "money",
+    state.settings,
+    "prep",
+    meta.dailyLimit,
+    meta.intervalMinutes,
+    state.appStartDate,
+    meta.shiftInfo,
+    null,
+    null,
+    nowDec25
+  );
+  // Dec 24 (index 5) has 2 sticks (1 reg = $0.20, 1 em = $0.20 -> total $0.40, planned $0.20)
+  // Dec 25 Today (index 6) has 1 stick at 00:45 ($0.20) instead of 0!
+  assert.equal(weekMoney.regularCounts[5] + weekMoney.emergencyCounts[5], 2);
+  assert.equal(weekMoney.regularCounts[6] + weekMoney.emergencyCounts[6], 1);
+  assert.ok(Math.abs(weekMoney.moneyVals[5] - 0.4) < 1e-6);
+  assert.ok(Math.abs(weekMoney.plannedMoneyVals[5] - 0.2) < 1e-6);
+
+  const sixMonth = computeChartSeries(
+    state.smokeHistory,
+    "all",
+    "sticks",
+    state.settings,
+    "prep",
+    meta.dailyLimit,
+    meta.intervalMinutes,
+    state.appStartDate,
+    meta.shiftInfo,
+    null,
+    null,
+    nowDec25
+  );
+  // Months Jul..Nov (0..4) were before appStartDate -> inactive (false), only Dec (5) is active (true)
+  assert.deepEqual(sixMonth.activeSlotFlags, [false, false, false, false, false, true]);
+  assert.equal(formatAxisMoneyTick(4.5, 6, "USD"), "$4.5");
+  assert.equal(formatAxisMoneyTick(150, 200, "UAH"), "150₴");
 });

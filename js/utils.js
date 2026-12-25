@@ -30,38 +30,41 @@ export function getWakeShiftMinutes(planIntervalMinutes = 60) {
   return Math.max(240, iv + 90);
 }
 
-// Psychophysiological smoking motives grounded in WISDM / MRSS scales
+// 6 practical smoking motives + explicit "none" when skipped
 export const TRIGGER_LABELS = {
   craving: "Тяга / за графіком",
-  wake: "Прокинувся",
-  meal: "Після їжі",
-  stress: "Стрес / тривога",
-  boredom: "Від нудьги",
-  focus: "Перемкнути голову",
-  reward: "Видихнути / пауза",
-  bed: "Перед сном",
   habit: "На автоматі",
+  meal: "Після їжі",
+  stress: "Стрес / нерви",
+  bed: "Перед сном",
+  wake: "Прокинувся",
 };
 
 export const VALID_TRIGGERS = Object.keys(TRIGGER_LABELS);
+export const NO_TRIGGER_KEY = "none";
 
 const LEGACY_TRIGGER_MAP = {
-  coffee: "focus",
-  work: "focus",
+  boredom: "habit",
+  focus: "habit",
+  reward: "habit",
+  coffee: "habit",
+  work: "habit",
   wc: "habit",
-  alcohol: "reward",
+  alcohol: "habit",
   road: "habit",
 };
 
-export function normalizeTriggerKey(rawKey, isScheduledRegular = false) {
+export function normalizeTriggerKey(rawKey) {
+  if (rawKey === NO_TRIGGER_KEY) return NO_TRIGGER_KEY;
   if (VALID_TRIGGERS.includes(rawKey)) return rawKey;
   if (rawKey && LEGACY_TRIGGER_MAP[rawKey]) return LEGACY_TRIGGER_MAP[rawKey];
-  return isScheduledRegular ? "craving" : "habit";
+  return NO_TRIGGER_KEY;
 }
 
 export function getTriggerLabel(key) {
   const norm = normalizeTriggerKey(key);
-  return TRIGGER_LABELS[norm] || TRIGGER_LABELS.craving;
+  if (norm === NO_TRIGGER_KEY) return "Причину не вказано";
+  return TRIGGER_LABELS[norm] || "Причину не вказано";
 }
 
 export function formatHoursToReadable(totalHours) {
@@ -148,6 +151,19 @@ export function formatMoney(amount, currency = "UAH", signed = false) {
   if (currency === "USD") return `${signPrefix}$${formatted}`;
   if (currency === "EUR") return `${signPrefix}€${formatted}`;
   return `${signPrefix}${formatted} ₴`;
+}
+
+export function formatAxisMoneyTick(val, yMax, currency = "UAH") {
+  const numVal = Math.max(0, Number(val) || 0);
+  let numStr = "0";
+  if (numVal > 0) {
+    if (numVal >= 100) numStr = `${Math.round(numVal)}`;
+    else if (yMax <= 4) numStr = `${Number(numVal.toFixed(2))}`;
+    else numStr = `${Number(numVal.toFixed(numVal % 1 === 0 ? 0 : 1))}`;
+  }
+  if (currency === "USD") return `$${numStr}`;
+  if (currency === "EUR") return `€${numStr}`;
+  return `${numStr}₴`;
 }
 
 export function formatExactTargetDateUk(targetMs, nowMs = getWorldNowMs()) {

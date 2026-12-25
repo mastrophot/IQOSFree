@@ -1,4 +1,4 @@
-import { getWorldNowMs } from "./utils.js?v=27";
+import { getWorldNowMs } from "./utils.js?v=28";
 
 const LS_PRIMARY_KEY = "iqosfree_data_v5";
 const LS_BACKUP_KEY = "iqosfree_data_v5_backup";
@@ -320,6 +320,7 @@ const TRIGGER_TABLE = [
   "reward",
   "bed",
   "habit",
+  "none",
 ];
 const URGE_EXTENSION_TAG = 0x55; // 'U' optional trailing extension block in v2
 
@@ -450,7 +451,8 @@ function packStateBinary(state) {
         prevMin = prevMin + deltaMin;
       }
       const typeIdx = Math.max(0, TYPE_TABLE.indexOf(item.type));
-      const trigIdx = Math.max(0, TRIGGER_TABLE.indexOf(item.trigger));
+      const rawTrigIdx = TRIGGER_TABLE.indexOf(item.trigger);
+      const trigIdx = rawTrigIdx >= 0 ? rawTrigIdx : 9;
       out.push(((typeIdx & 0x03) << 4) | (trigIdx & 0x0f));
     }
     for (let i = 0; i < history.length; i++) {
@@ -526,7 +528,7 @@ function unpackStateBinary(bytes) {
       if (cursor.offset >= bytes.length) throw new Error("Truncated history");
       const meta = bytes[cursor.offset++];
       const type = TYPE_TABLE[(meta >> 4) & 0x03] || "regular";
-      const trigger = TRIGGER_TABLE[meta & 0x0f] || "craving";
+      const trigger = TRIGGER_TABLE[meta & 0x0f] || "none";
       rawMins.push(curMin);
       smokeHistory.push({ timestamp: curMin * 60000, type, trigger });
     }
