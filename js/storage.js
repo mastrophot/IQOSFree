@@ -497,7 +497,6 @@ function packStateBinary(state) {
             h.answers.length === 13
         )
         .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
-        .slice(-32)
     : [];
   if (heatpaqs.length > 0) {
     out.push(HEATPAQ_EXTENSION_TAG);
@@ -525,7 +524,6 @@ function packStateBinary(state) {
             (ev.action === "freeze" || ev.action === "unfreeze")
         )
         .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
-        .slice(-64)
     : [];
   if (stepCtrls.length > 0) {
     out.push(FREEZE_EXTENSION_TAG);
@@ -543,7 +541,6 @@ function packStateBinary(state) {
     ? [...state.wakeDelayHistory]
         .filter((w) => w && Number.isFinite(Number(w.timestamp)) && Number(w.timestamp) > 0)
         .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
-        .slice(-60)
     : [];
   if (wakeDelays.length > 0) {
     out.push(WAKE_DELAY_EXTENSION_TAG);

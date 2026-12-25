@@ -731,8 +731,8 @@ test("Wake-on-open tracker automatically resets 04:30 night peek after 60m close
   assert.equal(recorded.sleepMin, Math.round((firstMorningStickTs - lastEveningStick) / 60000));
 });
 
-test("Adaptive Red Zone detects cross-midnight slip clusters (23:00-02:00) and adapts when slip hours shift", () => {
-  const mkLocalTs = (dayOffset, hour) => new Date(2026, 11, 15 + dayOffset, hour, 15, 0).getTime();
+test("Adaptive Red Zone aggregates all-time slip clusters across midnight (23:00-02:00) without discarding history >14d and adapts when cumulative peak shifts", () => {
+  const mkLocalTs = (dayOffset, hour) => new Date(2026, 11, 1 + dayOffset, hour, 15, 0).getTime();
   const history = [
     { timestamp: mkLocalTs(0, 23), type: "emergency", trigger: "habit" },
     { timestamp: mkLocalTs(1, 0), type: "emergency", trigger: "habit" },
@@ -742,26 +742,29 @@ test("Adaptive Red Zone detects cross-midnight slip clusters (23:00-02:00) and a
     { timestamp: mkLocalTs(2, 14), type: "emergency", trigger: "meal" },
   ];
 
-  const atMidnight = new Date(2026, 11, 20, 0, 30, 0).getTime();
-  const rzNight = computeAdaptiveRedZone(history, atMidnight);
-  assert.equal(rzNight.hasZone, true);
-  assert.equal(rzNight.windowLabel, "23:00–02:00");
-  assert.equal(rzNight.isActiveNow, true);
-
-  const atNoon = new Date(2026, 11, 20, 12, 0, 0).getTime();
-  assert.equal(computeAdaptiveRedZone(history, atNoon).isActiveNow, false);
-
-  // Now simulate behavior shifting 20 days later to afternoon slips (13:00-16:00)
-  const shifted = [
+  // Even 30 days later, the 5 night slips from days 0..2 are preserved in all-time stats (not dropped after 14d!)
+  // Adding 4 afternoon slips (total 5 afternoon vs 5 night -> add 2 more afternoon = 7 afternoon > 5 night)
+  const monthLaterNightStillWins = [
     ...history,
-    { timestamp: mkLocalTs(20, 13), type: "emergency", trigger: "meal" },
-    { timestamp: mkLocalTs(21, 14), type: "emergency", trigger: "habit" },
-    { timestamp: mkLocalTs(22, 15), type: "emergency", trigger: "habit" },
-    { timestamp: mkLocalTs(23, 13), type: "emergency", trigger: "habit" },
-    { timestamp: mkLocalTs(24, 14), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(25, 13), type: "emergency", trigger: "meal" },
+    { timestamp: mkLocalTs(26, 14), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(27, 15), type: "emergency", trigger: "habit" },
+  ];
+  const futureNight = new Date(2027, 0, 5, 0, 30, 0).getTime();
+  const rzAllTime = computeAdaptiveRedZone(monthLaterNightStillWins, futureNight);
+  assert.equal(rzAllTime.hasZone, true);
+  assert.equal(rzAllTime.windowLabel, "23:00–02:00", "Must use all-time slips, never forgetting pre-14d data");
+  assert.equal(rzAllTime.isActiveNow, true);
+
+  // Once cumulative all-time afternoon slips (13:00-16:00) surpass night slips (7 vs 5), Red Zone adapts to 13:00-16:00
+  const cumulativeShifted = [
+    ...monthLaterNightStillWins,
+    { timestamp: mkLocalTs(28, 13), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(29, 14), type: "emergency", trigger: "habit" },
+    { timestamp: mkLocalTs(30, 15), type: "emergency", trigger: "habit" },
   ];
   const futureAfternoon = new Date(2027, 0, 10, 14, 10, 0).getTime();
-  const rzShifted = computeAdaptiveRedZone(shifted, futureAfternoon);
+  const rzShifted = computeAdaptiveRedZone(cumulativeShifted, futureAfternoon);
   assert.equal(rzShifted.windowLabel, "13:00–16:00");
   assert.equal(rzShifted.isActiveNow, true);
   assert.equal(formatCircularThreeHourWindow(21), "21:00–24:00");

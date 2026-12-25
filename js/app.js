@@ -25,7 +25,7 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=27";
+} from "./storage.js?v=28";
 
 // --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
 // 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
@@ -415,7 +415,7 @@ function sanitizeHeatpaqHistory(rawList) {
     cleaned.push({ timestamp: ts, score, answers });
   }
   cleaned.sort((a, b) => a.timestamp - b.timestamp);
-  return cleaned.slice(-32);
+  return cleaned;
 }
 
 function sanitizeStepControlEvents(rawEvents) {
@@ -434,7 +434,7 @@ function sanitizeStepControlEvents(rawEvents) {
       deduped.push(ev);
     }
   }
-  return deduped.slice(-64);
+  return deduped;
 }
 
 function sanitizeWakeTracker(rawTracker) {
@@ -466,7 +466,7 @@ function sanitizeWakeDelayHistory(rawDelays) {
     cleaned.push({ timestamp: ts, sleepMin, delayMin });
   }
   cleaned.sort((a, b) => a.timestamp - b.timestamp);
-  return cleaned.slice(-60);
+  return cleaned;
 }
 
 export function computeHistoricalLongestStreakHours(state, nowMs = null) {
@@ -1294,22 +1294,19 @@ export function computeAdaptiveRedZone(smokeHistory, now) {
   };
   if (!Array.isArray(smokeHistory) || smokeHistory.length === 0) return empty;
 
+  // All-time statistical pool of premature / slip sticks (no artificial 14-day cutoff)
   const allSlips = smokeHistory.filter((s) => s && (s.type === "emergency" || s.type === "slip"));
   if (allSlips.length < 4) return empty;
 
-  const cutoff14d = now - 14 * 86400000;
-  const recentSlips = allSlips.filter((s) => s.timestamp >= cutoff14d);
-  const pool = recentSlips.length >= 4 ? recentSlips : allSlips;
-
   const buckets = new Array(24).fill(0);
-  for (const s of pool) {
+  for (const s of allSlips) {
     buckets[new Date(s.timestamp).getHours()]++;
   }
 
   const { bestHour, maxSum } = findCircularPeakThreeHourWindow(buckets);
   if (bestHour < 0 || maxSum < 3) return empty;
 
-  const share = maxSum / pool.length;
+  const share = maxSum / allSlips.length;
   if (share < 0.2) return empty;
 
   const curHour = new Date(now).getHours();
@@ -1401,9 +1398,6 @@ export function consumeWakeDelayOnStick(state, prevLastSmokeTs, stickNowTs) {
     sleepMin,
     delayMin,
   });
-  if (state.wakeDelayHistory.length > 60) {
-    state.wakeDelayHistory = state.wakeDelayHistory.slice(-60);
-  }
   state.wakeTracker = null;
   return { sleepMin, delayMin };
 }
@@ -2675,9 +2669,6 @@ function handleSaveHeatpaqAssessment() {
     score: prof.score,
     answers: prof.answers,
   });
-  if (appData.heatpaqHistory.length > 32) {
-    appData.heatpaqHistory = appData.heatpaqHistory.slice(-32);
-  }
 
   persistState(appData, true);
   if (dom.heatpaqModal && dom.heatpaqModal.open) dom.heatpaqModal.close();
@@ -2702,9 +2693,6 @@ function handleToggleStepFreeze() {
 
   const nextAction = prepMeta.isFrozenNow ? "unfreeze" : "freeze";
   appData.stepControlEvents.push({ timestamp: now, action: nextAction });
-  if (appData.stepControlEvents.length > 64) {
-    appData.stepControlEvents = appData.stepControlEvents.slice(-64);
-  }
 
   persistState(appData, true);
   renderFullDashboard();
@@ -3164,7 +3152,7 @@ function syncVaultStandaloneUI() {
   }
 }
 
-const APP_BUILD_VERSION = "v6.6.34";
+const APP_BUILD_VERSION = "v6.6.35";
 
 function updateVaultSyncMetaUI() {
   if (!dom.vaultSyncMeta) return;
