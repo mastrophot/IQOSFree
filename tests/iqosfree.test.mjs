@@ -20,6 +20,7 @@ import {
   syncWakeOpenTracker,
   consumeWakeDelayOnStick,
   NIGHT_PEEK_RESET_MS,
+  shouldShowStepFreezeControl,
   calculateBioCore,
   calculateHonestFinances,
   getPrepStepMeta,
@@ -795,4 +796,71 @@ test("HeaTPAQ 13-item profile scoring and IQOS7 binary extension round-trip clea
   assert.deepEqual(restored.heatpaqHistory[0].answers, maxAnswers);
   assert.deepEqual(restored.stepControlEvents, base.stepControlEvents);
   assert.deepEqual(restored.wakeDelayHistory, base.wakeDelayHistory);
+});
+
+test("shouldShowStepFreezeControl hides button on clean shifts and surfaces it only on plateau, rollback, mid-shift breakdown, or active freeze/grace", () => {
+  const t0 = Date.UTC(2026, 11, 1, 8, 0, 0);
+  // Clean Day 1 (2 on-schedule sticks) -> hidden!
+  let state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: t0, type: "regular", trigger: "wake" },
+      { timestamp: t0 + 70 * 60000, type: "regular", trigger: "craving" },
+      { timestamp: t0 + 140 * 60000, type: "regular", trigger: "craving" },
+    ],
+    settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
+  });
+  let meta = getPrepStepMeta(state, t0 + 160 * 60000);
+  assert.equal(shouldShowStepFreezeControl(state, meta), false, "Must stay hidden during clean shift");
+
+  // Clean Day 2 morning after Day 1 passed (>=60%) -> still hidden!
+  const day2Start = t0 + 86400000;
+  state.smokeHistory.push(
+    { timestamp: day2Start, type: "regular", trigger: "wake" },
+    { timestamp: day2Start + 70 * 60000, type: "regular", trigger: "craving" }
+  );
+  meta = getPrepStepMeta(state, day2Start + 80 * 60000);
+  assert.equal(shouldShowStepFreezeControl(state, meta), false, "Must stay hidden after a passed shift");
+
+  // Mid-shift breakdown on Day 2: user logs 2 early emergency sticks (now 4 sticks in shift: 1 reg / 3 ev = 33% < 60%) -> appears!
+  state.smokeHistory.push(
+    { timestamp: day2Start + 90 * 60000, type: "emergency", trigger: "habit" },
+    { timestamp: day2Start + 105 * 60000, type: "emergency", trigger: "habit" }
+  );
+  meta = getPrepStepMeta(state, day2Start + 110 * 60000);
+  assert.equal(meta.isStrugglingCurrentShift, true);
+  assert.equal(shouldShowStepFreezeControl(state, meta), true, "Must appear when current shift drops <60% after 3+ sticks");
+
+  // Day 3 opens in Plateau (because Day 2 finished <60%) -> visible right at start of Day 3!
+  const day3Start = t0 + 2 * 86400000;
+  meta = getPrepStepMeta(state, day3Start);
+  assert.equal(meta.isPlateauToday, true);
+  assert.equal(shouldShowStepFreezeControl(state, meta), true, "Must appear during Plateau");
+
+  // User locks step ("freeze") -> stays visible so user can unfreeze; then wins Day 3 (>=60%) and unfreezes -> visible during Day-Chance, then disappears once Day-Chance passes!
+  state.stepControlEvents.push({ timestamp: day3Start - 60000, action: "freeze" });
+  state.smokeHistory.push(
+    { timestamp: day3Start, type: "regular", trigger: "wake" },
+    { timestamp: day3Start + 80 * 60000, type: "regular", trigger: "craving" },
+    { timestamp: day3Start + 160 * 60000, type: "regular", trigger: "craving" }
+  );
+  const day4Start = t0 + 3 * 86400000;
+  state.stepControlEvents.push({ timestamp: day4Start - 60000, action: "unfreeze" });
+  meta = getPrepStepMeta(state, day4Start);
+  assert.equal(meta.isGraceShiftNow, true);
+  assert.equal(shouldShowStepFreezeControl(state, meta), true, "Must stay visible during Grace Shift");
+
+  // User wins Day 4 Grace Shift (>=60%) -> Day 5 opens clean on higher step -> button vanishes again!
+  state.smokeHistory.push(
+    { timestamp: day4Start, type: "regular", trigger: "wake" },
+    { timestamp: day4Start + 90 * 60000, type: "regular", trigger: "craving" },
+    { timestamp: day4Start + 180 * 60000, type: "regular", trigger: "craving" }
+  );
+  const day5Start = t0 + 4 * 86400000;
+  meta = getPrepStepMeta(state, day5Start);
+  assert.equal(meta.isGraceShiftNow, false);
+  assert.equal(meta.isPlateauToday, false);
+  assert.equal(meta.isRollbackToday, false);
+  assert.equal(shouldShowStepFreezeControl(state, meta), false, "Must hide again once Grace Shift is won and user is cruising cleanly");
 });

@@ -903,11 +903,11 @@ export function getPrepStepMeta(state, now) {
   if (readyForQuit) {
     stepSub = `Рубіж ${endInterval} хв закріплено · час переходити на 0 стіків`;
   } else if (stepProg.isFrozenNow) {
-    stepSub = `Паузу ${intervalMinutes} хв застраховано від падіння · при ≥60% вчасно сходинка росте`;
+    stepSub = `Крок ${intervalMinutes} хв зафіксовано від падіння · при ≥60% вчасно сходинка росте`;
   } else if (stepProg.isGraceShiftNow) {
     stepSub = `День-шанс після розморозки · втримайте ≥60% вчасно, щоб не знижувати ${intervalMinutes} хв`;
   } else if (stepProg.isGraceArmedNextShift) {
-    stepSub = `Розморожено · сьогодні й наступну зміну діє ${intervalMinutes} хв (День-шанс)`;
+    stepSub = `Крок розморожено · сьогодні й наступну зміну діє ${intervalMinutes} хв (День-шанс)`;
   } else if (stepProg.isRollbackToday) {
     stepSub = "М'який відкат на 1 крок назад для спокійного закріплення паузи";
   } else if (stepProg.isPlateauToday) {
@@ -916,13 +916,29 @@ export function getPrepStepMeta(state, now) {
 
   let titleSuffix = "";
   if (stepProg.isFrozenNow) {
-    titleSuffix = " · Заморожено";
+    titleSuffix = " · Крок зафіксовано";
   } else if (stepProg.isGraceShiftNow) {
     titleSuffix = " · День-шанс";
   } else if (stepProg.isRollbackToday) {
     titleSuffix = " · Відкат −1";
   } else if (stepProg.isPlateauToday) {
     titleSuffix = " · Плато";
+  }
+
+  let isStrugglingCurrentShift = false;
+  if (!shiftInfo.willNextStickBeWakeUp && shiftInfo.sessions && shiftInfo.sessions.length > 0) {
+    const curSess = shiftInfo.sessions[shiftInfo.sessions.length - 1];
+    if (curSess && Array.isArray(curSess.sticks) && curSess.sticks.length >= 3) {
+      let ev = 0;
+      let reg = 0;
+      for (let j = 1; j < curSess.sticks.length; j++) {
+        ev++;
+        if (curSess.sticks[j].type === "regular") reg++;
+      }
+      if (ev >= 2 && reg / ev < PLATEAU_ADHERENCE_MIN) {
+        isStrugglingCurrentShift = true;
+      }
+    }
   }
 
   return {
@@ -934,6 +950,7 @@ export function getPrepStepMeta(state, now) {
     shiftInfo,
     isPlateauToday: stepProg.isPlateauToday,
     isRollbackToday: stepProg.isRollbackToday,
+    isStrugglingCurrentShift,
     isFrozenNow: stepProg.isFrozenNow,
     isGraceShiftNow: stepProg.isGraceShiftNow,
     isGraceArmedNextShift: stepProg.isGraceArmedNextShift,
@@ -944,6 +961,20 @@ export function getPrepStepMeta(state, now) {
     stepSub,
     readyForQuit,
   };
+}
+
+export function shouldShowStepFreezeControl(state, prepMeta) {
+  if (!state || state.phase !== "prep") return false;
+  if (!state.settings || !state.settings.autoStepProtocol) return false;
+  if (!prepMeta || !prepMeta.hasFirstStick || prepMeta.readyForQuit) return false;
+  return Boolean(
+    prepMeta.isFrozenNow ||
+      prepMeta.isGraceShiftNow ||
+      prepMeta.isGraceArmedNextShift ||
+      prepMeta.isPlateauToday ||
+      prepMeta.isRollbackToday ||
+      prepMeta.isStrugglingCurrentShift
+  );
 }
 
 export function getCleanOriginTime(state) {
@@ -1491,6 +1522,7 @@ function cacheDom() {
   dom.openVaultModalBtn = document.getElementById("openVaultModalBtn");
   dom.openSettingsButton = document.getElementById("openSettingsButton");
 
+  dom.stepGuideCard = document.querySelector(".step-guide-card");
   dom.stepTitleText = document.getElementById("stepTitleText");
   dom.stepSubText = document.getElementById("stepSubText");
   dom.stepFreezeToggleBtn = document.getElementById("stepFreezeToggleBtn");
@@ -2088,6 +2120,7 @@ function renderFullDashboard() {
     dom.stepSubText.textContent = quitSub;
     dom.stepSubText.classList.remove("hidden");
     if (dom.stepFreezeToggleBtn) dom.stepFreezeToggleBtn.classList.add("hidden");
+    if (dom.stepGuideCard) dom.stepGuideCard.classList.remove("has-freeze-btn");
   } else {
     dom.stepTitleText.textContent = prepMeta.stepTitle;
     dom.stepSubText.textContent = prepMeta.stepSub;
@@ -2095,22 +2128,25 @@ function renderFullDashboard() {
     dom.launchQuitCta.textContent = prepMeta.readyForQuit ? "Кинути зовсім →" : "Кинути зовсім";
     dom.launchQuitCta.classList.toggle("is-pulsing", prepMeta.readyForQuit);
 
+    const showFreeze = shouldShowStepFreezeControl(appData, prepMeta);
+    if (dom.stepGuideCard) {
+      dom.stepGuideCard.classList.toggle("has-freeze-btn", showFreeze);
+    }
     if (dom.stepFreezeToggleBtn) {
-      const showFreeze =
-        Boolean(appData.settings.autoStepProtocol) &&
-        prepMeta.hasFirstStick &&
-        !prepMeta.readyForQuit;
       dom.stepFreezeToggleBtn.classList.toggle("hidden", !showFreeze);
       if (showFreeze) {
-        dom.stepFreezeToggleBtn.textContent = prepMeta.isFrozenNow ? "Розморозити" : "Заморозити";
+        const iv = prepMeta.intervalMinutes;
+        dom.stepFreezeToggleBtn.textContent = prepMeta.isFrozenNow
+          ? `Розморозити крок (${iv} хв)`
+          : `Зафіксувати крок (${iv} хв)`;
         dom.stepFreezeToggleBtn.classList.toggle("is-frozen", Boolean(prepMeta.isFrozenNow));
         dom.stepFreezeToggleBtn.classList.toggle(
           "is-grace",
           Boolean(!prepMeta.isFrozenNow && (prepMeta.isGraceShiftNow || prepMeta.isGraceArmedNextShift))
         );
         dom.stepFreezeToggleBtn.title = prepMeta.isFrozenNow
-          ? "Розморозити паузу: сьогодні й наступну зміну (День-шанс) час між стіками не зменшиться"
-          : "Застрахувати поточну паузу від падіння вниз (при ≥60% вчасно сходинка росте далі)";
+          ? `Розморозити крок (${iv} хв): сьогодні й наступну зміну (День-шанс) пауза не зменшиться`
+          : `Зафіксувати поточний крок (${iv} хв) від падіння вниз (при ≥60% вчасно сходинка росте далі)`;
       }
     }
   }
@@ -2699,13 +2735,13 @@ function handleToggleStepFreeze() {
 
   if (nextAction === "freeze") {
     showStatusToast(
-      `Паузу ${prepMeta.intervalMinutes} хв заморожено`,
+      `Крок (${prepMeta.intervalMinutes} хв) зафіксовано`,
       "Захищено від відкатів назад · при ≥60% вчасно сходинка росте далі"
     );
   } else {
     showStatusToast(
-      "Паузу розморожено · День-шанс",
-      `Інтервал ${prepMeta.intervalMinutes} хв збережено сьогодні й на наступну зміну`
+      `Крок (${prepMeta.intervalMinutes} хв) розморожено · День-шанс`,
+      `Паузу ${prepMeta.intervalMinutes} хв збережено сьогодні й на наступну зміну`
     );
   }
 }
@@ -3152,7 +3188,7 @@ function syncVaultStandaloneUI() {
   }
 }
 
-const APP_BUILD_VERSION = "v6.6.35";
+const APP_BUILD_VERSION = "v6.6.36";
 
 function updateVaultSyncMetaUI() {
   if (!dom.vaultSyncMeta) return;
