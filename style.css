@@ -744,6 +744,7 @@ body.is-bg-paused .lungs-breathe-wrap {
   border: 1px solid var(--crimson-border);
   color: var(--crimson-text);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .context-alert-strip.is-wake-buffer {

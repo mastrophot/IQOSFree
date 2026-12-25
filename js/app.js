@@ -1839,7 +1839,7 @@ function tickRealtimeUI() {
   if (dom.redZoneBanner && dom.redZoneText) {
     dom.redZoneBanner.classList.toggle("hidden", !showRedZoneStrip);
     if (showRedZoneStrip) {
-      const nextRedText = `Червона зона зривів (${redZone.windowLabel}) · Приберіть кейс подалі зі столу`;
+      const nextRedText = `Червона зона зривів (${redZone.windowLabel}) · Приберіть девайс`;
       if (dom.redZoneText.textContent !== nextRedText) {
         dom.redZoneText.textContent = nextRedText;
       }
@@ -3156,7 +3156,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v6.6.38";
+const APP_BUILD_VERSION = "v6.6.39";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {
