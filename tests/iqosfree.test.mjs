@@ -11,6 +11,8 @@ import {
   analyzeHeatpaqProfile,
   computeDetoxStagePct,
   evaluateStickTypeAtIndex,
+  recalculateAllStickTypes,
+  summarizeAllTimeWakeDelays,
   applyJournalMutationRecalc,
   computeHistoricalLongestStreakHours,
   evaluateAdaptiveStepProgression,
@@ -949,4 +951,97 @@ test("Wake strip never claims clean blood after sleep and plasma nicotine cleara
     calculateBioCore(state, t0 + 8 * 3600000, getPrepStepMeta(state, t0 + 8 * 3600000)).plasmaClearPct,
     94
   );
+});
+
+test("recalculateAllStickTypes cascades full history on Journal or Settings change and preserves wake status after isolated night stick", () => {
+  const t0 = Date.UTC(2026, 11, 15, 8, 0, 0);
+  // oldHabit=20, 7 steps -> step 1 = 60m, step 2 = 75m
+  // Session 1: 4 sticks -> 1 reg (65m), 1 em (30m), 1 em (40m) => 1/3 = 33% (<60% -> Session 2 stays at 60m!)
+  const s2Start = t0 + 12 * 3600000;
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: t0, type: "regular", trigger: "wake" },
+      { timestamp: t0 + 65 * 60000, type: "regular", trigger: "craving" },
+      { timestamp: t0 + 95 * 60000, type: "emergency", trigger: "habit" },
+      { timestamp: t0 + 135 * 60000, type: "emergency", trigger: "habit" },
+      // Session 2: stick at +65m (regular under 60m plateau, BUT emergency if Session 1 passed and advanced to 75m!)
+      { timestamp: s2Start, type: "regular", trigger: "wake" },
+      { timestamp: s2Start + 65 * 60000, type: "regular", trigger: "craving" },
+    ],
+    settings: { oldHabit: 20, prepDurationDays: 7, autoStepProtocol: true },
+  });
+
+  // Delete the two emergency sticks in Session 1 -> Session 1 becomes 1/1 = 100% -> Session 2 advances to 75m -> +65m stick MUST cascade to "emergency"!
+  state.smokeHistory.splice(2, 2);
+  applyJournalMutationRecalc(state, [2], s2Start + 90 * 60000);
+  assert.equal(state.smokeHistory[3].type, "emergency");
+
+  // Isolated night stick (03:00 after 5h sleep, followed by 07:30 after 4.5h sleep): BOTH must show as wake sticks in Journal!
+  const n0 = Date.UTC(2026, 11, 20, 22, 0, 0);
+  const nightState = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: n0 - 3600000, type: "regular", trigger: "craving" },
+      { timestamp: n0, type: "regular", trigger: "bed" },
+      { timestamp: n0 + 5 * 3600000, type: "regular", trigger: "wake" },
+      { timestamp: n0 + 9.5 * 3600000, type: "regular", trigger: "wake" },
+      { timestamp: n0 + 10.7 * 3600000, type: "regular", trigger: "craving" },
+    ],
+    settings: { oldHabit: 20, prepDurationDays: 14, autoStepProtocol: true },
+  });
+  const jRes = buildJournalTimelineEntries(nightState, "all", n0 + 11 * 3600000);
+  assert.equal(jRes.filteredEntries[1].pauseTone, "is-wake");
+  assert.match(jRes.filteredEntries[1].pauseText, /^після сну/);
+  assert.equal(jRes.filteredEntries[2].pauseTone, "is-wake");
+});
+
+test("IQOS7 codec preserves exact second-level timestamps for step freeze, urges, HeaTPAQ, and wake delays", async () => {
+  const baseSecTs = Date.UTC(2026, 11, 20, 12, 34, 20); // 12:34:20
+  const freezeAfterStickTs = baseSecTs + 25000; // 12:34:45 (same minute, 25s AFTER last stick!)
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: baseSecTs - 3600000, type: "regular", trigger: "wake" },
+      { timestamp: baseSecTs - 2400000, type: "emergency", trigger: "habit" },
+      { timestamp: baseSecTs, type: "emergency", trigger: "habit" },
+      { timestamp: baseSecTs + 8 * 3600000 + 17000, type: "regular", trigger: "wake" },
+    ],
+    urgeHistory: [{ timestamp: baseSecTs + 13000, phase: "prep" }],
+    heatpaqHistory: [{ timestamp: baseSecTs + 39000, score: 26, answers: new Array(13).fill(2) }],
+    stepControlEvents: [{ timestamp: freezeAfterStickTs, action: "freeze" }],
+    wakeDelayHistory: [
+      { timestamp: baseSecTs + 8 * 3600000 + 17000, sleepMin: 480, delayMin: 24 },
+    ],
+    settings: { oldHabit: 20, prepDurationDays: 14, autoStepProtocol: true },
+  });
+
+  const encoded = await encodeRecoveryString(state);
+  const decoded = await decodeRecoveryInput(encoded);
+  const restored = sanitizeAppData(decoded.data);
+
+  assert.equal(restored.stepControlEvents[0].timestamp, freezeAfterStickTs);
+  assert.equal(restored.urgeHistory[0].timestamp, baseSecTs + 13000);
+  assert.equal(restored.heatpaqHistory[0].timestamp, baseSecTs + 39000);
+  assert.equal(restored.wakeDelayHistory[0].timestamp, baseSecTs + 8 * 3600000 + 17000);
+});
+
+test("summarizeAllTimeWakeDelays formats all-time morning hold stats cleanly", () => {
+  const empty = summarizeAllTimeWakeDelays([]);
+  assert.equal(empty.count, 0);
+  assert.match(empty.text, /Весь час:/);
+
+  const populated = summarizeAllTimeWakeDelays([
+    { timestamp: 1000, sleepMin: 450, delayMin: 10 },
+    { timestamp: 2000, sleepMin: 480, delayMin: 22 },
+    { timestamp: 3000, sleepMin: 500, delayMin: 28 },
+  ]);
+  assert.equal(populated.count, 3);
+  assert.equal(populated.avgMin, 20);
+  assert.equal(populated.maxMin, 28);
+  assert.equal(populated.goalHits, 2);
+  assert.equal(populated.text, "Весь час: сер. +20 хв · макс. +28 хв · 20+ хв: 2/3");
 });

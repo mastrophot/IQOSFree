@@ -1,13 +1,13 @@
-const CACHE_NAME = "iqosfree-v6.6.39";
+const CACHE_NAME = "iqosfree-v6.6.40";
 const USER_VAULT_CACHE = "iqosfree-user-vault-preserve";
 
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
-  "./style.css?v=55",
+  "./style.css?v=56",
   "./manifest.json?v=5",
-  "./js/app.js?v=85",
-  "./js/storage.js?v=28",
+  "./js/app.js?v=86",
+  "./js/storage.js?v=29",
   "./js/utils.js?v=28",
   "./js/charts.js?v=54",
   "./assets/fonts/inter-cyrillic-ext.woff2",
@@ -135,23 +135,6 @@ self.addEventListener("fetch", (event) => {
           if (fallback) return fallback;
           throw new Error(`Offline cache miss: ${url.pathname}`);
         });
-    })
-  );
-});
-
-self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  const targetUrl = "./";
-
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ("focus" in client) {
-          client.navigate(targetUrl);
-          return client.focus();
-        }
-      }
-      return self.clients.openWindow(targetUrl);
     })
   );
 });

@@ -27,8 +27,8 @@
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
     <link rel="manifest" href="manifest.json?v=5" />
 
-    <link rel="stylesheet" href="style.css?v=55" />
-    <script type="module" src="js/app.js?v=85"></script>
+    <link rel="stylesheet" href="style.css?v=56" />
+    <script type="module" src="js/app.js?v=86"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -142,6 +142,7 @@
             <div id="wakeMorningBanner" class="context-alert-strip is-wake-buffer hidden" role="status" aria-live="polite">
               <span id="wakeSleepSummary" class="wake-strip-primary"></span>
               <span id="wakeHoldSummary" class="wake-strip-secondary"></span>
+              <span id="wakeStatsSummary" class="wake-strip-stats"></span>
             </div>
 
             <div class="timer-readout">
@@ -378,7 +379,6 @@
                 </span>
               </div>
               <div id="activityHeatmap" class="heatmap-strip"></div>
-              <div id="heatmapLabels" class="heatmap-labels"></div>
             </div>
 
             <div class="insights-section-block">
@@ -560,7 +560,7 @@
           </div>
         </div>
 
-        <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.39 · Перевірка часу UTC…</p>
+        <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.40 · Перевірка часу UTC…</p>
       </div>
     </dialog>
 
@@ -754,7 +754,7 @@
 
         <div id="heatpaqHistoryWrap" class="heatpaq-history-wrap hidden">
           <span class="maintenance-title">Історія замірів</span>
-          <div id="heatpaqHistoryList" class="recent-sticks-list"></div>
+          <div id="heatpaqHistoryList" class="heatpaq-history-list"></div>
         </div>
       </div>
     </dialog>

@@ -188,6 +188,7 @@ function getStateRichnessTuple(candidate) {
   const urges = Array.isArray(candidate.urgeHistory) ? candidate.urgeHistory.length : 0;
   const heatpaqs = Array.isArray(candidate.heatpaqHistory) ? candidate.heatpaqHistory.length : 0;
   const stepCtrls = Array.isArray(candidate.stepControlEvents) ? candidate.stepControlEvents.length : 0;
+  const wakeDelays = Array.isArray(candidate.wakeDelayHistory) ? candidate.wakeDelayHistory.length : 0;
   const onboarded = candidate.onboarded ? 1 : 0;
   const quitBonus = candidate.phase === "quit" && candidate.quitStartTime ? 2 : 0;
   if (!onboarded && smokes === 0 && !quitBonus && urges === 0 && heatpaqs === 0) {
@@ -195,7 +196,7 @@ function getStateRichnessTuple(candidate) {
   }
   const updated = Number(candidate.updatedAt) || 0;
   return {
-    rank: smokes + deleted + urges + heatpaqs + stepCtrls + onboarded + quitBonus,
+    rank: smokes + deleted + urges + heatpaqs + stepCtrls + wakeDelays + onboarded + quitBonus,
     updated,
   };
 }
@@ -324,10 +325,15 @@ const TRIGGER_TABLE = [
   "habit",
   "none",
 ];
-const URGE_EXTENSION_TAG = 0x55; // 'U' optional trailing extension block in v2
-const HEATPAQ_EXTENSION_TAG = 0x48; // 'H' optional HeaTPAQ assessments block
-const FREEZE_EXTENSION_TAG = 0x46; // 'F' optional step freeze/unfreeze events block
-const WAKE_DELAY_EXTENSION_TAG = 0x57; // 'W' optional morning buffer history block
+const URGE_EXTENSION_TAG = 0x55; // 'U' legacy minute-resolution urge block
+const HEATPAQ_EXTENSION_TAG = 0x48; // 'H' legacy minute-resolution HeaTPAQ block
+const FREEZE_EXTENSION_TAG = 0x46; // 'F' legacy minute-resolution step freeze block
+const WAKE_DELAY_EXTENSION_TAG = 0x57; // 'W' legacy minute-resolution morning buffer block
+
+const URGE_SEC_EXTENSION_TAG = 0x75; // 'u' second-resolution urge block
+const HEATPAQ_SEC_EXTENSION_TAG = 0x68; // 'h' second-resolution HeaTPAQ block
+const FREEZE_SEC_EXTENSION_TAG = 0x66; // 'f' second-resolution step freeze block
+const WAKE_DELAY_SEC_EXTENSION_TAG = 0x77; // 'w' second-resolution morning buffer block
 
 function writeVarint(out, value) {
   let v = Math.max(0, Math.floor(Number(value) || 0));
@@ -470,18 +476,18 @@ function packStateBinary(state) {
     out.push(Math.max(0, Math.min(59, Math.floor((qTs % 60000) / 1000))));
   }
 
-  // Optional trailing urgeHistory block (ignored safely by older v6.6.27 decoders)
+  // Optional trailing urgeHistory block (second precision; ignored safely by legacy v6.6.27 decoders)
   if (urges.length > 0) {
-    out.push(URGE_EXTENSION_TAG);
+    out.push(URGE_SEC_EXTENSION_TAG);
     writeVarint(out, urges.length);
-    let prevUrgeMin = Math.floor(urges[0].timestamp / 60000);
-    writeVarint(out, prevUrgeMin);
+    let prevUrgeSec = Math.floor(urges[0].timestamp / 1000);
+    writeVarint(out, prevUrgeSec);
     out.push(urges[0].phaseBit);
     for (let i = 1; i < urges.length; i++) {
-      const curMin = Math.floor(urges[i].timestamp / 60000);
-      const delta = Math.max(0, curMin - prevUrgeMin);
+      const curSec = Math.floor(urges[i].timestamp / 1000);
+      const delta = Math.max(0, curSec - prevUrgeSec);
       writeVarint(out, delta);
-      prevUrgeMin += delta;
+      prevUrgeSec += delta;
       out.push(urges[i].phaseBit);
     }
   }
@@ -499,13 +505,14 @@ function packStateBinary(state) {
         .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
     : [];
   if (heatpaqs.length > 0) {
-    out.push(HEATPAQ_EXTENSION_TAG);
+    out.push(HEATPAQ_SEC_EXTENSION_TAG);
     writeVarint(out, heatpaqs.length);
-    let prevMin = 0;
+    let prevSec = 0;
     for (let i = 0; i < heatpaqs.length; i++) {
-      const curMin = Math.floor(Number(heatpaqs[i].timestamp) / 60000);
-      writeVarint(out, i === 0 ? curMin : Math.max(0, curMin - prevMin));
-      prevMin = i === 0 ? curMin : prevMin + Math.max(0, curMin - prevMin);
+      const curSec = Math.floor(Number(heatpaqs[i].timestamp) / 1000);
+      const delta = i === 0 ? curSec : Math.max(0, curSec - prevSec);
+      writeVarint(out, delta);
+      prevSec = i === 0 ? curSec : prevSec + delta;
       const ans = heatpaqs[i].answers.map((v) => Math.max(0, Math.min(4, Math.round(Number(v) || 0))));
       for (let k = 0; k < 6; k++) {
         out.push(((ans[k * 2] & 0x0f) << 4) | (ans[k * 2 + 1] & 0x0f));
@@ -526,13 +533,14 @@ function packStateBinary(state) {
         .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
     : [];
   if (stepCtrls.length > 0) {
-    out.push(FREEZE_EXTENSION_TAG);
+    out.push(FREEZE_SEC_EXTENSION_TAG);
     writeVarint(out, stepCtrls.length);
-    let prevMin = 0;
+    let prevSec = 0;
     for (let i = 0; i < stepCtrls.length; i++) {
-      const curMin = Math.floor(Number(stepCtrls[i].timestamp) / 60000);
-      writeVarint(out, i === 0 ? curMin : Math.max(0, curMin - prevMin));
-      prevMin = i === 0 ? curMin : prevMin + Math.max(0, curMin - prevMin);
+      const curSec = Math.floor(Number(stepCtrls[i].timestamp) / 1000);
+      const delta = i === 0 ? curSec : Math.max(0, curSec - prevSec);
+      writeVarint(out, delta);
+      prevSec = i === 0 ? curSec : prevSec + delta;
       out.push(stepCtrls[i].action === "freeze" ? 1 : 0);
     }
   }
@@ -543,13 +551,14 @@ function packStateBinary(state) {
         .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
     : [];
   if (wakeDelays.length > 0) {
-    out.push(WAKE_DELAY_EXTENSION_TAG);
+    out.push(WAKE_DELAY_SEC_EXTENSION_TAG);
     writeVarint(out, wakeDelays.length);
-    let prevMin = 0;
+    let prevSec = 0;
     for (let i = 0; i < wakeDelays.length; i++) {
-      const curMin = Math.floor(Number(wakeDelays[i].timestamp) / 60000);
-      writeVarint(out, i === 0 ? curMin : Math.max(0, curMin - prevMin));
-      prevMin = i === 0 ? curMin : prevMin + Math.max(0, curMin - prevMin);
+      const curSec = Math.floor(Number(wakeDelays[i].timestamp) / 1000);
+      const delta = i === 0 ? curSec : Math.max(0, curSec - prevSec);
+      writeVarint(out, delta);
+      prevSec = i === 0 ? curSec : prevSec + delta;
       writeVarint(out, Math.max(0, Math.round(Number(wakeDelays[i].sleepMin) || 0)));
       writeVarint(out, Math.max(0, Math.round(Number(wakeDelays[i].delayMin) || 0)));
     }
@@ -640,32 +649,34 @@ function unpackStateBinary(bytes) {
 
   while (version >= 2 && cursor.offset < bytes.length) {
     const extTag = bytes[cursor.offset];
-    if (extTag === URGE_EXTENSION_TAG) {
+    if (extTag === URGE_EXTENSION_TAG || extTag === URGE_SEC_EXTENSION_TAG) {
+      const unitMs = extTag === URGE_SEC_EXTENSION_TAG ? 1000 : 60000;
       try {
         cursor.offset++;
         const urgeCount = readVarint(bytes, cursor);
         if (urgeCount > 0) {
-          let uMin = readVarint(bytes, cursor);
+          let uVal = readVarint(bytes, cursor);
           const p0 = cursor.offset < bytes.length ? bytes[cursor.offset++] : 0;
-          urgeHistory.push({ timestamp: uMin * 60000, phase: p0 ? "quit" : "prep" });
+          urgeHistory.push({ timestamp: uVal * unitMs, phase: p0 ? "quit" : "prep" });
           for (let i = 1; i < urgeCount; i++) {
-            uMin += readVarint(bytes, cursor);
+            uVal += readVarint(bytes, cursor);
             const pb = cursor.offset < bytes.length ? bytes[cursor.offset++] : 0;
-            urgeHistory.push({ timestamp: uMin * 60000, phase: pb ? "quit" : "prep" });
+            urgeHistory.push({ timestamp: uVal * unitMs, phase: pb ? "quit" : "prep" });
           }
         }
       } catch {
         urgeHistory.length = 0;
         break;
       }
-    } else if (extTag === HEATPAQ_EXTENSION_TAG) {
+    } else if (extTag === HEATPAQ_EXTENSION_TAG || extTag === HEATPAQ_SEC_EXTENSION_TAG) {
+      const unitMs = extTag === HEATPAQ_SEC_EXTENSION_TAG ? 1000 : 60000;
       try {
         cursor.offset++;
         const hCount = readVarint(bytes, cursor);
-        let hMin = 0;
+        let hVal = 0;
         for (let i = 0; i < hCount; i++) {
           const d = readVarint(bytes, cursor);
-          hMin = i === 0 ? d : hMin + d;
+          hVal = i === 0 ? d : hVal + d;
           if (cursor.offset + 7 > bytes.length) throw new Error("Truncated HeaTPAQ");
           const answers = [];
           for (let k = 0; k < 6; k++) {
@@ -674,24 +685,25 @@ function unpackStateBinary(bytes) {
           }
           answers.push(Math.min(4, bytes[cursor.offset++] & 0x0f));
           const score = answers.reduce((a, b) => a + b, 0);
-          heatpaqHistory.push({ timestamp: hMin * 60000, score, answers });
+          heatpaqHistory.push({ timestamp: hVal * unitMs, score, answers });
         }
       } catch {
         heatpaqHistory.length = 0;
         break;
       }
-    } else if (extTag === FREEZE_EXTENSION_TAG) {
+    } else if (extTag === FREEZE_EXTENSION_TAG || extTag === FREEZE_SEC_EXTENSION_TAG) {
+      const unitMs = extTag === FREEZE_SEC_EXTENSION_TAG ? 1000 : 60000;
       try {
         cursor.offset++;
         const fCount = readVarint(bytes, cursor);
-        let fMin = 0;
+        let fVal = 0;
         for (let i = 0; i < fCount; i++) {
           const d = readVarint(bytes, cursor);
-          fMin = i === 0 ? d : fMin + d;
+          fVal = i === 0 ? d : fVal + d;
           if (cursor.offset >= bytes.length) throw new Error("Truncated freeze event");
           const actBit = bytes[cursor.offset++];
           stepControlEvents.push({
-            timestamp: fMin * 60000,
+            timestamp: fVal * unitMs,
             action: actBit ? "freeze" : "unfreeze",
           });
         }
@@ -699,17 +711,18 @@ function unpackStateBinary(bytes) {
         stepControlEvents.length = 0;
         break;
       }
-    } else if (extTag === WAKE_DELAY_EXTENSION_TAG) {
+    } else if (extTag === WAKE_DELAY_EXTENSION_TAG || extTag === WAKE_DELAY_SEC_EXTENSION_TAG) {
+      const unitMs = extTag === WAKE_DELAY_SEC_EXTENSION_TAG ? 1000 : 60000;
       try {
         cursor.offset++;
         const wCount = readVarint(bytes, cursor);
-        let wMin = 0;
+        let wVal = 0;
         for (let i = 0; i < wCount; i++) {
           const d = readVarint(bytes, cursor);
-          wMin = i === 0 ? d : wMin + d;
+          wVal = i === 0 ? d : wVal + d;
           const sleepMin = readVarint(bytes, cursor);
           const delayMin = readVarint(bytes, cursor);
-          wakeDelayHistory.push({ timestamp: wMin * 60000, sleepMin, delayMin });
+          wakeDelayHistory.push({ timestamp: wVal * unitMs, sleepMin, delayMin });
         }
       } catch {
         wakeDelayHistory.length = 0;

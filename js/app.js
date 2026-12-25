@@ -25,7 +25,7 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=28";
+} from "./storage.js?v=29";
 
 // --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
 // 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
@@ -623,8 +623,10 @@ function replaySessionsWithStepControls(
   completedCount,
   stepControlEvents = [],
   now = 0,
-  willNextStickBeWakeUp = false
+  willNextStickBeWakeUp = false,
+  planIntervalMinutes = 60
 ) {
+  const { wakeShiftMs: baseWakeShiftMs } = getSleepThresholdsMs(planIntervalMinutes);
   const events = sanitizeStepControlEvents(stepControlEvents);
   let evIdx = 0;
   let advancedSteps = 0;
@@ -676,6 +678,7 @@ function replaySessionsWithStepControls(
       let ev = 0;
       let reg = 0;
       for (let j = 1; j < sticks.length; j++) {
+        if (sticks[j].timestamp - sticks[j - 1].timestamp >= baseWakeShiftMs) continue;
         ev++;
         if (sticks[j].type === "regular") reg++;
       }
@@ -787,7 +790,8 @@ export function evaluateAdaptiveStepProgression(
     completedCount,
     stepControlEvents,
     now,
-    shiftData.willNextStickBeWakeUp
+    shiftData.willNextStickBeWakeUp,
+    planIntervalMinutes
   );
 }
 
@@ -869,7 +873,8 @@ export function getPrepStepMeta(state, now) {
       completedCount,
       state.stepControlEvents,
       now,
-      shiftInfo.willNextStickBeWakeUp
+      shiftInfo.willNextStickBeWakeUp,
+      startInterval
     );
     for (let sIdx = 0; sIdx < shiftInfo.sessions.length; sIdx++) {
       const sess = shiftInfo.sessions[sIdx];
@@ -899,19 +904,26 @@ export function getPrepStepMeta(state, now) {
     };
   }
 
+  const sessionCount = (shiftInfo.sessions && shiftInfo.sessions.length) || 1;
+  const sessLabel = shiftInfo.willNextStickBeWakeUp
+    ? `Нова зміна №${sessionCount + 1}`
+    : `Поточна зміна №${sessionCount}`;
+
   let stepSub = "";
   if (readyForQuit) {
     stepSub = `Рубіж ${endInterval} хв закріплено · час переходити на 0 стіків`;
   } else if (stepProg.isFrozenNow) {
-    stepSub = `Крок ${intervalMinutes} хв зафіксовано від падіння · при ≥60% вчасно сходинка росте`;
+    stepSub = `${sessLabel} — пауза ${intervalMinutes} хв заморожена (при ≥60% росте)`;
   } else if (stepProg.isGraceShiftNow) {
-    stepSub = `День-шанс після розморозки · втримайте ≥60% вчасно, щоб не знижувати ${intervalMinutes} хв`;
+    stepSub = `${sessLabel} — пауза ${intervalMinutes} хв · День-шанс`;
   } else if (stepProg.isGraceArmedNextShift) {
-    stepSub = `Крок розморожено · сьогодні й наступну зміну діє ${intervalMinutes} хв (День-шанс)`;
+    stepSub = `${sessLabel} — пауза ${intervalMinutes} хв · розморожено (далі День-шанс)`;
   } else if (stepProg.isRollbackToday) {
-    stepSub = "М'який відкат на 1 крок назад для спокійного закріплення паузи";
+    stepSub = `${sessLabel} — пауза ${intervalMinutes} хв · м'який відкат −1`;
   } else if (stepProg.isPlateauToday) {
-    stepSub = "Минула сесія <60% вчасно · пауза утримується для закріплення";
+    stepSub = `${sessLabel} — пауза ${intervalMinutes} хв · плато (<60% вчасно)`;
+  } else {
+    stepSub = `${sessLabel} — цільова пауза ${intervalMinutes} хв`;
   }
 
   let titleSuffix = "";
@@ -1004,6 +1016,140 @@ export function evaluateStickTypeAtIndex(state, index) {
   const gapMs = item.timestamp - prevItem.timestamp;
   if (gapMs >= wakeShiftMs) return "regular";
   return gapMs < metaAtStick.intervalMinutes * 60000 ? "emergency" : "regular";
+}
+
+export function recalculateAllStickTypes(state) {
+  if (!state || !Array.isArray(state.smokeHistory)) return;
+  state.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
+  const history = state.smokeHistory;
+  const len = history.length;
+  if (len === 0) return;
+
+  const isQuitPhase = state.phase === "quit" && Number(state.quitStartTime) > 0;
+  const quitTs = isQuitPhase ? Number(state.quitStartTime) : Infinity;
+
+  if (!state.settings || !state.settings.autoStepProtocol) {
+    const manualIv = (state.settings && state.settings.smokeIntervalMinutes) || 60;
+    const { wakeShiftMs } = getSleepThresholdsMs(manualIv);
+    for (let i = 0; i < len; i++) {
+      const item = history[i];
+      if (isQuitPhase && item.timestamp >= quitTs) {
+        item.type = "slip";
+      } else if (i === 0 || item.timestamp - history[i - 1].timestamp >= wakeShiftMs) {
+        item.type = "regular";
+      } else {
+        item.type =
+          item.timestamp - history[i - 1].timestamp < manualIv * 60000 ? "emergency" : "regular";
+      }
+    }
+    return;
+  }
+
+  const totalDays = (state.settings && state.settings.prepDurationDays) || 14;
+  const oldH = Math.max(4, (state.settings && state.settings.oldHabit) || 20);
+  const startQuota = Math.max(4, Math.round(oldH * 0.8));
+  const startInterval = Math.max(25, Math.round(960 / startQuota / 5) * 5);
+  const endInterval = Math.max(SGR_TARGET_CEILING_MIN, startInterval + 30);
+
+  const calcIntervalForAdv = (adv) => {
+    const clamped = Math.max(1, Math.min(totalDays, adv + 1));
+    const ratio = totalDays > 1 ? (clamped - 1) / (totalDays - 1) : 1;
+    return Math.max(25, Math.round((startInterval + (endInterval - startInterval) * ratio) / 5) * 5);
+  };
+
+  const prepHistory = isQuitPhase ? history.filter((s) => s.timestamp < quitTs) : history;
+  if (prepHistory.length > 0) {
+    const lastPrepTs = prepHistory[prepHistory.length - 1].timestamp;
+    const shiftData = analyzeWakeShiftAndWakingHours(prepHistory, lastPrepTs, startInterval);
+    const sessions = shiftData.sessions || [];
+    const events = sanitizeStepControlEvents(state.stepControlEvents);
+    let evIdx = 0;
+    let advancedSteps = 0;
+    let consecutiveFails = 0;
+    let isFrozen = false;
+    let graceArmedForNextShift = false;
+
+    for (let sIdx = 0; sIdx < sessions.length; sIdx++) {
+      const sess = sessions[sIdx];
+      while (evIdx < events.length && events[evIdx].timestamp <= sess.startTs) {
+        const act = events[evIdx++].action;
+        if (act === "freeze") {
+          isFrozen = true;
+          graceArmedForNextShift = false;
+        } else if (act === "unfreeze" && isFrozen) {
+          isFrozen = false;
+          graceArmedForNextShift = true;
+        }
+      }
+
+      const targetIv = calcIntervalForAdv(advancedSteps);
+      const { wakeShiftMs } = getSleepThresholdsMs(targetIv);
+      const sticks = sess.sticks;
+
+      for (let j = 0; j < sticks.length; j++) {
+        const st = sticks[j];
+        if (j === 0) {
+          st.type = "regular";
+        } else {
+          const gap = st.timestamp - sticks[j - 1].timestamp;
+          st.type = gap >= wakeShiftMs || gap >= targetIv * 60000 ? "regular" : "emergency";
+        }
+      }
+
+      let isGraceSession = !isFrozen && graceArmedForNextShift;
+      let unfrozeDuringThisSession = false;
+      while (evIdx < events.length && events[evIdx].timestamp <= sess.endTs) {
+        const act = events[evIdx++].action;
+        if (act === "freeze") {
+          isFrozen = true;
+          graceArmedForNextShift = false;
+          isGraceSession = false;
+          unfrozeDuringThisSession = false;
+        } else if (act === "unfreeze" && isFrozen) {
+          isFrozen = false;
+          graceArmedForNextShift = true;
+          unfrozeDuringThisSession = true;
+        }
+      }
+
+      if (sIdx < sessions.length - 1 && sticks.length > 1) {
+        let ev = 0;
+        let reg = 0;
+        for (let j = 1; j < sticks.length; j++) {
+          if (sticks[j].timestamp - sticks[j - 1].timestamp >= wakeShiftMs) continue;
+          ev++;
+          if (sticks[j].type === "regular") reg++;
+        }
+        if (ev > 0) {
+          if (reg / ev >= PLATEAU_ADHERENCE_MIN) {
+            advancedSteps++;
+            consecutiveFails = 0;
+            if (isGraceSession) graceArmedForNextShift = false;
+          } else if (isFrozen || unfrozeDuringThisSession) {
+            consecutiveFails = 0;
+          } else if (isGraceSession) {
+            advancedSteps = Math.max(0, advancedSteps - 1);
+            consecutiveFails = 0;
+            graceArmedForNextShift = false;
+          } else {
+            consecutiveFails++;
+            if (consecutiveFails >= 3) {
+              advancedSteps = Math.max(0, advancedSteps - 1);
+              consecutiveFails = 0;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (isQuitPhase) {
+    for (let i = 0; i < len; i++) {
+      if (history[i].timestamp >= quitTs) {
+        history[i].type = "slip";
+      }
+    }
+  }
 }
 
 
@@ -1424,7 +1570,36 @@ export function consumeWakeDelayOnStick(state, prevLastSmokeTs, stickNowTs) {
   return { sleepMin, delayMin };
 }
 
-// --- Runtime State ---
+export function summarizeAllTimeWakeDelays(wakeDelayHistory) {
+  const list = Array.isArray(wakeDelayHistory) ? wakeDelayHistory : [];
+  if (list.length === 0) {
+    return {
+      count: 0,
+      avgMin: 0,
+      maxMin: 0,
+      goalHits: 0,
+      text: "Весь час: 1-й замір · збір статистики витримок",
+    };
+  }
+  let sum = 0;
+  let maxMin = 0;
+  let goalHits = 0;
+  for (const item of list) {
+    const d = Math.max(0, Math.round(Number(item && item.delayMin) || 0));
+    sum += d;
+    if (d > maxMin) maxMin = d;
+    if (d >= WAKE_BUFFER_TARGET_MIN) goalHits++;
+  }
+  const count = list.length;
+  const avgMin = Math.round(sum / count);
+  return {
+    count,
+    avgMin,
+    maxMin,
+    goalHits,
+    text: `Весь час: сер. +${avgMin} хв · макс. +${maxMin} хв · 20+ хв: ${goalHits}/${count}`,
+  };
+}
 const initialLoad = loadFastSyncState(sanitizeAppData);
 let appData = initialLoad.state;
 let isStoragePersisted = false;
@@ -1450,65 +1625,12 @@ let lastRenderedArcPct = -1;
 let lastRenderedAura = "";
 let lastRenderedQuotaKey = "";
 let expandedDetoxId = null;
-let lastNotificationPushTs = 0;
 let pendingSwReload = false;
 
 const dom = {};
 
 function persistState(state, bumpTimestamp = true) {
   saveToAllVaults(state, bumpTimestamp);
-  maybeUpdateLiveNotificationWidget(state);
-}
-
-async function maybeUpdateLiveNotificationWidget(state, force = false) {
-  if (!state.settings.liveNotificationWidget) return;
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
-  if (!("serviceWorker" in navigator)) return;
-
-  const throttleNow = Date.now();
-  if (!force && throttleNow - lastNotificationPushTs < 45000) return;
-  lastNotificationPushTs = throttleNow;
-
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    const now = getWorldNowMs();
-    const prepMeta = getPrepStepMeta(state, now);
-    const bio = calculateBioCore(state, now, prepMeta);
-    const fin = calculateHonestFinances(state, now, prepMeta.shiftInfo);
-    const cleanReadable = formatMinutesToReadable(Math.floor(bio.cleanMs / 60000));
-    const redZone = computeAdaptiveRedZone(state.smokeHistory, now);
-    const redZoneSuffix =
-      redZone.hasZone && redZone.isActiveNow && !prepMeta.shiftInfo.willNextStickBeWakeUp
-        ? ` · Червона зона ${redZone.windowLabel}`
-        : "";
-
-    const title =
-      state.phase === "quit"
-        ? `Без IQOS: ${cleanReadable}`
-        : prepMeta.hasFirstStick
-          ? `Зміна: ${prepMeta.shiftInfo.smokedInCurrentShift}/${prepMeta.dailyLimit} · Пауза ${prepMeta.intervalMinutes} хв`
-          : "IQOSFree · Очікує 1-го стіка для старту";
-    const body = `${bio.bioStatusText}${redZoneSuffix} · ${fin.subText}`;
-
-    await reg.showNotification(title, {
-      body,
-      tag: "iqosfree-live-widget",
-      renotify: false,
-      silent: true,
-      icon: "./assets/icons/icon-192.png",
-      badge: "./assets/icons/icon-192.png",
-      data: { url: "./" },
-    });
-  } catch {}
-}
-
-async function closeLiveNotificationWidget() {
-  if (!("serviceWorker" in navigator)) return;
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    const list = await reg.getNotifications({ tag: "iqosfree-live-widget" });
-    for (const n of list) n.close();
-  } catch {}
 }
 
 function cacheDom() {
@@ -1533,6 +1655,7 @@ function cacheDom() {
   dom.wakeMorningBanner = document.getElementById("wakeMorningBanner");
   dom.wakeSleepSummary = document.getElementById("wakeSleepSummary");
   dom.wakeHoldSummary = document.getElementById("wakeHoldSummary");
+  dom.wakeStatsSummary = document.getElementById("wakeStatsSummary");
   dom.timer = document.getElementById("timer");
   dom.statusMessage = document.getElementById("statusMessage");
 
@@ -1591,7 +1714,6 @@ function cacheDom() {
   dom.topTriggerMeta = document.getElementById("topTriggerMeta");
   dom.topTriggerValue = document.getElementById("topTriggerValue");
   dom.activityHeatmap = document.getElementById("activityHeatmap");
-  dom.heatmapLabels = document.getElementById("heatmapLabels");
   dom.openHeatpaqBtn = document.getElementById("openHeatpaqBtn");
   dom.heatpaqSummaryBox = document.getElementById("heatpaqSummaryBox");
   dom.heatpaqModal = document.getElementById("heatpaqModal");
@@ -1863,6 +1985,12 @@ function tickRealtimeUI() {
       if (dom.wakeHoldSummary.textContent !== holdText) {
         dom.wakeHoldSummary.textContent = holdText;
       }
+      if (dom.wakeStatsSummary) {
+        const statsMeta = summarizeAllTimeWakeDelays(appData.wakeDelayHistory);
+        if (dom.wakeStatsSummary.textContent !== statsMeta.text) {
+          dom.wakeStatsSummary.textContent = statsMeta.text;
+        }
+      }
     }
   }
 
@@ -2093,6 +2221,9 @@ function renderFullDashboard() {
   const prepMeta = getPrepStepMeta(appData, now);
   const isQuit = appData.phase === "quit";
   const shiftInfo = prepMeta.shiftInfo;
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.toggle("is-step-frozen", Boolean(!isQuit && prepMeta.isFrozenNow));
+  }
 
   dom.prepSmokeRow.classList.toggle("hidden", isQuit);
   dom.quitSlipRow.classList.toggle("hidden", !isQuit);
@@ -2215,7 +2346,7 @@ function renderFullDashboard() {
     }
   }
 
-  const periodPauses = rhythm.wakingIntervals.filter((iv) => iv.startTs >= periodCutoff);
+  const periodPauses = rhythm.wakingIntervals.filter((iv) => iv.endTs >= periodCutoff);
   const periodPauseAvg =
     periodPauses.length > 0
       ? Math.round(periodPauses.reduce((a, b) => a + b.gapMin, 0) / periodPauses.length)
@@ -2234,22 +2365,32 @@ function renderFullDashboard() {
   const weeklyLimits = [];
   const weeklyTargetIntervals = [];
   if (!isQuit && currentChartPeriod === "week") {
+    const annotatedSessions = Array.isArray(shiftInfo.sessions) ? shiftInfo.sessions : [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - i);
+      const dayStart = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - i).getTime();
       const dayEnd = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - i + 1).getTime();
       if (dayEnd <= processOrigin) {
         weeklyLimits.push(null);
         weeklyTargetIntervals.push(null);
       } else {
-        const refTs = i === 0 ? now : Math.min(now, dayEnd - 1);
-        const histUpToDay = appData.smokeHistory.filter((s) => s.timestamp <= refTs);
-        const ctrlsUpToDay = (appData.stepControlEvents || []).filter((e) => e.timestamp <= refTs);
-        const dayMeta = getPrepStepMeta(
-          { ...appData, smokeHistory: histUpToDay, stepControlEvents: ctrlsUpToDay },
-          refTs
-        );
-        weeklyLimits.push(dayMeta.dailyLimit);
-        weeklyTargetIntervals.push(dayMeta.intervalMinutes);
+        let matchedSess = null;
+        for (let sIdx = annotatedSessions.length - 1; sIdx >= 0; sIdx--) {
+          const sess = annotatedSessions[sIdx];
+          if (sess.startTs < dayEnd && sess.endTs >= dayStart) {
+            matchedSess = sess;
+            break;
+          }
+          if (sess.startTs < dayEnd && !matchedSess) {
+            matchedSess = sess;
+          }
+        }
+        if (matchedSess && matchedSess.dailyLimit && matchedSess.targetInterval) {
+          weeklyLimits.push(matchedSess.dailyLimit);
+          weeklyTargetIntervals.push(matchedSess.targetInterval);
+        } else {
+          weeklyLimits.push(prepMeta.dailyLimit);
+          weeklyTargetIntervals.push(prepMeta.intervalMinutes);
+        }
       }
     }
   }
@@ -2497,7 +2638,6 @@ function renderInsightsAndTriggers(now, shiftInfo, chartSeries = null) {
   if (rhythmBlock) {
     rhythmBlock.classList.add("is-fused-hourly");
   }
-  dom.heatmapLabels.classList.add("hidden");
   renderHeatpaqInsightSummary(now);
 }
 
@@ -2623,30 +2763,24 @@ function renderHeatpaqModalHistory() {
   for (let i = hist.length - 1; i >= 0; i--) {
     const entry = hist[i];
     const prof = analyzeHeatpaqProfile(entry.answers);
-    const card = document.createElement("div");
-    card.className = "recent-stick-item";
-
     const row = document.createElement("div");
-    row.className = "recent-stick-row";
+    row.className = "heatpaq-hist-row";
 
     const main = document.createElement("div");
-    main.className = "recent-stick-main";
+    main.className = "heatpaq-hist-info";
 
-    const top = document.createElement("div");
-    top.className = "recent-stick-top";
     const scoreEl = document.createElement("span");
-    scoreEl.className = "recent-stick-time";
+    scoreEl.className = "heatpaq-hist-score";
     scoreEl.textContent = `${prof.score} / 52 · ${prof.bandLabel}`;
-    top.appendChild(scoreEl);
 
     const sub = document.createElement("span");
-    sub.className = "recent-stick-sub";
+    sub.className = "heatpaq-hist-date";
     sub.textContent = formatRecentStickTimeLabel(entry.timestamp, now);
-    main.append(top, sub);
+    main.append(scoreEl, sub);
 
     const delBtn = document.createElement("button");
     delBtn.type = "button";
-    delBtn.className = "btn-mini btn-mini-danger";
+    delBtn.className = "heatpaq-hist-del";
     delBtn.textContent = "✕";
     delBtn.setAttribute("aria-label", "Видалити замір");
     delBtn.addEventListener("click", () => {
@@ -2657,8 +2791,7 @@ function renderHeatpaqModalHistory() {
     });
 
     row.append(main, delBtn);
-    card.appendChild(row);
-    frag.appendChild(card);
+    frag.appendChild(row);
   }
   dom.heatpaqHistoryList.replaceChildren(frag);
 }
@@ -2701,11 +2834,18 @@ function handleSaveHeatpaqAssessment() {
 
 function handleToggleStepFreeze() {
   if (appData.phase !== "prep" || !appData.settings.autoStepProtocol) return;
-  let now = Math.round(getWorldNowMs());
+  let now = Math.floor(getWorldNowMs() / 1000) * 1000;
+  if (
+    appData.lastSmokeTime &&
+    now <= appData.lastSmokeTime &&
+    appData.lastSmokeTime - now <= 2000
+  ) {
+    now = appData.lastSmokeTime + 1000;
+  }
   if (!Array.isArray(appData.stepControlEvents)) appData.stepControlEvents = [];
   const lastEv = appData.stepControlEvents[appData.stepControlEvents.length - 1];
   if (lastEv && now <= lastEv.timestamp) {
-    now = lastEv.timestamp + 1;
+    now = lastEv.timestamp + 1000;
   }
 
   const prepMeta = getPrepStepMeta(appData, Math.max(now, getWorldNowMs()));
@@ -2799,6 +2939,7 @@ function handleSmoke(type = "regular") {
     type,
     trigger: NO_TRIGGER_KEY,
   });
+  recalculateAllStickTypes(appData);
 
   lastRenderedHealth = -1;
   lastRenderedStage = -1;
@@ -2950,6 +3091,7 @@ function completeOnboarding() {
       appData.lastSmokeTime = null;
     }
   }
+  recalculateAllStickTypes(appData);
 
   if (dom.onboardingModal.open) dom.onboardingModal.close();
   lastRenderedStage = -1;
@@ -3156,7 +3298,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v6.6.39";
+const APP_BUILD_VERSION = "v6.6.40";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {
@@ -3284,6 +3426,7 @@ export function buildJournalTimelineEntries(state, filterMode = "all", nowMs = g
   }
 
   const prepMeta = getPrepStepMeta(state, nowMs);
+  const { wakeShiftMs } = getSleepThresholdsMs(prepMeta.intervalMinutes);
   const sessions = (prepMeta.shiftInfo && prepMeta.shiftInfo.sessions) || [];
   const sessionStartSet = new Set();
   for (const sess of sessions) {
@@ -3318,7 +3461,9 @@ export function buildJournalTimelineEntries(state, filterMode = "all", nowMs = g
       dayStatsMap.set(dayKey, dStat);
     }
     dStat.total++;
-    const isWakeStart = i === 0 || sessionStartSet.has(item.timestamp);
+    const gapFromPrevMs = i > 0 ? item.timestamp - history[i - 1].timestamp : 0;
+    const isWakeStart =
+      i === 0 || sessionStartSet.has(item.timestamp) || gapFromPrevMs >= wakeShiftMs;
     if (!isWakeStart) {
       dStat.evaluated++;
       if (!isEarly) dStat.regular++;
@@ -3349,8 +3494,10 @@ export function buildJournalTimelineEntries(state, filterMode = "all", nowMs = g
       pauseTone = "is-wake";
       pauseText = "1-й запис";
     } else {
-      const gapMin = Math.max(1, Math.round((item.timestamp - history[idx - 1].timestamp) / 60000));
-      const isWakeStart = sessionStartSet.has(item.timestamp) && gapMin >= 240;
+      const gapMs = item.timestamp - history[idx - 1].timestamp;
+      const gapMin = Math.max(1, Math.round(gapMs / 60000));
+      const isWakeStart =
+        (sessionStartSet.has(item.timestamp) || gapMs >= wakeShiftMs) && gapMin >= 240;
       if (isWakeStart) {
         dotTone = "is-wake";
         pauseTone = "is-wake";
@@ -3396,17 +3543,9 @@ export function buildJournalTimelineEntries(state, filterMode = "all", nowMs = g
   };
 }
 
-export function applyJournalMutationRecalc(state, affectedIndices = [], nowMs = getWorldNowMs()) {
-  state.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
+export function applyJournalMutationRecalc(state, _affectedIndices = [], nowMs = getWorldNowMs()) {
+  recalculateAllStickTypes(state);
   const len = state.smokeHistory.length;
-  const uniqueSorted = [...new Set(affectedIndices)]
-    .filter((i) => Number.isInteger(i) && i >= 0 && i < len)
-    .sort((a, b) => a - b);
-
-  for (const idx of uniqueSorted) {
-    state.smokeHistory[idx].type = evaluateStickTypeAtIndex(state, idx);
-  }
-
   state.lastSmokeTime = len > 0 ? state.smokeHistory[len - 1].timestamp : null;
   if (len > 0) {
     state.prepStartDate = state.smokeHistory[0].timestamp;
@@ -3649,19 +3788,19 @@ function renderRecentSticksList() {
       origItem.trigger = normalizeTriggerKey(selectedTrig);
 
       if (timeChanged) {
+        const oldTs = origItem.timestamp;
         let finalTs = Math.floor(parsedTs / 1000) * 1000;
         while (appData.smokeHistory.some((ev, i) => i !== curIdx && ev.timestamp === finalTs)) {
           finalTs += 1000;
         }
-        const oldRightNeighbor =
-          curIdx + 1 < appData.smokeHistory.length ? appData.smokeHistory[curIdx + 1] : null;
         origItem.timestamp = finalTs;
-        appData.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
-        const newIdx = appData.smokeHistory.indexOf(origItem);
-        const oldRightIdx = oldRightNeighbor
-          ? appData.smokeHistory.indexOf(oldRightNeighbor)
-          : -1;
-        syncAfterHistoryMutation([newIdx, newIdx + 1, oldRightIdx]);
+        if (Array.isArray(appData.wakeDelayHistory)) {
+          for (const w of appData.wakeDelayHistory) {
+            if (w.timestamp === oldTs) w.timestamp = finalTs;
+          }
+          appData.wakeDelayHistory.sort((a, b) => a.timestamp - b.timestamp);
+        }
+        syncAfterHistoryMutation();
       } else {
         persistState(appData, true);
         renderFullDashboard();
@@ -3680,10 +3819,14 @@ function renderRecentSticksList() {
       if (!ok) return;
       const curIdx = appData.smokeHistory.indexOf(origItem);
       if (curIdx < 0) return;
+      const removedTs = origItem.timestamp;
       appData.smokeHistory.splice(curIdx, 1);
+      if (Array.isArray(appData.wakeDelayHistory)) {
+        appData.wakeDelayHistory = appData.wakeDelayHistory.filter((w) => w.timestamp !== removedTs);
+      }
       appData.deletedSticksCount = (appData.deletedSticksCount || 0) + 1;
       expandedJournalTs = null;
-      syncAfterHistoryMutation([curIdx]);
+      syncAfterHistoryMutation();
       renderRecentSticksList();
       showStatusToast("Запис видалено", "Таймер та графіки оновлено");
     });
@@ -3930,6 +4073,11 @@ function handleSaveSettings() {
     smokeIntervalMinutes: Math.max(5, Math.round(Number(dom.smokeIntervalMinutes.value) || 90)),
   };
   appData.settingsUpdatedAt = getWorldNowMs();
+  recalculateAllStickTypes(appData);
+  appData.longestSmokeFreeStreakHours = computeHistoricalLongestStreakHours(
+    appData,
+    appData.settingsUpdatedAt
+  );
 
   lastRenderedStage = -1;
   lastRenderedHealth = -1;
@@ -4135,22 +4283,6 @@ function handleShortcutDeepLink() {
     handleUnifiedSmokeClick();
     return true;
   }
-  if (action === "vault") {
-    openVaultModal();
-    return true;
-  }
-  if (action === "stats") {
-    currentChartMode = "intervals";
-    dom.modeBtns.forEach((b) => b.classList.toggle("active", b.dataset.mode === "intervals"));
-    renderFullDashboard();
-    const sec = document.getElementById("statisticsSection");
-    if (sec) sec.scrollIntoView({ behavior: "smooth" });
-    return true;
-  }
-  if (action === "quit_now") {
-    if (appData.phase !== "quit") openQuitLaunchModal();
-    return true;
-  }
   return false;
 }
 
@@ -4347,7 +4479,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (now - lastWakeTs < 250) return;
     lastWakeTs = now;
     renderFullDashboard();
-    maybeUpdateLiveNotificationWidget(appData);
     syncWorldClock().then((shifted) => {
       if (shifted) renderFullDashboard();
     });
