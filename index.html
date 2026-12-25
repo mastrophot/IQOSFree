@@ -27,8 +27,8 @@
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
     <link rel="manifest" href="manifest.json?v=5" />
 
-    <link rel="stylesheet" href="style.css?v=51" />
-    <script type="module" src="js/app.js?v=82"></script>
+    <link rel="stylesheet" href="style.css?v=54" />
+    <script type="module" src="js/app.js?v=83"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -50,8 +50,8 @@
                 type="button"
                 id="openVaultModalBtn"
                 class="icon-btn icon-btn-accent"
-                aria-label="Сейф даних та екран телефона"
-                title="Збереження прогресу та екран Android"
+                aria-label="Код прогресу"
+                title="Код прогресу (копіювання та відновлення)"
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
@@ -442,7 +442,7 @@
       </div>
 
       <div class="onboard-section">
-        <span class="onboard-step-label">2. Звична норма для розрахунку навантаження та економії</span>
+        <span class="onboard-step-label">2. Звична норма та ціна пачки</span>
         <div class="onboard-inputs-row">
           <label class="compact-field">
             <span>Стіків/день</span>
@@ -461,23 +461,6 @@
             </select>
           </label>
         </div>
-      </div>
-
-      <div class="onboard-section">
-        <span class="onboard-step-label">3. Головна причина кинути (якір мотивації)</span>
-        <div class="reason-presets-row">
-          <button type="button" class="reason-preset active" data-reason="Чиста голова, здорові судини і свобода від девайса">Здоров'я й судини</button>
-          <button type="button" class="reason-preset" data-reason="Зіскочити з повідка IQOS і не шукати стіки в тривогу">Свобода від повідка</button>
-          <button type="button" class="reason-preset" data-reason="Більше енергії, спокійний сон і вільні гроші щомісяця">Енергія та гроші</button>
-        </div>
-        <input
-          type="text"
-          id="onboardReasonInput"
-          maxlength="90"
-          class="reason-text-input"
-          value="Чиста голова, здорові судини і свобода від девайса"
-          placeholder="Або впишіть власну причину..."
-        />
       </div>
 
       <button type="button" id="onboardStartBtn" class="btn-primary-save">
@@ -513,7 +496,6 @@
     <!-- Stop-Valve Friction Shield Modal (Phase 2) -->
     <dialog id="slipShieldModal" class="modal-sheet confirm-sheet" aria-labelledby="slipShieldTitle">
       <h3 id="slipShieldTitle" class="modal-title text-amber">Стоп-кран перед осічкою</h3>
-      <p id="slipAnchorQuote" class="anchor-quote-box">Ваш якір: «Свобода від девайса»</p>
       <p id="slipShieldStreakText" class="confirm-desc">
         Гостра біохімічна хвиля тяги спадає сама за 60–90 секунд, якщо не підкидати нікотин.
       </p>
@@ -537,10 +519,10 @@
       </div>
     </dialog>
 
-    <!-- Data Vault & Android Screen Modal -->
+    <!-- Progress Recovery Code Modal -->
     <dialog id="vaultModal" class="modal-sheet modal-sheet-sticky" aria-labelledby="vaultModalTitle">
       <div class="modal-head">
-        <h2 id="vaultModalTitle" class="modal-title">Сейф прогресу та Екран</h2>
+        <h2 id="vaultModalTitle" class="modal-title">Код прогресу</h2>
         <button type="button" id="closeVaultModalBtn" class="icon-btn" aria-label="Закрити">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -549,69 +531,46 @@
         </button>
       </div>
 
-      <div class="widget-cards-stack">
-        <div class="widget-option-card">
-          <div class="widget-card-top">
-            <span class="widget-card-title">Резервна копія прогресу</span>
-            <span id="persistProtectionBadge" class="meta-pill hp-good">Захищено ОС · 3 контури</span>
-          </div>
-          <p class="widget-card-desc">
-            Уся історія автоматично дублюється у трьох незалежних сховищах на пристрої. Щоб не втратити дані при зміні телефона, збережіть копію в Telegram, файл або код:
-          </p>
-          <div class="backup-grid">
-            <button type="button" id="shareCloudBackupBtn" class="btn-primary-save btn-no-margin">
-              У Telegram
-            </button>
-            <button type="button" id="copyRecoveryCodeBtn" class="btn-utility">
-              Скопіювати код
-            </button>
-          </div>
+      <div class="vault-clean-body">
+        <div class="vault-status-row">
+          <span id="vaultSticksCountMeta" class="vault-sticks-meta">У пам'яті: 0 стіків</span>
+          <span id="persistProtectionBadge" class="meta-pill hp-good">Захищено ОС · 3 контури</span>
+        </div>
 
-          <div class="backup-grid">
-            <button type="button" id="exportBackupButton" class="btn-utility">
-              Завантажити .json
-            </button>
-            <button type="button" id="importBackupButton" class="btn-utility">
-              Імпорт .json
-            </button>
-          </div>
-          <input type="file" id="importBackupInput" accept="application/json,.json" class="hidden" />
+        <p class="vault-clean-desc">
+          Скопіюйте текстовий код, щоб перенести свій прогрес на інший пристрій або зберегти резервну копію.
+        </p>
 
+        <button type="button" id="copyRecoveryCodeBtn" class="btn-primary-save btn-no-margin">
+          Скопіювати код прогресу
+        </button>
+
+        <div class="vault-restore-section">
+          <label for="pasteRecoveryInput" class="vault-field-label">Відновити з коду</label>
           <div class="restore-code-row">
             <input
               type="text"
               id="pasteRecoveryInput"
               class="reason-text-input"
-              placeholder="Вставте код IQOS7:... / IQOS6:... або JSON"
+              placeholder="Вставте код IQOS7:..."
             />
             <button type="button" id="restoreFromCodeBtn" class="btn-utility">
               Відновити
             </button>
           </div>
-          <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.36 · Перевірка часу UTC…</p>
         </div>
 
-        <div class="widget-option-card">
-          <div class="widget-card-top">
-            <span class="widget-card-title">Екран телефона та сповіщення</span>
-          </div>
-          <p id="vaultScreenDesc" class="widget-card-desc">
-            Додайте застосунок на головний екран — це захистить пам'ять від автоочищення ОС і дасть швидкий ярлик «Покурив стік» при затисканні іконки.
-          </p>
-          <button type="button" id="installPwaFromVaultBtn" class="btn-utility btn-full">
-            Додати іконку на головний екран
-          </button>
-          <button type="button" id="liveNotifToggleBtn" class="btn-utility btn-full">
-            Увімкнути живий статус на екрані блокування
-          </button>
-        </div>
+        <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.37 · Перевірка часу UTC…</p>
       </div>
     </dialog>
 
-    <!-- Recent Sticks History & Backdate Log Modal -->
+    <!-- Clean Day-Grouped Sticks Timeline Journal Modal -->
     <dialog id="historyLogModal" class="modal-sheet modal-sheet-sticky" aria-labelledby="historyLogTitle">
       <div class="modal-head">
-        <h2 id="historyLogTitle" class="modal-title">Журнал стіків</h2>
+        <div class="journal-head-title-wrap">
+          <h2 id="historyLogTitle" class="modal-title">Журнал стіків</h2>
+          <span id="historyLogCountMeta" class="insights-meta"></span>
+        </div>
         <button type="button" id="closeHistoryLogBtn" class="icon-btn" aria-label="Закрити журнал">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -620,45 +579,54 @@
         </button>
       </div>
 
-      <div class="widget-cards-stack">
-        <div class="widget-option-card">
-          <div class="widget-card-top">
-            <span class="widget-card-title">Додати пропущений стік</span>
-          </div>
-          <div class="history-presets-row">
-            <button type="button" class="history-preset-btn" data-offset-min="15">−15 хв</button>
-            <button type="button" class="history-preset-btn" data-offset-min="30">−30 хв</button>
-            <button type="button" class="history-preset-btn" data-offset-min="60">−1 год</button>
-          </div>
-          <div class="history-add-grid">
-            <input type="datetime-local" id="addStickTimeInput" class="reason-text-input history-dt-input" aria-label="Час стіка" />
-            <select id="addStickTriggerSelect" class="setting-select history-trig-select" aria-label="Причина">
-              <option value="none">Причину не вказано</option>
-              <option value="craving">Тяга / за графіком</option>
-              <option value="habit">На автоматі</option>
-              <option value="meal">Після їжі</option>
-              <option value="stress">Стрес / нерви</option>
-              <option value="bed">Перед сном</option>
-              <option value="wake">Прокинувся</option>
-            </select>
-          </div>
-          <button type="button" id="addBackdatedStickBtn" class="btn-primary-save btn-no-margin">
-            Додати запис
+      <div class="journal-modal-body">
+        <div class="journal-top-controls">
+          <button
+            type="button"
+            id="toggleAddStickPanelBtn"
+            class="journal-add-toggle-btn"
+            aria-expanded="false"
+          >
+            <span id="toggleAddStickLabel">+ Додати пропущений стік</span>
           </button>
+
+          <div id="addStickPanel" class="journal-add-panel hidden">
+            <div class="history-presets-row">
+              <button type="button" class="history-preset-btn" data-offset-min="15">−15 хв</button>
+              <button type="button" class="history-preset-btn" data-offset-min="30">−30 хв</button>
+              <button type="button" class="history-preset-btn" data-offset-min="60">−1 год</button>
+            </div>
+            <div class="history-add-grid">
+              <input type="datetime-local" id="addStickTimeInput" class="reason-text-input history-dt-input" aria-label="Час стіка" />
+              <select id="addStickTriggerSelect" class="setting-select history-trig-select" aria-label="Причина">
+                <option value="none">Без причини</option>
+                <option value="craving">Тяга / за графіком</option>
+                <option value="habit">На автоматі</option>
+                <option value="meal">Після їжі</option>
+                <option value="stress">Стрес / нерви</option>
+                <option value="bed">Перед сном</option>
+                <option value="wake">Прокинувся</option>
+              </select>
+            </div>
+            <button type="button" id="addBackdatedStickBtn" class="btn-primary-save btn-no-margin">
+              Додати в журнал
+            </button>
+          </div>
+
+          <div id="journalFilterGroup" class="seg-group journal-filter-group" role="group" aria-label="Фільтр записів">
+            <button type="button" data-jfilter="all" class="seg-btn journal-filter-btn active">Усі</button>
+            <button type="button" data-jfilter="early" class="seg-btn journal-filter-btn">Дострокові</button>
+            <button type="button" data-jfilter="untagged" class="seg-btn journal-filter-btn">Без причини</button>
+          </div>
         </div>
 
-        <div class="widget-option-card">
-          <div class="widget-card-top">
-            <span id="historyListTitle" class="widget-card-title">Історія записів</span>
-            <span id="historyLogCountMeta" class="insights-meta"></span>
-          </div>
-          <div id="recentSticksList" class="recent-sticks-list">
-            <span class="trigger-stat-empty">Записів ще немає</span>
-          </div>
-          <button type="button" id="loadMoreHistoryBtn" class="btn-utility btn-full hidden">
-            Показати ще
-          </button>
+        <div id="recentSticksList" class="journal-timeline-list">
+          <span class="trigger-stat-empty">Записів ще немає</span>
         </div>
+
+        <button type="button" id="loadMoreHistoryBtn" class="btn-utility btn-full hidden">
+          Показати ще
+        </button>
       </div>
     </dialog>
 
@@ -675,34 +643,25 @@
       </div>
 
       <div class="settings-list">
-        <div class="setting-col-box">
-          <label for="personalReasonSetting" class="setting-label">Ваш якір мотивації</label>
-          <input type="text" id="personalReasonSetting" maxlength="90" class="reason-text-input" />
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-meta">
-            <label for="currencySelect" class="setting-label">Валюта обліку</label>
+        <div class="settings-pack-block">
+          <div class="settings-pack-grid">
+            <label class="compact-field" for="packPrice">
+              <span>Ціна пачки</span>
+              <input type="number" id="packPrice" min="0" step="0.5" class="setting-input" />
+            </label>
+            <label class="compact-field" for="packSize">
+              <span>У пачці, шт</span>
+              <input type="number" id="packSize" min="1" step="1" class="setting-input" />
+            </label>
+            <label class="compact-field compact-field-sm" for="currencySelect">
+              <span>Валюта</span>
+              <select id="currencySelect" class="setting-select">
+                <option value="UAH">₴ UAH</option>
+                <option value="USD">$ USD</option>
+                <option value="EUR">€ EUR</option>
+              </select>
+            </label>
           </div>
-          <select id="currencySelect" class="setting-select">
-            <option value="UAH">₴ Гривня</option>
-            <option value="USD">$ Долар</option>
-            <option value="EUR">€ Євро</option>
-          </select>
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-meta">
-            <label for="packPrice" class="setting-label">Ціна пачки стіків</label>
-          </div>
-          <input type="number" id="packPrice" min="0" step="0.5" class="setting-input" />
-        </div>
-
-        <div class="setting-row">
-          <div class="setting-meta">
-            <label for="packSize" class="setting-label">Стіків у пачці</label>
-          </div>
-          <input type="number" id="packSize" min="1" step="1" class="setting-input" />
         </div>
 
         <div class="setting-row">
@@ -754,12 +713,6 @@
       </button>
 
       <div class="maintenance-block">
-        <span class="maintenance-title">Керування курсом та даними</span>
-
-        <button type="button" id="reopenWizardBtn" class="btn-utility">
-          Змінити режим старту (Майстер плану)
-        </button>
-
         <button type="button" id="hardRefreshButton" class="btn-utility">
           Оновити версію сайту (прогрес збережеться)
         </button>

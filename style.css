@@ -1916,8 +1916,9 @@ dialog::backdrop {
 
 .onboard-inputs-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 94px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 94px;
   gap: 10px;
+  align-items: end;
 }
 
 .sub-selector-box {
@@ -1940,15 +1941,14 @@ dialog::backdrop {
 }
 
 .pill-choice-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 7px;
 }
 
 .prep-dur-btn {
-  flex: 1;
-  min-width: 84px;
-  padding: 9px 10px;
+  width: 100%;
+  padding: 10px 12px;
   border-radius: 10px;
   font-size: var(--text-sm);
   font-weight: 700;
@@ -1956,7 +1956,6 @@ dialog::backdrop {
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
   text-align: center;
-  white-space: nowrap;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
@@ -1983,6 +1982,10 @@ dialog::backdrop {
   width: 100%;
   min-width: 0;
   text-align: left;
+}
+
+.compact-field .setting-select {
+  padding: 0 28px 0 10px;
 }
 
 .reason-presets-row {
@@ -2027,7 +2030,7 @@ dialog::backdrop {
 
 .restore-code-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
 }
 
@@ -2106,6 +2109,346 @@ dialog::backdrop {
   background: var(--emerald-soft);
   border-color: var(--emerald-border);
   color: var(--emerald-text);
+}
+
+/* --- Clean Progress Code Modal, Compact Settings & Day-Grouped Timeline Journal --- */
+.vault-clean-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 12px;
+}
+
+.vault-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vault-sticks-meta {
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-clean-desc {
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.vault-restore-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-divider);
+}
+
+.vault-field-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.settings-pack-block {
+  padding: 12px 0 14px;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.settings-pack-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 116px;
+  gap: 8px;
+  align-items: end;
+}
+
+.settings-list > .settings-pack-block + .setting-row {
+  border-top: none;
+}
+
+.journal-head-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.journal-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 12px;
+}
+
+.journal-top-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.journal-add-toggle-btn {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--bg-control);
+  border: 1px dashed var(--border-strong);
+  color: var(--emerald-text);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: center;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.journal-add-toggle-btn:hover,
+.journal-add-toggle-btn.is-open {
+  background: var(--bg-control-hover);
+  border-style: solid;
+  border-color: var(--emerald-border);
+}
+
+.journal-add-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0 14px;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.journal-filter-group {
+  width: 100%;
+  display: flex;
+}
+
+.journal-filter-btn {
+  flex: 1 1 auto;
+  text-align: center;
+  padding: 6px 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.journal-day-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.journal-day-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.journal-day-title {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.journal-day-meta {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-entry {
+  border-bottom: 1px solid var(--border-divider);
+  display: flex;
+  flex-direction: column;
+}
+
+.journal-row-btn {
+  width: 100%;
+  padding: 11px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  transition: opacity 0.15s ease;
+}
+
+.journal-row-btn:hover {
+  opacity: 0.92;
+}
+
+.journal-row-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.journal-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.journal-dot.is-ok {
+  background: var(--emerald);
+  box-shadow: 0 0 7px rgba(16, 185, 129, 0.5);
+}
+
+.journal-dot.is-early {
+  background: var(--crimson);
+  box-shadow: 0 0 7px rgba(239, 68, 68, 0.45);
+}
+
+.journal-dot.is-wake {
+  background: var(--cyan);
+  box-shadow: 0 0 7px rgba(6, 182, 212, 0.45);
+}
+
+.journal-time {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.journal-motive {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.journal-motive.is-untagged {
+  color: var(--text-muted);
+}
+
+.journal-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.journal-pause {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-pause.is-ok {
+  color: var(--emerald-text);
+}
+
+.journal-pause.is-early {
+  color: var(--crimson-text);
+}
+
+.journal-pause.is-wake {
+  color: var(--cyan-text);
+}
+
+.journal-chevron {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.journal-entry.is-editing .journal-chevron {
+  transform: rotate(180deg);
+  color: var(--cyan-text);
+}
+
+.journal-inline-editor {
+  padding: 4px 0 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.journal-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.journal-motive-chip {
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.journal-motive-chip.active {
+  background: var(--emerald-soft);
+  border-color: var(--emerald-border);
+  color: var(--emerald-text);
+}
+
+.journal-edit-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 7px;
+  align-items: center;
+}
+
+@media (max-width: 460px) {
+  .journal-edit-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .journal-edit-controls .history-dt-input {
+    grid-column: 1 / -1;
+  }
+}
+
+.journal-edit-controls .history-dt-input {
+  height: 38px;
+  padding: 0 10px;
+  font-size: var(--text-sm);
+  min-width: 0;
+}
+
+.btn-journal-save {
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 10px;
+  background: var(--emerald);
+  color: #031c13;
+  font-size: var(--text-sm);
+  font-weight: 800;
+}
+
+.btn-journal-delete {
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 10px;
+  background: var(--crimson-soft);
+  border: 1px solid var(--crimson-border);
+  color: var(--crimson-text);
+  font-size: var(--text-sm);
+  font-weight: 700;
 }
 
 /* --- Recent Sticks History Log Modal --- */
@@ -2333,9 +2676,12 @@ dialog::backdrop {
   flex-shrink: 0;
   padding: 0 32px 0 12px;
   font-size: 0.875rem;
+  line-height: 40px;
+  white-space: nowrap;
   text-align: left;
-  appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a8b0bd' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;

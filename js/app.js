@@ -1449,7 +1449,9 @@ let undoIntervalId = null;
 let toastTimeoutId = null;
 let waveIntervalId = null;
 let waveSecondsLeft = 90;
-let historyVisibleLimit = 10;
+let historyVisibleLimit = 20;
+let currentJournalFilter = "all";
+let expandedJournalTs = null;
 
 let lastRenderedStage = -1;
 let lastRenderedHealth = -1;
@@ -1618,8 +1620,6 @@ function cacheDom() {
   dom.onboardOldHabit = document.getElementById("onboardOldHabit");
   dom.onboardPackPrice = document.getElementById("onboardPackPrice");
   dom.onboardCurrency = document.getElementById("onboardCurrency");
-  dom.onboardReasonInput = document.getElementById("onboardReasonInput");
-  dom.reasonPresets = document.querySelectorAll(".reason-preset");
   dom.onboardStartBtn = document.getElementById("onboardStartBtn");
 
   dom.quitLaunchModal = document.getElementById("quitLaunchModal");
@@ -1631,7 +1631,6 @@ function cacheDom() {
   dom.quitCancelBtn = document.getElementById("quitCancelBtn");
 
   dom.slipShieldModal = document.getElementById("slipShieldModal");
-  dom.slipAnchorQuote = document.getElementById("slipAnchorQuote");
   dom.slipShieldStreakText = document.getElementById("slipShieldStreakText");
   dom.slipUrgeCountMeta = document.getElementById("slipUrgeCountMeta");
   dom.slipWaveClock = document.getElementById("slipWaveClock");
@@ -1642,24 +1641,24 @@ function cacheDom() {
 
   dom.vaultModal = document.getElementById("vaultModal");
   dom.closeVaultModalBtn = document.getElementById("closeVaultModalBtn");
+  dom.vaultSticksCountMeta = document.getElementById("vaultSticksCountMeta");
   dom.persistProtectionBadge = document.getElementById("persistProtectionBadge");
-  dom.shareCloudBackupBtn = document.getElementById("shareCloudBackupBtn");
   dom.copyRecoveryCodeBtn = document.getElementById("copyRecoveryCodeBtn");
   dom.pasteRecoveryInput = document.getElementById("pasteRecoveryInput");
   dom.restoreFromCodeBtn = document.getElementById("restoreFromCodeBtn");
   dom.vaultSyncMeta = document.getElementById("vaultSyncMeta");
-  dom.vaultScreenDesc = document.getElementById("vaultScreenDesc");
-  dom.installPwaFromVaultBtn = document.getElementById("installPwaFromVaultBtn");
-  dom.liveNotifToggleBtn = document.getElementById("liveNotifToggleBtn");
 
   dom.openHistoryLogBtn = document.getElementById("openHistoryLogBtn");
   dom.historyLogModal = document.getElementById("historyLogModal");
   dom.closeHistoryLogBtn = document.getElementById("closeHistoryLogBtn");
+  dom.toggleAddStickPanelBtn = document.getElementById("toggleAddStickPanelBtn");
+  dom.toggleAddStickLabel = document.getElementById("toggleAddStickLabel");
+  dom.addStickPanel = document.getElementById("addStickPanel");
+  dom.journalFilterBtns = document.querySelectorAll(".journal-filter-btn");
   dom.historyPresetBtns = document.querySelectorAll(".history-preset-btn");
   dom.addStickTimeInput = document.getElementById("addStickTimeInput");
   dom.addStickTriggerSelect = document.getElementById("addStickTriggerSelect");
   dom.addBackdatedStickBtn = document.getElementById("addBackdatedStickBtn");
-  dom.historyListTitle = document.getElementById("historyListTitle");
   dom.historyLogCountMeta = document.getElementById("historyLogCountMeta");
   dom.recentSticksList = document.getElementById("recentSticksList");
   dom.loadMoreHistoryBtn = document.getElementById("loadMoreHistoryBtn");
@@ -1667,7 +1666,6 @@ function cacheDom() {
   dom.settingsModal = document.getElementById("settingsModal");
   dom.closeSettingsButton = document.getElementById("closeSettingsButton");
   dom.saveSettingsButton = document.getElementById("saveSettingsButton");
-  dom.personalReasonSetting = document.getElementById("personalReasonSetting");
   dom.currencySelect = document.getElementById("currencySelect");
   dom.packPrice = document.getElementById("packPrice");
   dom.packSize = document.getElementById("packSize");
@@ -1681,10 +1679,6 @@ function cacheDom() {
   dom.desiredDailySticksMoney = document.getElementById("desiredDailySticksMoney");
   dom.manualIntervalRow = document.getElementById("manualIntervalRow");
   dom.smokeIntervalMinutes = document.getElementById("smokeIntervalMinutes");
-  dom.reopenWizardBtn = document.getElementById("reopenWizardBtn");
-  dom.exportBackupButton = document.getElementById("exportBackupButton");
-  dom.importBackupButton = document.getElementById("importBackupButton");
-  dom.importBackupInput = document.getElementById("importBackupInput");
   dom.hardRefreshButton = document.getElementById("hardRefreshButton");
   dom.resetDataButton = document.getElementById("resetDataButton");
 
@@ -2115,9 +2109,8 @@ function renderFullDashboard() {
   dom.switchPhaseLinkBtn.classList.toggle("hidden", !isQuit);
 
   if (isQuit) {
-    const quitSub = `Якір: «${appData.personalReason}»`;
     dom.stepTitleText.textContent = "Крок 2 · Повна відмова (0 стіків)";
-    dom.stepSubText.textContent = quitSub;
+    dom.stepSubText.textContent = "Нормалізація β2-рецепторів мозку · вікно 6–12 тижнів";
     dom.stepSubText.classList.remove("hidden");
     if (dom.stepFreezeToggleBtn) dom.stepFreezeToggleBtn.classList.add("hidden");
     if (dom.stepGuideCard) dom.stepGuideCard.classList.remove("has-freeze-btn");
@@ -2938,7 +2931,6 @@ function openOnboardingWizard() {
   dom.onboardOldHabit.value = appData.settings.oldHabit || 20;
   dom.onboardPackPrice.value = appData.settings.packPrice || 135;
   dom.onboardCurrency.value = appData.settings.currency || "UAH";
-  dom.onboardReasonInput.value = appData.personalReason || DEFAULT_REASON;
   dom.onboardingModal.showModal();
 }
 
@@ -2949,10 +2941,8 @@ function completeOnboarding() {
   const currency = ["UAH", "USD", "EUR"].includes(dom.onboardCurrency.value)
     ? dom.onboardCurrency.value
     : "UAH";
-  const reason = dom.onboardReasonInput.value.trim().slice(0, 90) || DEFAULT_REASON;
 
   appData.onboarded = true;
-  appData.personalReason = reason;
   appData.settings.oldHabit = oldHabit;
   appData.settings.packPrice = packPrice;
   appData.settings.currency = currency;
@@ -3157,7 +3147,6 @@ function openSlipShieldModal() {
   const now = getWorldNowMs();
   const cleanOrigin = getCleanOriginTime(appData);
   const mins = cleanOrigin ? Math.floor(Math.max(0, now - cleanOrigin) / 60000) : 0;
-  dom.slipAnchorQuote.textContent = `Ваш якір: «${appData.personalReason}»`;
   dom.slipShieldStreakText.textContent =
     mins > 0
       ? `Позаду вже ${formatMinutesToReadable(mins)} чистого часу. Гостра біохімічна хвиля тяги спадає сама за 60–90 секунд, якщо не підкидати нікотин.`
@@ -3165,7 +3154,7 @@ function openSlipShieldModal() {
   dom.slipShieldModal.showModal();
 }
 
-// --- Data Vault & Android Screen Modal ---
+// --- Clean Progress Recovery Code Modal ---
 function isRunningStandalonePwa() {
   return (
     (window.matchMedia &&
@@ -3176,21 +3165,13 @@ function isRunningStandalonePwa() {
   );
 }
 
-function syncVaultStandaloneUI() {
-  const standalone = isRunningStandalonePwa();
-  if (dom.installPwaFromVaultBtn) {
-    dom.installPwaFromVaultBtn.classList.toggle("hidden", standalone);
-  }
-  if (dom.vaultScreenDesc) {
-    dom.vaultScreenDesc.textContent = standalone
-      ? "Застосунок уже на головному екрані. Затисніть іконку IQOSFree на робочому столі, щоб витягнути швидкий ярлик «Покурив стік»."
-      : "Додайте застосунок на головний екран — це захистить пам'ять від автоочищення ОС і дасть швидкий ярлик «Покурив стік» при затисканні іконки.";
-  }
-}
-
-const APP_BUILD_VERSION = "v6.6.36";
+const APP_BUILD_VERSION = "v6.6.37";
 
 function updateVaultSyncMetaUI() {
+  if (dom.vaultSticksCountMeta) {
+    const count = Array.isArray(appData.smokeHistory) ? appData.smokeHistory.length : 0;
+    dom.vaultSticksCountMeta.textContent = `У пам'яті: ${count} ${getStickPluralForm(count)}`;
+  }
   if (!dom.vaultSyncMeta) return;
   const { synced, offsetMs } = getWorldClockMeta();
   if (!synced) {
@@ -3232,14 +3213,12 @@ async function openVaultModal() {
     dom.persistProtectionBadge.className = "meta-pill hp-warn";
   }
 
-  syncVaultStandaloneUI();
-  updateLiveNotifButtonUI();
   updateVaultSyncMetaUI();
   dom.pasteRecoveryInput.value = "";
   dom.vaultModal.showModal();
 }
 
-// --- Recent Sticks History & Backdate Log Modal ---
+// --- Day-Grouped Sticks Timeline Journal & Backdate Log Modal ---
 function toLocalDateTimeInputValue(ts) {
   const d = new Date(ts);
   const pad = (n) => String(n).padStart(2, "0");
@@ -3263,6 +3242,167 @@ function formatRecentStickTimeLabel(ts, now) {
     d.getDate() === yest.getDate();
   if (isYest) return `${timeStr} · вчора`;
   return `${timeStr} · ${pad(d.getDate())}.${pad(d.getMonth() + 1)}`;
+}
+
+export function formatCompactPauseMin(mins) {
+  const m = Math.max(1, Math.round(Number(mins) || 0));
+  if (m < 60) return `${m} хв`;
+  if (m < 1440) {
+    const h = Math.floor(m / 60);
+    const rem = m % 60;
+    return rem === 0 ? `${h} год` : `${h}г ${String(rem).padStart(2, "0")}хв`;
+  }
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  return h === 0 ? `${d} дн` : `${d}д ${h}г`;
+}
+
+function formatJournalDayHeading(dateObj, nowMs) {
+  const now = new Date(nowMs);
+  const sameDay =
+    dateObj.getFullYear() === now.getFullYear() &&
+    dateObj.getMonth() === now.getMonth() &&
+    dateObj.getDate() === now.getDate();
+  const shortDate = dateObj
+    .toLocaleDateString("uk-UA", { day: "numeric", month: "short" })
+    .replace(".", "");
+  if (sameDay) return `Сьогодні, ${shortDate}`;
+
+  const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const isYest =
+    dateObj.getFullYear() === yest.getFullYear() &&
+    dateObj.getMonth() === yest.getMonth() &&
+    dateObj.getDate() === yest.getDate();
+  if (isYest) return `Вчора, ${shortDate}`;
+
+  const wd = dateObj.toLocaleDateString("uk-UA", { weekday: "short" });
+  const wdCap = wd.charAt(0).toUpperCase() + wd.slice(1);
+  return `${wdCap}, ${shortDate}`;
+}
+
+export function buildJournalTimelineEntries(state, filterMode = "all", nowMs = getWorldNowMs()) {
+  const history = state && Array.isArray(state.smokeHistory) ? state.smokeHistory : [];
+  const totalCount = history.length;
+  if (totalCount === 0) {
+    return {
+      totalCount: 0,
+      earlyCount: 0,
+      untaggedCount: 0,
+      filteredEntries: [],
+    };
+  }
+
+  const prepMeta = getPrepStepMeta(state, nowMs);
+  const sessions = (prepMeta.shiftInfo && prepMeta.shiftInfo.sessions) || [];
+  const sessionStartSet = new Set();
+  for (const sess of sessions) {
+    if (sess && Array.isArray(sess.sticks) && sess.sticks.length > 0) {
+      sessionStartSet.add(sess.sticks[0].timestamp);
+    }
+  }
+
+  let earlyCount = 0;
+  let untaggedCount = 0;
+  const dayStatsMap = new Map();
+  const pad2 = (v) => String(v).padStart(2, "0");
+
+  for (let i = 0; i < totalCount; i++) {
+    const item = history[i];
+    const isEarly = item.type === "emergency" || item.type === "slip";
+    const normTrig = normalizeTriggerKey(item.trigger);
+    const isUntagged = normTrig === NO_TRIGGER_KEY;
+    if (isEarly) earlyCount++;
+    if (isUntagged) untaggedCount++;
+
+    const d = new Date(item.timestamp);
+    const dayKey = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    let dStat = dayStatsMap.get(dayKey);
+    if (!dStat) {
+      dStat = {
+        total: 0,
+        evaluated: 0,
+        regular: 0,
+        heading: formatJournalDayHeading(d, nowMs),
+      };
+      dayStatsMap.set(dayKey, dStat);
+    }
+    dStat.total++;
+    const isWakeStart = i === 0 || sessionStartSet.has(item.timestamp);
+    if (!isWakeStart) {
+      dStat.evaluated++;
+      if (!isEarly) dStat.regular++;
+    }
+  }
+
+  const filteredEntries = [];
+  for (let idx = totalCount - 1; idx >= 0; idx--) {
+    const item = history[idx];
+    const isEarly = item.type === "emergency" || item.type === "slip";
+    const normTrig = normalizeTriggerKey(item.trigger);
+    const isUntagged = normTrig === NO_TRIGGER_KEY;
+
+    if (filterMode === "early" && !isEarly) continue;
+    if (filterMode === "untagged" && !isUntagged) continue;
+
+    const d = new Date(item.timestamp);
+    const dayKey = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const dStat = dayStatsMap.get(dayKey);
+    const timeHHMM = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
+    let dotTone = "is-ok";
+    let pauseTone = "is-ok";
+    let pauseText = "";
+
+    if (idx === 0) {
+      dotTone = "is-wake";
+      pauseTone = "is-wake";
+      pauseText = "1-й запис";
+    } else {
+      const gapMin = Math.max(1, Math.round((item.timestamp - history[idx - 1].timestamp) / 60000));
+      const isWakeStart = sessionStartSet.has(item.timestamp) && gapMin >= 240;
+      if (isWakeStart) {
+        dotTone = "is-wake";
+        pauseTone = "is-wake";
+        pauseText = `після сну ${formatCompactPauseMin(gapMin)}`;
+      } else if (isEarly) {
+        dotTone = "is-early";
+        pauseTone = "is-early";
+        pauseText = `+${formatCompactPauseMin(gapMin)}`;
+      } else {
+        dotTone = "is-ok";
+        pauseTone = "is-ok";
+        pauseText = `+${formatCompactPauseMin(gapMin)}`;
+      }
+    }
+
+    let daySummary = `${dStat.total} шт`;
+    if (state.phase !== "quit" && dStat.evaluated > 0) {
+      const pct = Math.round((dStat.regular / dStat.evaluated) * 100);
+      daySummary = `${dStat.total} шт · вчасно ${pct}%`;
+    }
+
+    filteredEntries.push({
+      origIdx: idx,
+      timestamp: item.timestamp,
+      type: item.type,
+      trigger: normTrig,
+      isUntagged,
+      timeHHMM,
+      dayKey,
+      dayHeading: dStat.heading,
+      daySummary,
+      dotTone,
+      pauseTone,
+      pauseText,
+    });
+  }
+
+  return {
+    totalCount,
+    earlyCount,
+    untaggedCount,
+    filteredEntries,
+  };
 }
 
 export function applyJournalMutationRecalc(state, affectedIndices = [], nowMs = getWorldNowMs()) {
@@ -3294,30 +3434,65 @@ function syncAfterHistoryMutation(affectedIndices = []) {
   renderFullDashboard();
 }
 
-function renderRecentSticksList() {
-  const total = appData.smokeHistory.length;
-  if (dom.historyLogCountMeta) {
-    dom.historyLogCountMeta.textContent = total > 0 ? `Усього ${total} шт` : "";
+function setAddStickPanelOpen(open) {
+  if (!dom.addStickPanel || !dom.toggleAddStickPanelBtn || !dom.toggleAddStickLabel) return;
+  dom.addStickPanel.classList.toggle("hidden", !open);
+  dom.toggleAddStickPanelBtn.classList.toggle("is-open", open);
+  dom.toggleAddStickPanelBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  dom.toggleAddStickLabel.textContent = open
+    ? "Сховати додавання стіка"
+    : "+ Додати пропущений стік";
+  if (open && dom.addStickTimeInput) {
+    const now = getWorldNowMs();
+    dom.addStickTimeInput.max = toLocalDateTimeInputValue(now);
+    dom.addStickTimeInput.value = toLocalDateTimeInputValue(now - 15 * 60000);
   }
-  if (dom.historyListTitle) {
-    dom.historyListTitle.textContent =
-      total > historyVisibleLimit
-        ? `Останні ${historyVisibleLimit} із ${total}`
-        : "Історія записів";
+}
+
+function renderRecentSticksList() {
+  const now = getWorldNowMs();
+  const journal = buildJournalTimelineEntries(appData, currentJournalFilter, now);
+
+  if (dom.historyLogCountMeta) {
+    dom.historyLogCountMeta.textContent =
+      journal.totalCount > 0 ? `${journal.totalCount} ${getStickPluralForm(journal.totalCount)}` : "";
   }
 
-  if (total === 0) {
+  if (dom.journalFilterBtns) {
+    dom.journalFilterBtns.forEach((btn) => {
+      const f = btn.dataset.jfilter || "all";
+      btn.classList.toggle("active", f === currentJournalFilter);
+      if (f === "all") {
+        btn.textContent = journal.totalCount > 0 ? `Усі (${journal.totalCount})` : "Усі";
+      } else if (f === "early") {
+        btn.textContent = journal.earlyCount > 0 ? `Дострокові (${journal.earlyCount})` : "Дострокові";
+      } else if (f === "untagged") {
+        btn.textContent =
+          journal.untaggedCount > 0 ? `Без причини (${journal.untaggedCount})` : "Без причини";
+      }
+    });
+  }
+
+  const matches = journal.filteredEntries;
+  if (matches.length === 0) {
     const empty = document.createElement("span");
     empty.className = "trigger-stat-empty";
-    empty.textContent = "Записів ще немає";
+    if (journal.totalCount === 0) {
+      empty.textContent = "Записів ще немає";
+    } else if (currentJournalFilter === "early") {
+      empty.textContent = "Дострокових стіків немає — ідеальна витримка";
+    } else if (currentJournalFilter === "untagged") {
+      empty.textContent = "Усі записи вже мають вказану причину";
+    } else {
+      empty.textContent = "Записів немає";
+    }
     dom.recentSticksList.replaceChildren(empty);
     if (dom.loadMoreHistoryBtn) dom.loadMoreHistoryBtn.classList.add("hidden");
     return;
   }
 
-  const now = getWorldNowMs();
-  const startIdx = Math.max(0, total - historyVisibleLimit);
-  const remainingCount = startIdx;
+  const visibleEntries = matches.slice(0, historyVisibleLimit);
+  const remainingCount = Math.max(0, matches.length - visibleEntries.length);
   if (dom.loadMoreHistoryBtn) {
     dom.loadMoreHistoryBtn.classList.toggle("hidden", remainingCount <= 0);
     if (remainingCount > 0) {
@@ -3326,94 +3501,141 @@ function renderRecentSticksList() {
   }
 
   const frag = document.createDocumentFragment();
+  let currentGroupKey = "";
+  let currentGroupEl = null;
 
-  for (let idx = total - 1; idx >= startIdx; idx--) {
-    const item = appData.smokeHistory[idx];
-    const card = document.createElement("div");
-    card.className = "recent-stick-item";
+  const chipOptions = [
+    ["craving", TRIGGER_LABELS.craving],
+    ["habit", TRIGGER_LABELS.habit],
+    ["meal", TRIGGER_LABELS.meal],
+    ["stress", TRIGGER_LABELS.stress],
+    ["bed", TRIGGER_LABELS.bed],
+    ["wake", TRIGGER_LABELS.wake],
+    [NO_TRIGGER_KEY, "Без причини"],
+  ];
 
-    const row = document.createElement("div");
-    row.className = "recent-stick-row";
+  for (const entry of visibleEntries) {
+    if (entry.dayKey !== currentGroupKey) {
+      currentGroupKey = entry.dayKey;
+      currentGroupEl = document.createElement("div");
+      currentGroupEl.className = "journal-day-group";
 
-    const main = document.createElement("div");
-    main.className = "recent-stick-main";
+      const head = document.createElement("div");
+      head.className = "journal-day-head";
 
-    const top = document.createElement("div");
-    top.className = "recent-stick-top";
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "journal-day-title";
+      titleSpan.textContent = entry.dayHeading;
 
-    const timeEl = document.createElement("span");
-    timeEl.className = "recent-stick-time";
-    timeEl.textContent = formatRecentStickTimeLabel(item.timestamp, now);
-    top.appendChild(timeEl);
+      const metaSpan = document.createElement("span");
+      metaSpan.className = "journal-day-meta";
+      metaSpan.textContent = entry.daySummary;
 
-    if (item.type === "emergency" || item.type === "slip") {
-      const badge = document.createElement("span");
-      badge.className = "recent-stick-badge";
-      badge.textContent = item.type === "slip" ? "осічка" : "достроковий";
-      top.appendChild(badge);
+      head.append(titleSpan, metaSpan);
+      currentGroupEl.appendChild(head);
+      frag.appendChild(currentGroupEl);
     }
 
-    const sub = document.createElement("span");
-    sub.className = "recent-stick-sub";
-    sub.textContent = getTriggerLabel(item.trigger);
+    const origItem = appData.smokeHistory[entry.origIdx];
+    const isExpanded = expandedJournalTs === entry.timestamp;
 
-    main.append(top, sub);
+    const entryWrap = document.createElement("div");
+    entryWrap.className = `journal-entry${isExpanded ? " is-editing" : ""}`;
 
-    const actions = document.createElement("div");
-    actions.className = "recent-stick-actions";
+    const rowBtn = document.createElement("button");
+    rowBtn.type = "button";
+    rowBtn.className = "journal-row-btn";
+    rowBtn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
 
-    const editBtn = document.createElement("button");
-    editBtn.type = "button";
-    editBtn.className = "btn-mini";
-    editBtn.textContent = "Змінити";
+    const left = document.createElement("div");
+    left.className = "journal-row-left";
 
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn-mini btn-mini-danger";
-    delBtn.textContent = "✕";
-    delBtn.setAttribute("aria-label", "Видалити запис");
+    const dot = document.createElement("span");
+    dot.className = `journal-dot ${entry.dotTone}`;
+    dot.setAttribute("aria-hidden", "true");
 
-    const editRow = document.createElement("div");
-    editRow.className = "recent-stick-edit-row hidden";
+    const timeSpan = document.createElement("span");
+    timeSpan.className = "journal-time";
+    timeSpan.textContent = entry.timeHHMM;
+
+    const motiveSpan = document.createElement("span");
+    motiveSpan.className = `journal-motive${entry.isUntagged ? " is-untagged" : ""}`;
+    motiveSpan.textContent = entry.isUntagged ? "Без причини" : getTriggerLabel(entry.trigger);
+
+    left.append(dot, timeSpan, motiveSpan);
+
+    const right = document.createElement("div");
+    right.className = "journal-row-right";
+
+    const pauseSpan = document.createElement("span");
+    pauseSpan.className = `journal-pause ${entry.pauseTone}`;
+    pauseSpan.textContent = entry.pauseText;
+
+    const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chevron.setAttribute("class", "journal-chevron");
+    chevron.setAttribute("width", "14");
+    chevron.setAttribute("height", "14");
+    chevron.setAttribute("viewBox", "0 0 24 24");
+    chevron.setAttribute("fill", "none");
+    chevron.setAttribute("stroke", "currentColor");
+    chevron.setAttribute("stroke-width", "2.2");
+    chevron.setAttribute("stroke-linecap", "round");
+    chevron.setAttribute("stroke-linejoin", "round");
+    chevron.setAttribute("aria-hidden", "true");
+    const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    poly.setAttribute("points", "6 9 12 15 18 9");
+    chevron.appendChild(poly);
+
+    right.append(pauseSpan, chevron);
+    rowBtn.append(left, right);
+
+    const editor = document.createElement("div");
+    editor.className = `journal-inline-editor${isExpanded ? "" : " hidden"}`;
+
+    let selectedTrig = entry.trigger;
+    const chipGrid = document.createElement("div");
+    chipGrid.className = "journal-chip-grid";
+
+    for (const [tKey, tLabel] of chipOptions) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = `journal-motive-chip${selectedTrig === tKey ? " active" : ""}`;
+      chip.textContent = tLabel;
+      chip.addEventListener("click", () => {
+        selectedTrig = tKey;
+        for (const c of chipGrid.children) {
+          c.classList.toggle("active", c === chip);
+        }
+      });
+      chipGrid.appendChild(chip);
+    }
+
+    const controls = document.createElement("div");
+    controls.className = "journal-edit-controls";
 
     const dtInput = document.createElement("input");
     dtInput.type = "datetime-local";
     dtInput.className = "reason-text-input history-dt-input";
-    dtInput.value = toLocalDateTimeInputValue(item.timestamp);
+    dtInput.value = toLocalDateTimeInputValue(entry.timestamp);
     dtInput.max = toLocalDateTimeInputValue(getWorldNowMs());
     dtInput.setAttribute("aria-label", "Час запису");
 
-    const trigSelect = document.createElement("select");
-    trigSelect.className = "setting-select history-trig-select";
-    trigSelect.setAttribute("aria-label", "Причина");
-    const activeTrig = normalizeTriggerKey(item.trigger);
-    const noneOpt = document.createElement("option");
-    noneOpt.value = NO_TRIGGER_KEY;
-    noneOpt.textContent = "Причину не вказано";
-    if (activeTrig === NO_TRIGGER_KEY) noneOpt.selected = true;
-    trigSelect.appendChild(noneOpt);
-    for (const [tKey, tLabel] of Object.entries(TRIGGER_LABELS)) {
-      const opt = document.createElement("option");
-      opt.value = tKey;
-      opt.textContent = tLabel;
-      if (tKey === activeTrig) opt.selected = true;
-      trigSelect.appendChild(opt);
-    }
-
     const saveEditBtn = document.createElement("button");
     saveEditBtn.type = "button";
-    saveEditBtn.className = "btn-mini btn-mini-save";
-    saveEditBtn.textContent = "Ок";
+    saveEditBtn.className = "btn-journal-save";
+    saveEditBtn.textContent = "Зберегти";
 
-    editRow.append(dtInput, trigSelect, saveEditBtn);
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn-journal-delete";
+    delBtn.textContent = "Видалити";
 
-    editBtn.addEventListener("click", () => {
-      const willOpen = editRow.classList.contains("hidden");
-      editRow.classList.toggle("hidden", !willOpen);
-      if (willOpen) {
-        dtInput.max = toLocalDateTimeInputValue(getWorldNowMs());
-        dtInput.focus();
-      }
+    controls.append(dtInput, saveEditBtn, delBtn);
+    editor.append(chipGrid, controls);
+
+    rowBtn.addEventListener("click", () => {
+      expandedJournalTs = expandedJournalTs === entry.timestamp ? null : entry.timestamp;
+      renderRecentSticksList();
     });
 
     saveEditBtn.addEventListener("click", () => {
@@ -3427,24 +3649,24 @@ function renderRecentSticksList() {
         return;
       }
 
-      const prevMinuteTs = Math.floor(item.timestamp / 60000) * 60000;
+      const curIdx = appData.smokeHistory.indexOf(origItem);
+      if (curIdx < 0) return;
+
+      const prevMinuteTs = Math.floor(origItem.timestamp / 60000) * 60000;
       const newMinuteTs = Math.floor(parsedTs / 60000) * 60000;
       const timeChanged = newMinuteTs !== prevMinuteTs;
-      const newTrig = normalizeTriggerKey(trigSelect.value);
+      origItem.trigger = normalizeTriggerKey(selectedTrig);
 
-      item.trigger = newTrig;
       if (timeChanged) {
         let finalTs = Math.floor(parsedTs / 1000) * 1000;
-        while (
-          appData.smokeHistory.some((ev, i) => i !== idx && ev.timestamp === finalTs)
-        ) {
+        while (appData.smokeHistory.some((ev, i) => i !== curIdx && ev.timestamp === finalTs)) {
           finalTs += 1000;
         }
         const oldRightNeighbor =
-          idx + 1 < appData.smokeHistory.length ? appData.smokeHistory[idx + 1] : null;
-        item.timestamp = finalTs;
+          curIdx + 1 < appData.smokeHistory.length ? appData.smokeHistory[curIdx + 1] : null;
+        origItem.timestamp = finalTs;
         appData.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
-        const newIdx = appData.smokeHistory.indexOf(item);
+        const newIdx = appData.smokeHistory.indexOf(origItem);
         const oldRightIdx = oldRightNeighbor
           ? appData.smokeHistory.indexOf(oldRightNeighbor)
           : -1;
@@ -3453,35 +3675,40 @@ function renderRecentSticksList() {
         persistState(appData, true);
         renderFullDashboard();
       }
+      expandedJournalTs = null;
       renderRecentSticksList();
-      showStatusToast("Запис оновлено", "Статистику та графіки перераховано");
+      showStatusToast("Запис оновлено", "Статистику та паузи перераховано");
     });
 
     delBtn.addEventListener("click", async () => {
       const ok = await askConfirm(
         "Видалити цей запис?",
-        `Стік ${formatRecentStickTimeLabel(item.timestamp, getWorldNowMs())} буде видалено з історії.`,
+        `Стік (${formatRecentStickTimeLabel(entry.timestamp, getWorldNowMs())}) буде видалено з журналу.`,
         "Видалити"
       );
       if (!ok) return;
-      appData.smokeHistory.splice(idx, 1);
+      const curIdx = appData.smokeHistory.indexOf(origItem);
+      if (curIdx < 0) return;
+      appData.smokeHistory.splice(curIdx, 1);
       appData.deletedSticksCount = (appData.deletedSticksCount || 0) + 1;
-      syncAfterHistoryMutation([idx]);
+      expandedJournalTs = null;
+      syncAfterHistoryMutation([curIdx]);
       renderRecentSticksList();
       showStatusToast("Запис видалено", "Таймер та графіки оновлено");
     });
 
-    actions.append(editBtn, delBtn);
-    row.append(main, actions);
-    card.append(row, editRow);
-    frag.appendChild(card);
+    entryWrap.append(rowBtn, editor);
+    currentGroupEl.appendChild(entryWrap);
   }
 
   dom.recentSticksList.replaceChildren(frag);
 }
 
 function openHistoryLogModal() {
-  historyVisibleLimit = 10;
+  historyVisibleLimit = 20;
+  currentJournalFilter = "all";
+  expandedJournalTs = null;
+  setAddStickPanelOpen(false);
   const now = getWorldNowMs();
   dom.addStickTimeInput.max = toLocalDateTimeInputValue(now);
   dom.addStickTimeInput.value = toLocalDateTimeInputValue(now - 15 * 60000);
@@ -3515,50 +3742,11 @@ function handleAddBackdatedStick() {
   appData.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
   const newIdx = appData.smokeHistory.indexOf(newEntry);
   syncAfterHistoryMutation([newIdx, newIdx + 1]);
-  dom.addStickTimeInput.max = toLocalDateTimeInputValue(getWorldNowMs());
+  currentJournalFilter = "all";
+  expandedJournalTs = null;
+  setAddStickPanelOpen(false);
   renderRecentSticksList();
-  showStatusToast("Стік додано заднім числом", "Таймер та графіки перераховано");
-}
-
-async function handleShareCloudBackup() {
-  const nowIso = new Date(getWorldNowMs()).toISOString();
-  const dateTag = nowIso.slice(0, 10);
-  const code = await encodeRecoveryString(appData);
-  const payloadObj = {
-    schema: "iqosfree-v7",
-    exportedAt: nowIso,
-    recoveryCode: code,
-    data: appData,
-  };
-  const jsonBlob = new Blob([JSON.stringify(payloadObj, null, 2)], { type: "application/json" });
-  const file = new File([jsonBlob], `iqosfree-backup-${dateTag}.json`, { type: "application/json" });
-
-  appData.lastExternalBackupAt = getWorldNowMs();
-  persistState(appData, false);
-
-  if (navigator.share) {
-    try {
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: `IQOSFree · Бекап (${dateTag})`,
-          text: `Резервна копія прогресу IQOSFree (${dateTag})`,
-          files: [file],
-        });
-        showStatusToast("Бекап відправлено", "Зберігайте його у вибраному Telegram або на диску");
-        return;
-      }
-      await navigator.share({
-        title: `IQOSFree · Код відновлення (${dateTag})`,
-        text: code,
-      });
-      showStatusToast("Код відправлено", "Вставте його у цьому вікні для миттєвого відновлення");
-      return;
-    } catch (err) {
-      if (err && err.name === "AbortError") return;
-    }
-  }
-
-  handleExportBackup();
+  showStatusToast("Стік додано в журнал", "Таймер та паузи перераховано");
 }
 
 async function handleCopyRecoveryCode() {
@@ -3568,7 +3756,7 @@ async function handleCopyRecoveryCode() {
 
   try {
     await navigator.clipboard.writeText(code);
-    showStatusToast("Код скопійовано у буфер", `${code.length} симв. · перешліть собі у Telegram`);
+    showStatusToast("Код прогресу скопійовано", `${code.length} симв. · готово до пересилання`);
   } catch {
     dom.pasteRecoveryInput.value = code;
     dom.pasteRecoveryInput.select();
@@ -3579,7 +3767,7 @@ async function handleCopyRecoveryCode() {
 async function handleRestoreFromCode() {
   const raw = dom.pasteRecoveryInput.value.trim();
   if (!raw) {
-    showStatusToast("Поле порожнє", "Вставте код IQOS7:... / IQOS6:... або JSON резервної копії");
+    showStatusToast("Поле порожнє", "Вставте збережений код IQOS7:...");
     return;
   }
 
@@ -3619,44 +3807,6 @@ async function handleRestoreFromCode() {
   } catch {
     showStatusToast("Помилка розпізнавання коду", "Перевірте, чи код скопійовано повністю");
   }
-}
-
-function updateLiveNotifButtonUI() {
-  const enabled = Boolean(appData.settings.liveNotificationWidget);
-  dom.liveNotifToggleBtn.textContent = enabled
-    ? "Статус на екрані блокування: УВІМКНЕНО"
-    : "Увімкнути живий статус на екрані блокування";
-  dom.liveNotifToggleBtn.classList.toggle("is-active", enabled);
-}
-
-async function handleToggleLiveNotificationWidget() {
-  if (appData.settings.liveNotificationWidget) {
-    appData.settings.liveNotificationWidget = false;
-    await closeLiveNotificationWidget();
-    persistState(appData, true);
-    updateLiveNotifButtonUI();
-    renderFullDashboard();
-    showStatusToast("Живий статус вимкнено", "Панель зі шторки прибрано");
-    return;
-  }
-
-  if (!("Notification" in window)) {
-    showStatusToast("Сповіщення недоступні", "Встановіть сайт на головний екран через Chrome");
-    return;
-  }
-
-  const perm = await Notification.requestPermission();
-  if (perm !== "granted") {
-    showStatusToast("Немає дозволу на сповіщення", "Дозвольте сповіщення у налаштуваннях браузера");
-    return;
-  }
-
-  appData.settings.liveNotificationWidget = true;
-  persistState(appData, true);
-  await maybeUpdateLiveNotificationWidget(appData, true);
-  updateLiveNotifButtonUI();
-  renderFullDashboard();
-  showStatusToast("Панель активна", "Прогрес видно на екрані блокування Android");
 }
 
 // --- Accessible Native Dialog Helpers ---
@@ -3750,7 +3900,6 @@ function updateSettingsMoneyPreviews() {
 
 function populateSettingsForm() {
   const s = appData.settings;
-  dom.personalReasonSetting.value = appData.personalReason || DEFAULT_REASON;
   dom.currencySelect.value = s.currency || "UAH";
   dom.packPrice.value = s.packPrice;
   dom.packSize.value = s.packSize;
@@ -3778,7 +3927,6 @@ function closeSettingsModal() {
 function handleSaveSettings() {
   const dur = Number(dom.prepDurationSelect.value);
   appData.onboarded = true;
-  appData.personalReason = dom.personalReasonSetting.value.trim().slice(0, 90) || DEFAULT_REASON;
   appData.settings = {
     ...appData.settings,
     currency: ["UAH", "USD", "EUR"].includes(dom.currencySelect.value) ? dom.currencySelect.value : "UAH",
@@ -3799,71 +3947,6 @@ function handleSaveSettings() {
   closeSettingsModal();
   renderFullDashboard();
   showStatusToast("Збережено", "Курс, стадію легень та інтервали адаптовано без втрати прогресу");
-}
-
-async function handleExportBackup() {
-  const nowMs = getWorldNowMs();
-  const nowIso = new Date(nowMs).toISOString();
-  appData.lastExternalBackupAt = nowMs;
-  persistState(appData, false);
-
-  const payload = {
-    schema: "iqosfree-v7",
-    exportedAt: nowIso,
-    recoveryCode: await encodeRecoveryString(appData),
-    data: appData,
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const dateTag = nowIso.slice(0, 10);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `iqosfree-backup-${dateTag}.json`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-  showStatusToast("Файл бекапу завантажено", `iqosfree-backup-${dateTag}.json`);
-}
-
-async function handleImportFile(event) {
-  const file = event.target.files && event.target.files[0];
-  event.target.value = "";
-  if (!file) return;
-
-  try {
-    const text = await file.text();
-    const parsed = await decodeRecoveryInput(text);
-    const candidate = parsed && parsed.data && typeof parsed.data === "object" ? parsed.data : parsed;
-    if (!candidate || (!Array.isArray(candidate.smokeHistory) && !candidate.settings)) {
-      showStatusToast("Некоректний файл", "JSON не містить даних IQOSFree");
-      return;
-    }
-
-    const sanitized = sanitizeAppData({ ...candidate, onboarded: true });
-    const ok = await askConfirm(
-      "Відновити резервну копію?",
-      `Записів стіків: ${sanitized.smokeHistory.length}. Поточні дані буде замінено.`,
-      "Відновити"
-    );
-    if (!ok) return;
-
-    appData = sanitized;
-    lastRenderedStage = -1;
-    lastRenderedHealth = -1;
-    lastRenderedArcPct = -1;
-    await Promise.all([saveToAllVaults(appData, true), syncWorldClock(true)]);
-    if (dom.vaultModal && dom.vaultModal.open) dom.vaultModal.close();
-    closeSettingsModal();
-    if (pendingSwReload) {
-      window.location.reload();
-      return;
-    }
-    renderFullDashboard();
-    showStatusToast("Дані відновлено", `Записів стіків: ${appData.smokeHistory.length}`);
-  } catch {
-    showStatusToast("Помилка читання файлу", "Перевірте цілісність JSON резервної копії");
-  }
 }
 
 async function handleHardRefresh() {
@@ -3938,8 +4021,6 @@ const PWA_DISMISSED_KEY = "iqosfree_pwa_dismissed_v3";
 let deferredInstallPrompt = null;
 
 function setupPwaAndServiceWorker() {
-  syncVaultStandaloneUI();
-
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredInstallPrompt = e;
@@ -3951,7 +4032,6 @@ function setupPwaAndServiceWorker() {
   window.addEventListener("appinstalled", () => {
     deferredInstallPrompt = null;
     dom.pwaInstallBanner.classList.remove("is-visible");
-    syncVaultStandaloneUI();
   });
 
   const triggerPwaInstall = async () => {
@@ -3971,8 +4051,9 @@ function setupPwaAndServiceWorker() {
     renderFullDashboard();
   };
 
-  dom.pwaInstallBtn.addEventListener("click", triggerPwaInstall);
-  dom.installPwaFromVaultBtn.addEventListener("click", triggerPwaInstall);
+  if (dom.pwaInstallBtn) {
+    dom.pwaInstallBtn.addEventListener("click", triggerPwaInstall);
+  }
 
   if (dom.pwaDismissBtn) {
     dom.pwaDismissBtn.addEventListener("click", () => {
@@ -4107,12 +4188,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       dom.prepDurBtns.forEach((b) => b.classList.toggle("active", b === btn));
     });
   });
-  dom.reasonPresets.forEach((chip) => {
-    chip.addEventListener("click", () => {
-      dom.onboardReasonInput.value = chip.dataset.reason || DEFAULT_REASON;
-      dom.reasonPresets.forEach((c) => c.classList.toggle("active", c === chip));
-    });
-  });
   dom.onboardStartBtn.addEventListener("click", completeOnboarding);
 
   dom.launchQuitCta.addEventListener("click", openQuitLaunchModal);
@@ -4189,6 +4264,22 @@ document.addEventListener("DOMContentLoaded", async () => {
   dom.historyLogModal.addEventListener("click", (e) => {
     if (e.target === dom.historyLogModal) dom.historyLogModal.close();
   });
+  if (dom.toggleAddStickPanelBtn) {
+    dom.toggleAddStickPanelBtn.addEventListener("click", () => {
+      const willOpen = dom.addStickPanel.classList.contains("hidden");
+      setAddStickPanelOpen(willOpen);
+    });
+  }
+  if (dom.journalFilterBtns) {
+    dom.journalFilterBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentJournalFilter = btn.dataset.jfilter || "all";
+        historyVisibleLimit = 20;
+        expandedJournalTs = null;
+        renderRecentSticksList();
+      });
+    });
+  }
   dom.historyPresetBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       const offsetMin = Number(btn.dataset.offsetMin) || 15;
@@ -4201,14 +4292,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   dom.addBackdatedStickBtn.addEventListener("click", handleAddBackdatedStick);
   if (dom.loadMoreHistoryBtn) {
     dom.loadMoreHistoryBtn.addEventListener("click", () => {
-      historyVisibleLimit += 15;
+      historyVisibleLimit += 25;
       renderRecentSticksList();
     });
   }
-  dom.shareCloudBackupBtn.addEventListener("click", handleShareCloudBackup);
   dom.copyRecoveryCodeBtn.addEventListener("click", handleCopyRecoveryCode);
   dom.restoreFromCodeBtn.addEventListener("click", handleRestoreFromCode);
-  dom.liveNotifToggleBtn.addEventListener("click", handleToggleLiveNotificationWidget);
 
   dom.openSettingsButton.addEventListener("click", openSettingsModal);
   dom.closeSettingsButton.addEventListener("click", closeSettingsModal);
@@ -4217,10 +4306,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   dom.settingsModal.addEventListener("click", (e) => {
     if (e.target === dom.settingsModal) closeSettingsModal();
-  });
-  dom.reopenWizardBtn.addEventListener("click", () => {
-    closeSettingsModal();
-    openOnboardingWizard();
   });
 
   dom.saveSettingsButton.addEventListener("click", handleSaveSettings);
@@ -4231,9 +4316,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   dom.autoStepProtocolToggle.addEventListener("change", updateSettingsMoneyPreviews);
   dom.desiredDailySticks.addEventListener("input", updateSettingsMoneyPreviews);
 
-  dom.exportBackupButton.addEventListener("click", handleExportBackup);
-  dom.importBackupButton.addEventListener("click", () => dom.importBackupInput.click());
-  dom.importBackupInput.addEventListener("change", handleImportFile);
   dom.hardRefreshButton.addEventListener("click", handleHardRefresh);
   dom.resetDataButton.addEventListener("click", handleResetData);
 

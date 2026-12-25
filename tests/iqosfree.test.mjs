@@ -21,6 +21,8 @@ import {
   consumeWakeDelayOnStick,
   NIGHT_PEEK_RESET_MS,
   shouldShowStepFreezeControl,
+  formatCompactPauseMin,
+  buildJournalTimelineEntries,
   calculateBioCore,
   calculateHonestFinances,
   getPrepStepMeta,
@@ -863,4 +865,61 @@ test("shouldShowStepFreezeControl hides button on clean shifts and surfaces it o
   assert.equal(meta.isPlateauToday, false);
   assert.equal(meta.isRollbackToday, false);
   assert.equal(shouldShowStepFreezeControl(state, meta), false, "Must hide again once Grace Shift is won and user is cruising cleanly");
+});
+
+test("Journal timeline computes real pause deltas (+XX хв, після сну), day summaries, and filters (all / early / untagged) preserving original indices", () => {
+  const day1 = new Date(2026, 11, 24, 22, 0, 0).getTime();
+  const day2Wake = new Date(2026, 11, 25, 6, 40, 0).getTime(); // 8h40m = 520m sleep!
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: day1, type: "regular", trigger: "craving" },
+      { timestamp: day1 + 18 * 60000, type: "emergency", trigger: "habit" },
+      { timestamp: day1 + 88 * 60000, type: "regular", trigger: "none" },
+      { timestamp: day2Wake, type: "regular", trigger: "wake" },
+      { timestamp: day2Wake + 32 * 60000, type: "emergency", trigger: "none" },
+    ],
+    settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
+  });
+
+  const now = day2Wake + 40 * 60000;
+  const allRes = buildJournalTimelineEntries(state, "all", now);
+  assert.equal(allRes.totalCount, 5);
+  assert.equal(allRes.earlyCount, 2);
+  assert.equal(allRes.untaggedCount, 2);
+  assert.equal(allRes.filteredEntries.length, 5);
+
+  // Newest stick (origIdx 4): +32 хв early
+  assert.equal(allRes.filteredEntries[0].origIdx, 4);
+  assert.equal(allRes.filteredEntries[0].pauseText, "+32 хв");
+  assert.equal(allRes.filteredEntries[0].pauseTone, "is-early");
+
+  // Wake stick (origIdx 3): 432m (7г 12хв) after stick 2 -> після сну 7г 12хв!
+  assert.equal(allRes.filteredEntries[1].origIdx, 3);
+  assert.equal(allRes.filteredEntries[1].pauseText, "після сну 7г 12хв");
+  assert.equal(allRes.filteredEntries[1].pauseTone, "is-wake");
+
+  // Regular stick (origIdx 2): 70m (1г 10хв) after stick 1 -> +1г 10хв!
+  assert.equal(allRes.filteredEntries[2].origIdx, 2);
+  assert.equal(allRes.filteredEntries[2].pauseText, "+1г 10хв");
+  assert.equal(allRes.filteredEntries[2].pauseTone, "is-ok");
+
+  // Filter "early" keeps exact origIdx 4 and 1!
+  const earlyRes = buildJournalTimelineEntries(state, "early", now);
+  assert.deepEqual(
+    earlyRes.filteredEntries.map((e) => e.origIdx),
+    [4, 1]
+  );
+
+  // Filter "untagged" keeps exact origIdx 4 and 2!
+  const untaggedRes = buildJournalTimelineEntries(state, "untagged", now);
+  assert.deepEqual(
+    untaggedRes.filteredEntries.map((e) => e.origIdx),
+    [4, 2]
+  );
+
+  assert.equal(formatCompactPauseMin(18), "18 хв");
+  assert.equal(formatCompactPauseMin(60), "1 год");
+  assert.equal(formatCompactPauseMin(70), "1г 10хв");
 });
