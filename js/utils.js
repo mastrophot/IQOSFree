@@ -43,6 +43,19 @@ export const TRIGGER_LABELS = {
 export const VALID_TRIGGERS = Object.keys(TRIGGER_LABELS);
 export const NO_TRIGGER_KEY = "none";
 
+export const REGULAR_TRIGGERS = ["craving", "wake", "meal", "bed"];
+export const SLIP_TRIGGERS = ["habit", "stress", "meal", "bed"];
+
+export function getAllowedTriggersForType(stickType = "regular") {
+  return stickType === "emergency" || stickType === "slip" ? SLIP_TRIGGERS : REGULAR_TRIGGERS;
+}
+
+export function isTriggerAllowedForType(triggerKey, stickType = "regular") {
+  const norm = normalizeTriggerKey(triggerKey);
+  if (norm === NO_TRIGGER_KEY) return true;
+  return getAllowedTriggersForType(stickType).includes(norm);
+}
+
 const LEGACY_TRIGGER_MAP = {
   boredom: "habit",
   focus: "habit",

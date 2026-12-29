@@ -12,6 +12,7 @@ import {
   computeDetoxStagePct,
   evaluateStickTypeAtIndex,
   recalculateAllStickTypes,
+  predictStickTypeAtTimestamp,
   summarizeAllTimeWakeDelays,
   applyJournalMutationRecalc,
   computeHistoricalLongestStreakHours,
@@ -41,6 +42,10 @@ import {
   TRIGGER_LABELS,
   VALID_TRIGGERS,
   NO_TRIGGER_KEY,
+  REGULAR_TRIGGERS,
+  SLIP_TRIGGERS,
+  getAllowedTriggersForType,
+  isTriggerAllowedForType,
   normalizeTriggerKey,
   formatAxisMoneyTick,
 } from "../js/utils.js";
@@ -1044,4 +1049,66 @@ test("summarizeAllTimeWakeDelays formats all-time morning hold stats cleanly", (
   assert.equal(populated.maxMin, 28);
   assert.equal(populated.goalHits, 2);
   assert.equal(populated.text, "Весь час: сер. +20 хв · макс. +28 хв · 20+ хв: 2/3");
+});
+
+test("Context-aware trigger filtering splits 2x2 regular vs slip motives and predicts Journal timestamp stick types without mutating legacy history", () => {
+  assert.deepEqual(REGULAR_TRIGGERS, ["craving", "wake", "meal", "bed"]);
+  assert.deepEqual(SLIP_TRIGGERS, ["habit", "stress", "meal", "bed"]);
+
+  assert.deepEqual(getAllowedTriggersForType("regular"), ["craving", "wake", "meal", "bed"]);
+  assert.deepEqual(getAllowedTriggersForType("emergency"), ["habit", "stress", "meal", "bed"]);
+  assert.deepEqual(getAllowedTriggersForType("slip"), ["habit", "stress", "meal", "bed"]);
+
+  assert.equal(isTriggerAllowedForType("craving", "regular"), true);
+  assert.equal(isTriggerAllowedForType("wake", "regular"), true);
+  assert.equal(isTriggerAllowedForType("stress", "regular"), false);
+  assert.equal(isTriggerAllowedForType("habit", "regular"), false);
+  assert.equal(isTriggerAllowedForType("meal", "regular"), true);
+  assert.equal(isTriggerAllowedForType("bed", "regular"), true);
+  assert.equal(isTriggerAllowedForType("none", "regular"), true);
+
+  assert.equal(isTriggerAllowedForType("habit", "emergency"), true);
+  assert.equal(isTriggerAllowedForType("stress", "emergency"), true);
+  assert.equal(isTriggerAllowedForType("craving", "emergency"), false);
+  assert.equal(isTriggerAllowedForType("wake", "emergency"), false);
+  assert.equal(isTriggerAllowedForType("meal", "emergency"), true);
+  assert.equal(isTriggerAllowedForType("bed", "slip"), true);
+  assert.equal(isTriggerAllowedForType("none", "slip"), true);
+
+  const t0 = Date.UTC(2026, 11, 28, 8, 0, 0);
+  // Step 1 for oldHabit=20 is 60 min pause. Include a legacy historical emergency stick with "craving" to verify non-mutation!
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: t0, type: "regular", trigger: "wake" },
+      { timestamp: t0 + 25 * 60000, type: "emergency", trigger: "craving" },
+      { timestamp: t0 + 95 * 60000, type: "regular", trigger: "meal" },
+    ],
+    settings: { oldHabit: 20, prepDurationDays: 14, autoStepProtocol: true },
+  });
+
+  // Historical mismatched trigger on stick[1] must stay untouched on load and on recalculateAllStickTypes
+  assert.equal(state.smokeHistory[1].trigger, "craving");
+  recalculateAllStickTypes(state);
+  assert.equal(state.smokeHistory[1].type, "emergency");
+  assert.equal(state.smokeHistory[1].trigger, "craving");
+
+  // Predicting a backdated stick 30m after stick[2] (<60m) -> "emergency", whereas 65m after stick[2] (>=60m) -> "regular"
+  const snapshotBefore = JSON.stringify(state.smokeHistory);
+  assert.equal(predictStickTypeAtTimestamp(state, t0 + 125 * 60000, -1), "emergency");
+  assert.equal(predictStickTypeAtTimestamp(state, t0 + 160 * 60000, -1), "regular");
+  assert.equal(JSON.stringify(state.smokeHistory), snapshotBefore, "predictStickTypeAtTimestamp must never mutate state");
+
+  // Editing stick[2] (excludeIndex = 2): moving it to t0 + 50m (25m after stick[1]) -> "emergency"; moving to t0 + 90m (65m after stick[1]) -> "regular"
+  assert.equal(predictStickTypeAtTimestamp(state, t0 + 50 * 60000, 2), "emergency");
+  assert.equal(predictStickTypeAtTimestamp(state, t0 + 90 * 60000, 2), "regular");
+
+  // Phase 2 Quit mode: any timestamp >= quitStartTime predicts "slip"
+  const quitState = sanitizeAppData({
+    ...state,
+    phase: "quit",
+    quitStartTime: t0 + 120 * 60000,
+  });
+  assert.equal(predictStickTypeAtTimestamp(quitState, t0 + 150 * 60000, -1), "slip");
 });

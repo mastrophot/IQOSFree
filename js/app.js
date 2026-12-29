@@ -4,6 +4,8 @@ import {
   TRIGGER_LABELS,
   VALID_TRIGGERS,
   NO_TRIGGER_KEY,
+  getAllowedTriggersForType,
+  isTriggerAllowedForType,
   normalizeTriggerKey,
   formatHoursToReadable,
   formatMinutesToReadable,
@@ -15,8 +17,8 @@ import {
   getWorldNowMs,
   getWorldClockMeta,
   syncWorldClock,
-} from "./utils.js?v=28";
-import { renderSmokeChart } from "./charts.js?v=54";
+} from "./utils.js?v=29";
+import { renderSmokeChart } from "./charts.js?v=55";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -25,7 +27,7 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=29";
+} from "./storage.js?v=30";
 
 // --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
 // 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
@@ -1150,6 +1152,37 @@ export function recalculateAllStickTypes(state) {
       }
     }
   }
+}
+
+export function predictStickTypeAtTimestamp(state, candidateTs, excludeIndex = -1) {
+  const rawTs = Number(candidateTs);
+  if (!state || !Number.isFinite(rawTs) || rawTs <= 0) {
+    return state && state.phase === "quit" ? "slip" : "regular";
+  }
+  const history = Array.isArray(state.smokeHistory) ? state.smokeHistory : [];
+  const pool = [];
+  for (let i = 0; i < history.length; i++) {
+    if (i === excludeIndex) continue;
+    const s = history[i];
+    if (s && Number.isFinite(Number(s.timestamp)) && Number(s.timestamp) > 0) {
+      pool.push({
+        timestamp: Number(s.timestamp),
+        type: s.type || "regular",
+        trigger: s.trigger || NO_TRIGGER_KEY,
+      });
+    }
+  }
+  let finalTs = Math.floor(rawTs / 1000) * 1000;
+  while (pool.some((ev) => ev.timestamp === finalTs)) {
+    finalTs += 1000;
+  }
+  const probe = { timestamp: finalTs, type: "regular", trigger: NO_TRIGGER_KEY };
+  pool.push(probe);
+  recalculateAllStickTypes({
+    ...state,
+    smokeHistory: pool,
+  });
+  return probe.type;
 }
 
 
@@ -2940,6 +2973,10 @@ function handleSmoke(type = "regular") {
     trigger: NO_TRIGGER_KEY,
   });
   recalculateAllStickTypes(appData);
+  const actualType =
+    appData.smokeHistory.length > 0
+      ? appData.smokeHistory[appData.smokeHistory.length - 1].type
+      : type;
 
   lastRenderedHealth = -1;
   lastRenderedStage = -1;
@@ -2955,20 +2992,22 @@ function handleSmoke(type = "regular") {
       wakeDelayMin >= 2
         ? `З пробудженням · Витримка +${wakeDelayMin} хв`
         : "З пробудженням · Нова зміна";
-  } else if (type === "emergency") {
+  } else if (actualType === "emergency") {
     toastTitle = "Достроковий стік записано";
-  } else if (type === "slip") {
+  } else if (actualType === "slip") {
     toastTitle = "Осічку зафіксовано";
   }
-  showUndoAndTriggerToast(toastTitle);
+  showUndoAndTriggerToast(toastTitle, actualType);
 }
 
-function showUndoAndTriggerToast(titleText) {
+function showUndoAndTriggerToast(titleText, stickType = "regular") {
   clearTimeout(undoTimeoutId);
   clearInterval(undoIntervalId);
 
+  const allowedSet = new Set(getAllowedTriggersForType(stickType));
   dom.toastTriggerBtns.forEach((btn) => {
     btn.classList.remove("active");
+    btn.classList.toggle("hidden", !allowedSet.has(btn.dataset.trigger));
   });
 
   let secondsLeft = 25;
@@ -2993,8 +3032,10 @@ function showUndoAndTriggerToast(titleText) {
 function updateLastEventTrigger(newTrigger) {
   if (!VALID_TRIGGERS.includes(newTrigger)) return;
   if (appData.smokeHistory.length === 0) return;
+  const lastStick = appData.smokeHistory[appData.smokeHistory.length - 1];
+  if (!isTriggerAllowedForType(newTrigger, lastStick.type)) return;
 
-  appData.smokeHistory[appData.smokeHistory.length - 1].trigger = newTrigger;
+  lastStick.trigger = newTrigger;
   persistState(appData, true);
   hideUndoToast();
   renderFullDashboard();
@@ -3298,7 +3339,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v6.6.40";
+const APP_BUILD_VERSION = "v6.6.41";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {
@@ -3564,6 +3605,34 @@ function syncAfterHistoryMutation(affectedIndices = []) {
   renderFullDashboard();
 }
 
+function syncAddStickTriggerOptions() {
+  if (!dom.addStickTriggerSelect || !dom.addStickTimeInput) return;
+  const now = getWorldNowMs();
+  const parsedTs = new Date(dom.addStickTimeInput.value).getTime();
+  const candidateTs = Number.isFinite(parsedTs) && parsedTs > 0 ? Math.min(parsedTs, now) : now;
+  const predictedType = predictStickTypeAtTimestamp(appData, candidateTs, -1);
+  const allowed = getAllowedTriggersForType(predictedType);
+  const prevVal = normalizeTriggerKey(dom.addStickTriggerSelect.value);
+
+  const frag = document.createDocumentFragment();
+  const noneOpt = document.createElement("option");
+  noneOpt.value = NO_TRIGGER_KEY;
+  noneOpt.textContent = "Без причини";
+  frag.appendChild(noneOpt);
+
+  for (const key of allowed) {
+    const opt = document.createElement("option");
+    opt.value = key;
+    opt.textContent = TRIGGER_LABELS[key];
+    frag.appendChild(opt);
+  }
+
+  dom.addStickTriggerSelect.replaceChildren(frag);
+  dom.addStickTriggerSelect.value = isTriggerAllowedForType(prevVal, predictedType)
+    ? prevVal
+    : NO_TRIGGER_KEY;
+}
+
 function setAddStickPanelOpen(open) {
   if (!dom.addStickPanel || !dom.toggleAddStickPanelBtn || !dom.toggleAddStickLabel) return;
   dom.addStickPanel.classList.toggle("hidden", !open);
@@ -3576,6 +3645,7 @@ function setAddStickPanelOpen(open) {
     const now = getWorldNowMs();
     dom.addStickTimeInput.max = toLocalDateTimeInputValue(now);
     dom.addStickTimeInput.value = toLocalDateTimeInputValue(now - 15 * 60000);
+    syncAddStickTriggerOptions();
   }
 }
 
@@ -3633,16 +3703,6 @@ function renderRecentSticksList() {
   const frag = document.createDocumentFragment();
   let currentGroupKey = "";
   let currentGroupEl = null;
-
-  const chipOptions = [
-    ["craving", TRIGGER_LABELS.craving],
-    ["habit", TRIGGER_LABELS.habit],
-    ["meal", TRIGGER_LABELS.meal],
-    ["stress", TRIGGER_LABELS.stress],
-    ["bed", TRIGGER_LABELS.bed],
-    ["wake", TRIGGER_LABELS.wake],
-    [NO_TRIGGER_KEY, "Без причини"],
-  ];
 
   for (const entry of visibleEntries) {
     if (entry.dayKey !== currentGroupKey) {
@@ -3722,23 +3782,38 @@ function renderRecentSticksList() {
     const editor = document.createElement("div");
     editor.className = `journal-inline-editor${isExpanded ? "" : " hidden"}`;
 
-    let selectedTrig = entry.trigger;
+    let currentEditorType = entry.type;
+    let selectedTrig = isTriggerAllowedForType(entry.trigger, currentEditorType)
+      ? entry.trigger
+      : NO_TRIGGER_KEY;
     const chipGrid = document.createElement("div");
     chipGrid.className = "journal-chip-grid";
 
-    for (const [tKey, tLabel] of chipOptions) {
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = `journal-motive-chip${selectedTrig === tKey ? " active" : ""}`;
-      chip.textContent = tLabel;
-      chip.addEventListener("click", () => {
-        selectedTrig = tKey;
-        for (const c of chipGrid.children) {
-          c.classList.toggle("active", c === chip);
-        }
-      });
-      chipGrid.appendChild(chip);
-    }
+    const rebuildInlineChips = (forType) => {
+      if (!isTriggerAllowedForType(selectedTrig, forType)) {
+        selectedTrig = NO_TRIGGER_KEY;
+      }
+      const opts = [
+        ...getAllowedTriggersForType(forType).map((k) => [k, TRIGGER_LABELS[k]]),
+        [NO_TRIGGER_KEY, "Без причини"],
+      ];
+      const chipsFrag = document.createDocumentFragment();
+      for (const [tKey, tLabel] of opts) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = `journal-motive-chip${selectedTrig === tKey ? " active" : ""}`;
+        chip.textContent = tLabel;
+        chip.addEventListener("click", () => {
+          selectedTrig = tKey;
+          for (const c of chipGrid.children) {
+            c.classList.toggle("active", c === chip);
+          }
+        });
+        chipsFrag.appendChild(chip);
+      }
+      chipGrid.replaceChildren(chipsFrag);
+    };
+    rebuildInlineChips(currentEditorType);
 
     const controls = document.createElement("div");
     controls.className = "journal-edit-controls";
@@ -3749,6 +3824,25 @@ function renderRecentSticksList() {
     dtInput.value = toLocalDateTimeInputValue(entry.timestamp);
     dtInput.max = toLocalDateTimeInputValue(getWorldNowMs());
     dtInput.setAttribute("aria-label", "Час запису");
+
+    const syncChipsForEditedTime = () => {
+      const curIdx = appData.smokeHistory.indexOf(origItem);
+      if (curIdx < 0) return;
+      const parsedTs = new Date(dtInput.value).getTime();
+      if (!Number.isFinite(parsedTs) || parsedTs <= 0) return;
+      const prevMin = Math.floor(origItem.timestamp / 60000) * 60000;
+      const nextMin = Math.floor(parsedTs / 60000) * 60000;
+      const nextType =
+        nextMin === prevMin
+          ? origItem.type
+          : predictStickTypeAtTimestamp(appData, Math.min(parsedTs, getWorldNowMs()), curIdx);
+      if (nextType !== currentEditorType) {
+        currentEditorType = nextType;
+        rebuildInlineChips(currentEditorType);
+      }
+    };
+    dtInput.addEventListener("input", syncChipsForEditedTime);
+    dtInput.addEventListener("change", syncChipsForEditedTime);
 
     const saveEditBtn = document.createElement("button");
     saveEditBtn.type = "button";
@@ -3785,7 +3879,6 @@ function renderRecentSticksList() {
       const prevMinuteTs = Math.floor(origItem.timestamp / 60000) * 60000;
       const newMinuteTs = Math.floor(parsedTs / 60000) * 60000;
       const timeChanged = newMinuteTs !== prevMinuteTs;
-      origItem.trigger = normalizeTriggerKey(selectedTrig);
 
       if (timeChanged) {
         const oldTs = origItem.timestamp;
@@ -3800,10 +3893,18 @@ function renderRecentSticksList() {
           }
           appData.wakeDelayHistory.sort((a, b) => a.timestamp - b.timestamp);
         }
-        syncAfterHistoryMutation();
-      } else {
-        persistState(appData, true);
-        renderFullDashboard();
+        applyJournalMutationRecalc(appData, [], getWorldNowMs());
+      }
+      origItem.trigger = isTriggerAllowedForType(selectedTrig, origItem.type)
+        ? normalizeTriggerKey(selectedTrig)
+        : NO_TRIGGER_KEY;
+      lastRenderedStage = -1;
+      lastRenderedHealth = -1;
+      lastRenderedArcPct = -1;
+      persistState(appData, true);
+      renderFullDashboard();
+      if (dom.addStickPanel && !dom.addStickPanel.classList.contains("hidden")) {
+        syncAddStickTriggerOptions();
       }
       expandedJournalTs = null;
       renderRecentSticksList();
@@ -3827,6 +3928,9 @@ function renderRecentSticksList() {
       appData.deletedSticksCount = (appData.deletedSticksCount || 0) + 1;
       expandedJournalTs = null;
       syncAfterHistoryMutation();
+      if (dom.addStickPanel && !dom.addStickPanel.classList.contains("hidden")) {
+        syncAddStickTriggerOptions();
+      }
       renderRecentSticksList();
       showStatusToast("Запис видалено", "Таймер та графіки оновлено");
     });
@@ -3847,6 +3951,7 @@ function openHistoryLogModal() {
   dom.addStickTimeInput.max = toLocalDateTimeInputValue(now);
   dom.addStickTimeInput.value = toLocalDateTimeInputValue(now - 15 * 60000);
   dom.addStickTriggerSelect.value = NO_TRIGGER_KEY;
+  syncAddStickTriggerOptions();
   renderRecentSticksList();
   dom.historyLogModal.showModal();
 }
@@ -3868,14 +3973,22 @@ function handleAddBackdatedStick() {
     finalTs += 1000;
   }
 
-  const trigger = normalizeTriggerKey(dom.addStickTriggerSelect.value);
-  const newEntry = { timestamp: finalTs, type: "regular", trigger };
+  const rawTrig = normalizeTriggerKey(dom.addStickTriggerSelect.value);
+  const newEntry = { timestamp: finalTs, type: "regular", trigger: rawTrig };
 
   appData.onboarded = true;
   appData.smokeHistory.push(newEntry);
   appData.smokeHistory.sort((a, b) => a.timestamp - b.timestamp);
   const newIdx = appData.smokeHistory.indexOf(newEntry);
-  syncAfterHistoryMutation([newIdx, newIdx + 1]);
+  applyJournalMutationRecalc(appData, [newIdx, newIdx + 1], getWorldNowMs());
+  if (!isTriggerAllowedForType(newEntry.trigger, newEntry.type)) {
+    newEntry.trigger = NO_TRIGGER_KEY;
+  }
+  lastRenderedStage = -1;
+  lastRenderedHealth = -1;
+  lastRenderedArcPct = -1;
+  persistState(appData, true);
+  renderFullDashboard();
   currentJournalFilter = "all";
   expandedJournalTs = null;
   setAddStickPanelOpen(false);
@@ -4410,8 +4523,13 @@ document.addEventListener("DOMContentLoaded", async () => {
       const targetTs = nowMs - offsetMin * 60000;
       dom.addStickTimeInput.max = toLocalDateTimeInputValue(nowMs);
       dom.addStickTimeInput.value = toLocalDateTimeInputValue(targetTs);
+      syncAddStickTriggerOptions();
     });
   });
+  if (dom.addStickTimeInput) {
+    dom.addStickTimeInput.addEventListener("input", syncAddStickTriggerOptions);
+    dom.addStickTimeInput.addEventListener("change", syncAddStickTriggerOptions);
+  }
   dom.addBackdatedStickBtn.addEventListener("click", handleAddBackdatedStick);
   if (dom.loadMoreHistoryBtn) {
     dom.loadMoreHistoryBtn.addEventListener("click", () => {

@@ -4,7 +4,7 @@ import {
   getStickPluralForm,
   getWakeShiftMinutes,
   getWorldNowMs,
-} from "./utils.js?v=28";
+} from "./utils.js?v=29";
 
 let chartState = null;
 let resizeObserver = null;
