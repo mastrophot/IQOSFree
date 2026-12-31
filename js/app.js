@@ -310,6 +310,13 @@ function formatAllTimePauseValue(mins) {
   return `${m} хв`;
 }
 
+export function formatStreakCardValue(cleanOrigin, streakMinutes, phase = "prep") {
+  if (!cleanOrigin) return "Чекає 1-й стік";
+  const mins = Math.max(0, Math.floor(Number(streakMinutes) || 0));
+  if (phase === "quit") return formatMinutesToReadable(mins);
+  return `${mins} хв`;
+}
+
 function formatPauseDeltaBadge(deltaMin) {
   const d = Math.round(Number(deltaMin) || 0);
   const abs = Math.abs(d);
@@ -2162,7 +2169,11 @@ function tickRealtimeUI() {
   }
 
   dom.streakCardLabel.textContent = appData.phase === "quit" ? "Час без нікотину" : "Час без стіка";
-  dom.smokeFreeStreak.textContent = cleanOrigin ? formatMinutesToReadable(streakMinutes) : "Чекає 1-й стік";
+  dom.smokeFreeStreak.textContent = formatStreakCardValue(
+    cleanOrigin,
+    streakMinutes,
+    appData.phase
+  );
   dom.longestSmokeFreeStreak.textContent = formatHoursToReadable(appData.longestSmokeFreeStreakHours);
 
   // KPI Card 2: Live Plasma Clearance in Phase 2, or Waking Pause Rhythm in Phase 1
@@ -3453,7 +3464,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v6.6.42";
+const APP_BUILD_VERSION = "v6.6.43";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {

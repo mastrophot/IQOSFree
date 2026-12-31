@@ -31,6 +31,7 @@ import {
   getPrepStepMeta,
   analyzeRhythmMetrics,
   computePeriodPauseAvgMin,
+  formatStreakCardValue,
 } from "../js/app.js";
 import {
   scoreStateRichness,
@@ -1188,4 +1189,14 @@ test("analyzeRhythmMetrics includes full sleep gaps in all-time average pause, u
     ),
     264
   );
+});
+
+test("formatStreakCardValue keeps prep streak strictly in minutes (e.g. 64 хв, 540 хв) and uses readable hours/days in full quit mode", () => {
+  assert.equal(formatStreakCardValue(null, 0, "prep"), "Чекає 1-й стік");
+  assert.equal(formatStreakCardValue(1798700000000, 0, "prep"), "0 хв");
+  assert.equal(formatStreakCardValue(1798700000000, 64, "prep"), "64 хв");
+  assert.equal(formatStreakCardValue(1798700000000, 540, "prep"), "540 хв");
+  assert.equal(formatStreakCardValue(1798700000000, 1500, "prep"), "1500 хв");
+  assert.equal(formatStreakCardValue(1798700000000, 64, "quit"), "1 година 4 хв");
+  assert.equal(formatStreakCardValue(1798700000000, 1500, "quit"), "1 день 1 год");
 });
