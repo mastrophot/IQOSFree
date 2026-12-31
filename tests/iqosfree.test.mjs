@@ -29,6 +29,8 @@ import {
   calculateBioCore,
   calculateHonestFinances,
   getPrepStepMeta,
+  analyzeRhythmMetrics,
+  computePeriodPauseAvgMin,
 } from "../js/app.js";
 import {
   scoreStateRichness,
@@ -1111,4 +1113,79 @@ test("Context-aware trigger filtering splits 2x2 regular vs slip motives and pre
     quitStartTime: t0 + 120 * 60000,
   });
   assert.equal(predictStickTypeAtTimestamp(quitState, t0 + 150 * 60000, -1), "slip");
+});
+
+test("analyzeRhythmMetrics includes full sleep gaps in all-time average pause, uses 24h pre-app baseline, and updates seamlessly during long open pauses without dipping on next stick", () => {
+  const t0 = Date.UTC(2026, 11, 20, 8, 0, 0);
+  // Day 1: 3 sticks with two 50m daytime pauses (08:00, 08:50, 09:40)
+  // Sleep: 9h 20m = 560m gap until Day 2 morning stick at 19:00
+  // Day 2: 1 more stick 60m later at 20:00
+  // Closed intervals WITH sleep: [50, 50, 560, 60] => sum = 720m / 4 = 180m (whereas waking-only was (50+50+60)/3 = 53m)
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: t0, type: "regular", trigger: "wake" },
+      { timestamp: t0 + 50 * 60000, type: "regular", trigger: "craving" },
+      { timestamp: t0 + 100 * 60000, type: "regular", trigger: "craving" },
+      { timestamp: t0 + 660 * 60000, type: "regular", trigger: "wake" },
+      { timestamp: t0 + 720 * 60000, type: "regular", trigger: "meal" },
+    ],
+    settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
+  });
+
+  // 10 minutes after last stick (10m < 180m closed average): open tail must NOT drag down the 180m all-time average
+  const nowSoon = t0 + 730 * 60000;
+  const metaSoon = getPrepStepMeta(state, nowSoon);
+  const rSoon = analyzeRhythmMetrics(
+    state.smokeHistory,
+    metaSoon.shiftInfo,
+    state.settings.oldHabit,
+    metaSoon.intervalMinutes,
+    nowSoon
+  );
+
+  assert.equal(rSoon.allIntervals.length, 4);
+  assert.equal(rSoon.wakingIntervals.length, 3);
+  assert.equal(rSoon.wakingAllTimeAvgMin, 53);
+  assert.equal(rSoon.shiftAvgMin, 60);
+  assert.equal(rSoon.allTimeAvgMin, 180, "All-time average pause must include 560m sleep gap");
+  assert.equal(rSoon.baselineAvgMin, 48, "24h baseline for 30 sticks/day is 1440 / 30 = 48m");
+  assert.equal(rSoon.deltaMin, 132);
+  assert.equal(rSoon.baselineLabel, "До старту: ~48 хв");
+
+  // Next morning after 10 hours (600m > 180m) of sleep BEFORE logging the morning stick:
+  // Live open gap (600m) already contributes: (720 + 600) / 5 = 264m!
+  const nowWakeBeforeStick = t0 + (720 + 600) * 60000;
+  const metaWake = getPrepStepMeta(state, nowWakeBeforeStick);
+  const rWake = analyzeRhythmMetrics(
+    state.smokeHistory,
+    metaWake.shiftInfo,
+    state.settings.oldHabit,
+    metaWake.intervalMinutes,
+    nowWakeBeforeStick
+  );
+  assert.equal(rWake.allTimeAvgMin, 264);
+
+  // User logs the morning stick at that exact timestamp: closed average becomes (720 + 600) / 5 = 264m with zero jump!
+  state.smokeHistory.push({ timestamp: nowWakeBeforeStick, type: "regular", trigger: "wake" });
+  const metaAfterStick = getPrepStepMeta(state, nowWakeBeforeStick + 5000);
+  const rAfterStick = analyzeRhythmMetrics(
+    state.smokeHistory,
+    metaAfterStick.shiftInfo,
+    state.settings.oldHabit,
+    metaAfterStick.intervalMinutes,
+    nowWakeBeforeStick + 5000
+  );
+  assert.equal(rAfterStick.allTimeAvgMin, 264);
+  assert.equal(
+    computePeriodPauseAvgMin(
+      rAfterStick.allIntervals,
+      state.smokeHistory,
+      nowWakeBeforeStick + 5000,
+      0,
+      metaAfterStick.intervalMinutes
+    ),
+    264
+  );
 });

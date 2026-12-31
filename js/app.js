@@ -264,24 +264,88 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
   };
 }
 
-export function analyzeRhythmMetrics(smokeHistory, shiftInfo, oldHabit = 20, planIntervalMinutes = 60) {
-  // Pre-app baseline is a static historical reference (standard 16h = 960m waking day) and must never drift with current sleep
-  const oldBaselineMin = Math.max(10, Math.round(960 / Math.max(1, oldHabit)));
+export function computePeriodPauseAvgMin(
+  allIntervals,
+  smokeHistory,
+  nowMs = null,
+  periodCutoff = 0,
+  planIntervalMinutes = 60
+) {
+  const list = Array.isArray(allIntervals) ? allIntervals : [];
+  const closed = periodCutoff > 0 ? list.filter((iv) => iv.endTs >= periodCutoff) : list;
+  const closedCount = closed.length;
+  const closedSum = closed.reduce((acc, iv) => acc + iv.gapMin, 0);
+
+  let openGapMin = null;
+  if (
+    Array.isArray(smokeHistory) &&
+    smokeHistory.length > 0 &&
+    Number.isFinite(nowMs) &&
+    nowMs >= periodCutoff
+  ) {
+    const lastTs = smokeHistory[smokeHistory.length - 1].timestamp;
+    if (nowMs > lastTs) {
+      openGapMin = (nowMs - lastTs) / 60000;
+    }
+  }
+
+  if (closedCount > 0) {
+    const closedAvg = closedSum / closedCount;
+    if (openGapMin !== null && openGapMin > closedAvg) {
+      return Math.round((closedSum + openGapMin) / (closedCount + 1));
+    }
+    return Math.round(closedAvg);
+  }
+
+  const minFirstPause = Math.max(1, Number(planIntervalMinutes) || 60);
+  if (openGapMin !== null && openGapMin >= minFirstPause) {
+    return Math.round(openGapMin);
+  }
+  return null;
+}
+
+function formatAllTimePauseValue(mins) {
+  const m = Math.max(0, Math.round(Number(mins) || 0));
+  if (m >= 600) return formatCompactPauseMin(m);
+  return `${m} хв`;
+}
+
+function formatPauseDeltaBadge(deltaMin) {
+  const d = Math.round(Number(deltaMin) || 0);
+  const abs = Math.abs(d);
+  if (d === 0) return "0";
+  const formatted = abs >= 600 ? formatCompactPauseMin(abs) : String(abs);
+  return d > 0 ? `↑ +${formatted}` : `↓ −${formatted}`;
+}
+
+export function analyzeRhythmMetrics(
+  smokeHistory,
+  shiftInfo,
+  oldHabit = 20,
+  planIntervalMinutes = 60,
+  nowMs = null
+) {
+  // Pre-app 24h baseline (1440m full day including sleep) matches all-time average pause including sleep
+  const oldBaselineMin = Math.max(10, Math.round(1440 / Math.max(1, oldHabit)));
   const { wakeShiftMs } = getSleepThresholdsMs(planIntervalMinutes);
 
   const shiftGapsMin = [];
   const wakingIntervals = [];
+  const allIntervals = [];
 
   for (let i = 1; i < smokeHistory.length; i++) {
     const prevTs = smokeHistory[i - 1].timestamp;
     const curTs = smokeHistory[i].timestamp;
     const gapMs = curTs - prevTs;
 
-    if (gapMs > 0 && gapMs < wakeShiftMs) {
+    if (gapMs > 0) {
       const gapMin = gapMs / 60000;
-      wakingIntervals.push({ startTs: prevTs, endTs: curTs, gapMin });
-      if (!shiftInfo.willNextStickBeWakeUp && prevTs >= shiftInfo.currentShiftStartTs) {
-        shiftGapsMin.push(gapMin);
+      allIntervals.push({ startTs: prevTs, endTs: curTs, gapMin });
+      if (gapMs < wakeShiftMs) {
+        wakingIntervals.push({ startTs: prevTs, endTs: curTs, gapMin });
+        if (shiftInfo && !shiftInfo.willNextStickBeWakeUp && prevTs >= shiftInfo.currentShiftStartTs) {
+          shiftGapsMin.push(gapMin);
+        }
       }
     }
   }
@@ -291,10 +355,18 @@ export function analyzeRhythmMetrics(smokeHistory, shiftInfo, oldHabit = 20, pla
       ? Math.round(shiftGapsMin.reduce((a, b) => a + b, 0) / shiftGapsMin.length)
       : null;
 
-  const allTimeAvgMin =
+  const wakingAllTimeAvgMin =
     wakingIntervals.length > 0
       ? Math.round(wakingIntervals.reduce((a, b) => a + b.gapMin, 0) / wakingIntervals.length)
       : null;
+
+  const allTimeAvgMin = computePeriodPauseAvgMin(
+    allIntervals,
+    smokeHistory,
+    nowMs,
+    0,
+    planIntervalMinutes
+  );
 
   const baselineAvgMin = oldBaselineMin;
   const deltaMin = allTimeAvgMin !== null ? allTimeAvgMin - oldBaselineMin : null;
@@ -310,9 +382,11 @@ export function analyzeRhythmMetrics(smokeHistory, shiftInfo, oldHabit = 20, pla
   return {
     shiftAvgMin,
     allTimeAvgMin,
+    wakingAllTimeAvgMin,
     baselineAvgMin,
     deltaMin,
     baselineLabel,
+    allIntervals,
     wakingIntervals,
     evaluatedCount,
     regularCount,
@@ -2107,14 +2181,17 @@ function tickRealtimeUI() {
       appData.smokeHistory,
       shiftInfo,
       appData.settings.oldHabit,
-      prepMeta.intervalMinutes
+      prepMeta.intervalMinutes,
+      now
     );
     dom.rhythmCardLabel.textContent = "Пауза за сесію";
 
     if (rhythm.shiftAvgMin !== null) {
       dom.rhythmCardValue.textContent = `${rhythm.shiftAvgMin} хв`;
       const isGrowingOrHolding =
-        rhythm.allTimeAvgMin === null || rhythm.shiftAvgMin >= rhythm.allTimeAvgMin;
+        rhythm.shiftAvgMin >= prepMeta.intervalMinutes ||
+        rhythm.wakingAllTimeAvgMin === null ||
+        rhythm.shiftAvgMin >= rhythm.wakingAllTimeAvgMin;
       dom.rhythmCardValue.classList.remove("val-cyan");
       dom.rhythmCardValue.classList.toggle("val-good", isGrowingOrHolding);
       dom.rhythmCardValue.classList.toggle("val-warn", !isGrowingOrHolding);
@@ -2125,15 +2202,18 @@ function tickRealtimeUI() {
     }
 
     dom.rhythmCardSub.textContent =
-      rhythm.allTimeAvgMin !== null ? `Весь час: ${rhythm.allTimeAvgMin} хв` : "Весь час: —";
+      rhythm.allTimeAvgMin !== null
+        ? `Весь час: ${formatAllTimePauseValue(rhythm.allTimeAvgMin)}`
+        : "Весь час: —";
 
     if (dom.rhythmTrendBadge) {
       if (rhythm.deltaMin !== null) {
+        const badgeText = formatPauseDeltaBadge(rhythm.deltaMin);
         if (rhythm.deltaMin > 0) {
-          dom.rhythmTrendBadge.textContent = `↑ +${rhythm.deltaMin}`;
+          dom.rhythmTrendBadge.textContent = badgeText;
           dom.rhythmTrendBadge.className = "kpi-trend is-up";
         } else if (rhythm.deltaMin < 0) {
-          dom.rhythmTrendBadge.textContent = `↓ −${Math.abs(rhythm.deltaMin)}`;
+          dom.rhythmTrendBadge.textContent = badgeText;
           dom.rhythmTrendBadge.className = "kpi-trend is-down";
         } else {
           dom.rhythmTrendBadge.textContent = "0";
@@ -2146,6 +2226,33 @@ function tickRealtimeUI() {
 
     if (dom.rhythmCardBase) {
       dom.rhythmCardBase.textContent = rhythm.baselineLabel;
+    }
+
+    if (dom.avgPausePeriod) {
+      const dTick = new Date(now);
+      let liveCutoff = 0;
+      if (currentChartPeriod === "week") {
+        liveCutoff = new Date(dTick.getFullYear(), dTick.getMonth(), dTick.getDate() - 6).getTime();
+      } else if (currentChartPeriod !== "day") {
+        const cutoff6m = new Date(dTick.getFullYear(), dTick.getMonth() - 5, 1).getTime();
+        const isAllWithin6m =
+          appData.smokeHistory.length === 0 || appData.smokeHistory[0].timestamp >= cutoff6m;
+        liveCutoff = isAllWithin6m ? 0 : cutoff6m;
+      }
+      const livePauseAvg =
+        liveCutoff === 0
+          ? rhythm.allTimeAvgMin
+          : computePeriodPauseAvgMin(
+              rhythm.allIntervals,
+              appData.smokeHistory,
+              now,
+              liveCutoff,
+              prepMeta.intervalMinutes
+            );
+      const nextAvgText = livePauseAvg !== null ? formatAllTimePauseValue(livePauseAvg) : "—";
+      if (dom.avgPausePeriod.textContent !== nextAvgText) {
+        dom.avgPausePeriod.textContent = nextAvgText;
+      }
     }
   }
 
@@ -2343,7 +2450,8 @@ function renderFullDashboard() {
     appData.smokeHistory,
     shiftInfo,
     appData.settings.oldHabit,
-    prepMeta.intervalMinutes
+    prepMeta.intervalMinutes,
+    now
   );
 
   const processOrigin = shiftInfo.processStartTs || appData.quitStartTime || now;
@@ -2379,18 +2487,24 @@ function renderFullDashboard() {
     }
   }
 
-  const periodPauses = rhythm.wakingIntervals.filter((iv) => iv.endTs >= periodCutoff);
   const periodPauseAvg =
-    periodPauses.length > 0
-      ? Math.round(periodPauses.reduce((a, b) => a + b.gapMin, 0) / periodPauses.length)
-      : null;
+    periodCutoff === 0
+      ? rhythm.allTimeAvgMin
+      : computePeriodPauseAvgMin(
+          rhythm.allIntervals,
+          appData.smokeHistory,
+          now,
+          periodCutoff,
+          prepMeta.intervalMinutes
+        );
   const periodOnSchedulePct =
     periodEvaluated > 0 ? Math.round((periodRegular / periodEvaluated) * 100) : null;
 
   if (dom.statsPeriodTag) dom.statsPeriodTag.textContent = periodTag;
   dom.totalSmokesAllTime.textContent = String(periodSticks);
   if (dom.avgPausePeriod) {
-    dom.avgPausePeriod.textContent = periodPauseAvg !== null ? `${periodPauseAvg} хв` : "—";
+    dom.avgPausePeriod.textContent =
+      periodPauseAvg !== null ? formatAllTimePauseValue(periodPauseAvg) : "—";
   }
   dom.onScheduleRateVal.textContent =
     periodOnSchedulePct !== null ? `${periodOnSchedulePct}%` : "—";
@@ -3339,7 +3453,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v6.6.41";
+const APP_BUILD_VERSION = "v6.6.42";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {

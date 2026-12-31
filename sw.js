@@ -1,4 +1,4 @@
-const CACHE_NAME = "iqosfree-v6.6.41";
+const CACHE_NAME = "iqosfree-v6.6.42";
 const USER_VAULT_CACHE = "iqosfree-user-vault-preserve";
 
 const ASSETS_TO_CACHE = [
@@ -6,7 +6,7 @@ const ASSETS_TO_CACHE = [
   "./index.html",
   "./style.css?v=56",
   "./manifest.json?v=5",
-  "./js/app.js?v=87",
+  "./js/app.js?v=88",
   "./js/storage.js?v=30",
   "./js/utils.js?v=29",
   "./js/charts.js?v=55",
