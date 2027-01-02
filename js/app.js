@@ -3993,7 +3993,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v7.0.1";
+const APP_BUILD_VERSION = "v7.0.2";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {

@@ -1449,4 +1449,12 @@ test("v7.0.1 Multi-color problem-zone heatmap spectrum and Today -> Rhythm -> Bo
   const tabBtnMatches = [...html.matchAll(/data-tab-target="([a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual(panelMatches, ["today", "rhythm", "body"]);
   assert.deepEqual(tabBtnMatches, ["today", "rhythm", "body"]);
+
+  // Verify v7.0.2 Pixel 6 Pro (484x1048 compact DPI) full-bleed shell, responsive SVG ruler, and manifest theme color
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+  assert.equal(manifest.theme_color, "#111214");
+  assert.equal(manifest.background_color, "#111214");
+  const css = fs.readFileSync(path.join(ROOT, "style.css"), "utf8");
+  assert.match(css, /\.chrono-ruler-svg\s*\{[^}]*aspect-ratio:\s*348\s*\/\s*48/);
+  assert.doesNotMatch(css, /\.hw-tabbar\s*\{[^}]*max-width:\s*460px/);
 });

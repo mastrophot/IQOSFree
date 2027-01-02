@@ -233,12 +233,10 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
-/* --- Hardware Instrument Shell (Calibrated for Pixel 6 Pro 412x892) --- */
+/* --- Hardware Instrument Shell (Full-Bleed on All Mobile Widths incl. 484px Pixel 6 Pro) --- */
 .hw-frame {
   width: 100%;
-  max-width: 460px;
   min-height: 100dvh;
-  margin: 0 auto;
   background: var(--bg-chassis);
   display: flex;
   flex-direction: column;
@@ -360,6 +358,7 @@ body[data-aura="freedom"] .brand-mark {
 
 .hw-tab-panel.is-active {
   display: flex;
+  flex: 1;
 }
 
 /* --- Level Status Strip & 21-Segment Machined Track --- */
@@ -518,13 +517,20 @@ body[data-aura="freedom"] .brand-mark {
   transform: translateY(1px);
 }
 
-/* --- Cohesive Hardware Module Stack (Zero Dead Middle Space) --- */
+/* --- Cohesive Hardware Module Stack (Fills Tall 19.5:9 / 20:9 Screens Without Bottom Void) --- */
 .today-body-stack,
 .panel-body-stack {
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
   padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+}
+
+.today-body-stack {
+  flex: 1;
 }
 
 .hw-module {
@@ -535,10 +541,12 @@ body[data-aura="freedom"] .brand-mark {
 
 /* --- Upper Linear Chronograph Module --- */
 .chrono-module {
-  padding: 18px 18px 16px;
+  flex: 1.35 1 auto;
+  padding: clamp(18px, 2.5dvh, 26px) 18px;
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  justify-content: space-between;
+  gap: 14px;
 }
 
 .chrono-head-row {
@@ -611,7 +619,8 @@ body[data-aura="freedom"] .brand-mark {
 
 .chrono-ruler-svg {
   width: 100%;
-  height: 48px;
+  height: auto;
+  aspect-ratio: 348 / 48;
   display: block;
   overflow: visible;
 }
@@ -754,8 +763,8 @@ body[data-aura="freedom"] .brand-mark {
 
 .btn-smoke-unified {
   width: 100%;
-  min-height: 48px;
-  padding: 12px 16px;
+  min-height: clamp(50px, 6dvh, 58px);
+  padding: 13px 16px;
   border-radius: 4px;
   background: var(--bg-keycap);
   border: 1px solid var(--border-bezel);
@@ -839,10 +848,12 @@ body[data-aura="freedom"] .brand-mark {
 
 /* --- Full-Width Primary Shift Adherence Card with 60% Machined Notch --- */
 .shift-meter-card {
-  padding: 14px 16px 15px;
+  flex: 0.52 1 auto;
+  padding: clamp(15px, 2.1dvh, 22px) 18px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  justify-content: center;
+  gap: 12px;
 }
 
 .shift-meter-top {
@@ -946,6 +957,7 @@ body[data-aura="freedom"] .brand-mark {
 
 /* --- Bottom 2-Column 1px-Ruled Split --- */
 .kpi-grid {
+  flex: 0.52 1 auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   background: var(--bg-dial);
@@ -955,10 +967,11 @@ body[data-aura="freedom"] .brand-mark {
 }
 
 .kpi-cell {
-  padding: 14px 15px;
+  padding: clamp(17px, 2.4dvh, 25px) 16px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  justify-content: flex-start;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -1648,14 +1661,13 @@ body[data-aura="freedom"] .brand-mark {
   box-shadow: var(--key-bevel-pressed);
 }
 
-/* --- Fixed Bottom 3-Tab Hardware Bar (Mobile) --- */
+/* --- Fixed Bottom 3-Tab Hardware Bar (Full-Bleed Edge-to-Edge on Mobile) --- */
 .hw-tabbar {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: 0;
-  transform: translateX(-50%);
   width: 100%;
-  max-width: 460px;
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--bg-dial);
   border-top: 1px solid var(--border-bezel);
@@ -1770,7 +1782,7 @@ dialog::backdrop {
 
 .modal-sheet {
   margin: auto;
-  width: min(460px, calc(100vw - 20px));
+  width: min(520px, calc(100vw - 20px));
   max-height: calc(100dvh - 28px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2791,7 +2803,8 @@ dialog::backdrop {
 /* --- Thumb-Zone Dark-Anodized Bottom Sheet (#undoNotification) --- */
 .trigger-dialog[open] {
   margin: auto auto 0 auto;
-  width: min(460px, 100vw);
+  width: 100vw;
+  max-width: 560px;
   border-radius: 12px 12px 0 0;
   border-bottom: none;
   padding: 12px 18px calc(18px + env(safe-area-inset-bottom));
@@ -3022,6 +3035,19 @@ dialog::backdrop {
 
   .hw-tab-panel {
     display: flex !important;
+    flex: initial;
+  }
+
+  .today-body-stack,
+  .panel-body-stack {
+    max-width: none;
+    flex: initial;
+  }
+
+  .chrono-module,
+  .shift-meter-card,
+  .kpi-grid {
+    flex: 0 0 auto;
   }
 
   .hw-tab-panel + .hw-tab-panel {
