@@ -447,8 +447,8 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
   ctx.closePath();
 
   const gradGreen = ctx.createLinearGradient(0, padTop, 0, baseY);
-  gradGreen.addColorStop(0, "rgba(16, 185, 129, 0.34)");
-  gradGreen.addColorStop(1, "rgba(16, 185, 129, 0.05)");
+  gradGreen.addColorStop(0, "rgba(94, 184, 138, 0.3)");
+  gradGreen.addColorStop(1, "rgba(94, 184, 138, 0.04)");
   ctx.fillStyle = gradGreen;
   ctx.fill();
 
@@ -469,8 +469,8 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
     ctx.closePath();
 
     const gradRed = ctx.createLinearGradient(0, padTop, 0, baseY);
-    gradRed.addColorStop(0, "rgba(239, 68, 68, 0.42)");
-    gradRed.addColorStop(1, "rgba(239, 68, 68, 0.14)");
+    gradRed.addColorStop(0, "rgba(255, 93, 46, 0.38)");
+    gradRed.addColorStop(1, "rgba(255, 93, 46, 0.09)");
     ctx.fillStyle = gradRed;
     ctx.fill();
   }
@@ -487,7 +487,7 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
     }
     ctx.beginPath();
     traceRoundedStepPath(ctx, seg, stepRadius, true);
-    ctx.strokeStyle = "#34d399";
+    ctx.strokeStyle = "#5eb88a";
     ctx.stroke();
     seg = [];
   };
@@ -515,7 +515,7 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
       }
       ctx.beginPath();
       traceRoundedStepPath(ctx, rSeg, stepRadius, true);
-      ctx.strokeStyle = "#f87171";
+      ctx.strokeStyle = "#ff5d2e";
       ctx.stroke();
       rSeg = [];
     };
@@ -538,7 +538,7 @@ function drawStackedStepArea(ctx, slots, baseY, padTop, hoverIndex) {
   if (hoverIndex !== null && hoverIndex >= 0) {
     const active = slots.find((s) => s.idx === hoverIndex);
     if (active && active.yTop < baseY - 0.1) {
-      ctx.strokeStyle = active.yTop < active.yPrimary - 0.1 ? "#fca5a5" : "#6ee7b7";
+      ctx.strokeStyle = active.yTop < active.yPrimary - 0.1 ? "#ff8a66" : "#82d4a9";
       ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.moveTo(active.x1 + 1.5, active.yTop);
@@ -671,14 +671,14 @@ function paintChart() {
     const ratio = s / steps;
     const y = padTop + ratio * plotH;
 
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.065)";
+    ctx.strokeStyle = "#2b2e34";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(padLeft, Math.round(y) + 0.5);
     ctx.lineTo(padLeft + plotW, Math.round(y) + 0.5);
     ctx.stroke();
 
-    ctx.fillStyle = "#848e9e";
+    ctx.fillStyle = "#9ba1aa";
     ctx.textAlign = "right";
     ctx.fillText(tickLabels[s], padLeft - labelGap, y);
   }
@@ -945,22 +945,22 @@ function paintChart() {
     const boxX = Math.max(padLeft + 2, Math.min(width - padRight - boxW - 2, anchorX - boxW / 2));
     const boxY = padTop + 4;
 
-    ctx.fillStyle = "rgba(10, 13, 19, 0.96)";
-    drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 9);
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.fillStyle = "rgba(13, 14, 16, 0.94)";
+    drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 5);
+    ctx.strokeStyle = "#3d424b";
     ctx.lineWidth = 1;
     ctx.stroke();
 
     ctx.textAlign = "left";
-    ctx.fillStyle = "#a1a1aa";
+    ctx.fillStyle = "#b5bac2";
     ctx.font = `600 ${fTitle}px Inter, system-ui, sans-serif`;
     ctx.fillText(titleLine, boxX + padX, boxY + (isWide ? 15 : 13));
 
-    ctx.fillStyle = "#f4f4f6";
+    ctx.fillStyle = "#f0f1f3";
     ctx.font = `700 ${fDetail}px Inter, system-ui, sans-serif`;
     ctx.fillText(detailLine, boxX + padX, boxY + (isWide ? 32.5 : 28.5));
 
-    ctx.fillStyle = emSticks > 0 ? "#fca5a5" : "#6ee7b7";
+    ctx.fillStyle = emSticks > 0 ? "#ff8a66" : "#72ca9d";
     ctx.font = `500 ${fSub}px Inter, system-ui, sans-serif`;
     ctx.fillText(subLine, boxX + padX, boxY + (isWide ? 49.5 : 43));
   }

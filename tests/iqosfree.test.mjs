@@ -36,6 +36,7 @@ import {
   buildStepProtectionCopy,
   computeLiveRingState,
   computeCurrentShiftAdherence,
+  buildChronographScaleSpec,
 } from "../js/app.js";
 import {
   scoreStateRichness,
@@ -1362,4 +1363,63 @@ test("Option A redesign: live pause progress ring, self-explanatory pause hold c
   assert.equal(frozenCopy.tone, "is-frozen");
   assert.match(frozenCopy.text, /утримується/);
   assert.equal(frozenCopy.btnLabel, "Зняти утримання");
+});
+
+test("v7.0 Stealth Anodized Chronograph: linear chronograph scale ticks, plain-Ukrainian level header without jargon, and zero legacy lung assets", () => {
+  const spec65 = buildChronographScaleSpec(65, false);
+  assert.equal(spec65.key, "prep-65");
+  assert.deepEqual(
+    spec65.labels.map((l) => l.text),
+    ["00", "10", "20", "30", "40", "50", "65"]
+  );
+  assert.equal(spec65.labels[spec65.labels.length - 1].isGoal, true);
+
+  const spec70 = buildChronographScaleSpec(70, false);
+  assert.deepEqual(
+    spec70.labels.map((l) => l.text),
+    ["00", "10", "20", "30", "40", "50", "60", "70"]
+  );
+
+  // Close target (e.g. 62m) suppresses cramped 60m label so 62 never overlaps
+  const spec62 = buildChronographScaleSpec(62, false);
+  assert.deepEqual(
+    spec62.labels.map((l) => l.text),
+    ["00", "10", "20", "30", "40", "50", "62"]
+  );
+
+  const spec140 = buildChronographScaleSpec(140, false);
+  assert.deepEqual(
+    spec140.labels.map((l) => l.text),
+    ["00", "20", "40", "60", "80", "100", "120", "140"]
+  );
+
+  const specQuit = buildChronographScaleSpec(60, true);
+  assert.equal(specQuit.key, "quit-56d");
+  assert.deepEqual(
+    specQuit.labels.map((l) => l.text),
+    ["0д", "14д", "28д", "42д", "56д"]
+  );
+
+  // Verify human-readable level status replaces "Крок 1 / Сходинка / Плато"
+  const t0 = Date.UTC(2027, 0, 1, 8, 0, 0);
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: t0, type: "regular", trigger: "wake" },
+      { timestamp: t0 + 20 * 60000, type: "emergency", trigger: "habit" },
+      { timestamp: t0 + 40 * 60000, type: "emergency", trigger: "habit" },
+      { timestamp: t0 + 86400000, type: "regular", trigger: "wake" },
+    ],
+    settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
+  });
+  const meta = getPrepStepMeta(state, t0 + 86400000 + 10 * 60000);
+  assert.equal(meta.stepTitle, "Рівень 1 із 21");
+  assert.match(meta.stepSub, /^Закріплюємо паузу \d+ хв$/);
+
+  // Ensure legacy lungs_1..5.webp references are completely removed from HTML, CSS, JS, and SW
+  for (const rel of ["index.html", "style.css", "sw.js", "js/app.js"]) {
+    const txt = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.ok(!txt.includes("lungs_"), `${rel} must not reference retired lungs_*.webp assets`);
+  }
 });

@@ -18,7 +18,7 @@ import {
   getWorldClockMeta,
   syncWorldClock,
 } from "./utils.js?v=29";
-import { renderSmokeChart } from "./charts.js?v=55";
+import { renderSmokeChart } from "./charts.js?v=56";
 import {
   loadFastSyncState,
   reconcileAsyncVaults,
@@ -1030,8 +1030,8 @@ export function getPrepStepMeta(state, now) {
       isGraceShiftNow: false,
       isGraceArmedNextShift: false,
       stepTitle: hasFirstStick
-        ? `Крок 1 · Ручний таймер`
-        : "Крок 1 · Очікує першого стіка",
+        ? "Ручний режим пауз"
+        : "Очікує першого стіка",
       stepSub: hasFirstStick ? `Ціль паузи ${state.settings.smokeIntervalMinutes} хв` : "Натисніть при 1-му стіку",
       prevStepInterval: state.settings.smokeIntervalMinutes,
       readyForQuit: false,
@@ -1113,8 +1113,8 @@ export function getPrepStepMeta(state, now) {
       isFrozenNow: stepProg.isFrozenNow,
       isGraceShiftNow: false,
       isGraceArmedNextShift: false,
-      stepTitle: `План на ${totalDays} кроків · Чекаємо 1-й стік`,
-      stepSub: `Від ${startInterval} до ${endInterval} хв`,
+      stepTitle: `Рівень 1 із ${totalDays}`,
+      stepSub: `Старт ${startInterval} хв → ${endInterval} хв`,
       readyForQuit: false,
     };
   }
@@ -1128,8 +1128,14 @@ export function getPrepStepMeta(state, now) {
   let stepSub = "";
   if (readyForQuit) {
     stepSub = `Рубіж ${endInterval} хв закріплено`;
+  } else if (stepProg.isFrozenNow) {
+    stepSub = `Утримуємо паузу ${intervalMinutes} хв`;
+  } else if (stepProg.isRollbackToday) {
+    stepSub = `Крок назад · пауза ${intervalMinutes} хв`;
+  } else if (stepProg.isPlateauToday) {
+    stepSub = `Закріплюємо паузу ${intervalMinutes} хв`;
   } else {
-    stepSub = `${sessLabel} · ${intervalMinutes} хв`;
+    stepSub = `Ціль паузи ${intervalMinutes} хв`;
   }
 
   let titleSuffix = "";
@@ -1137,10 +1143,6 @@ export function getPrepStepMeta(state, now) {
     titleSuffix = " · Утримання";
   } else if (stepProg.isGraceShiftNow) {
     titleSuffix = " · День-шанс";
-  } else if (stepProg.isRollbackToday) {
-    titleSuffix = " · Відкат −1";
-  } else if (stepProg.isPlateauToday) {
-    titleSuffix = " · Плато";
   }
 
   let isStrugglingCurrentShift = false;
@@ -1176,8 +1178,8 @@ export function getPrepStepMeta(state, now) {
     isGraceArmedNextShift: stepProg.isGraceArmedNextShift,
     plateauDays: stepProg.plateauDays,
     stepTitle: readyForQuit
-      ? `Усі ${totalDays} сходинок (${endInterval} хв) пройдено`
-      : `Крок 1 · Сходинка ${currentStepNum}/${totalDays}${titleSuffix}`,
+      ? `Усі ${totalDays} рівнів (${endInterval} хв) пройдено`
+      : `Рівень ${currentStepNum} із ${totalDays}${titleSuffix}`,
     stepSub,
     readyForQuit,
   };
@@ -1232,6 +1234,68 @@ export function computeLiveRingState(state, prepMeta, bio, remainingMs, elapsedM
     };
   }
   return { ringPct: 100, ringTone: "emerald" };
+}
+
+const CHRONO_SVG_WIDTH = 348;
+
+export function buildChronographScaleSpec(targetMinutes = 60, isQuit = false) {
+  if (isQuit) {
+    const totalDays = RECEPTOR_NORM_DAYS; // 56 days
+    const majors = [0, 14, 28, 42, 56];
+    const ticks = [];
+    const labels = [];
+    for (let d = 0; d <= totalDays; d += 7) {
+      const x = Math.round((d / totalDays) * (CHRONO_SVG_WIDTH - 1) * 10) / 10 + 0.5;
+      const isMajor = d % 14 === 0;
+      ticks.push({ x, isMajor });
+      if (isMajor) {
+        labels.push({
+          x: d === 0 ? 0 : d === totalDays ? CHRONO_SVG_WIDTH : x,
+          anchor: d === 0 ? "start" : d === totalDays ? "end" : "middle",
+          text: `${d}д`,
+          isGoal: d === totalDays,
+        });
+      }
+    }
+    return { key: "quit-56d", ticks, labels };
+  }
+
+  const totalMin = Math.max(15, Math.round(Number(targetMinutes) || 60));
+  let majorStep = 10;
+  if (totalMin > 110) majorStep = 20;
+  else if (totalMin > 80) majorStep = 15;
+
+  const minorStep = majorStep / 2;
+  const ticks = [];
+  const labels = [];
+  const toX = (m) => Math.round((m / totalMin) * (CHRONO_SVG_WIDTH - 1) * 10) / 10 + 0.5;
+
+  for (let m = 0; m < totalMin; m += minorStep) {
+    const isMajor = Math.abs(m % majorStep) < 0.01;
+    const x = toX(m);
+    ticks.push({ x, isMajor });
+    if (isMajor) {
+      const xEnd = CHRONO_SVG_WIDTH;
+      // Leave room for the final target minute label if too close (< 32px)
+      if (m > 0 && xEnd - x < 32) continue;
+      labels.push({
+        x: m === 0 ? 0 : x,
+        anchor: m === 0 ? "start" : "middle",
+        text: String(Math.round(m)).padStart(2, "0"),
+        isGoal: false,
+      });
+    }
+  }
+
+  ticks.push({ x: CHRONO_SVG_WIDTH - 0.5, isMajor: true });
+  labels.push({
+    x: CHRONO_SVG_WIDTH,
+    anchor: "end",
+    text: String(totalMin),
+    isGoal: true,
+  });
+
+  return { key: `prep-${totalMin}`, ticks, labels };
 }
 
 export function computeCurrentShiftAdherence(state, prepMeta) {
@@ -2028,13 +2092,21 @@ function cacheDom() {
   dom.stepFreezeToggleBtn = document.getElementById("stepFreezeToggleBtn");
   dom.bottomQuitFooter = document.getElementById("bottomQuitFooter");
   dom.launchQuitCta = document.getElementById("launchQuitCta");
+  dom.launchQuitCtaLabel = document.getElementById("launchQuitCtaLabel");
   dom.switchPhaseLinkBtn = document.getElementById("switchPhaseLinkBtn");
 
-  dom.treeContainer = document.getElementById("treeContainer");
-  dom.treeProgressArc = document.getElementById("treeProgressArc");
-  dom.toxicCloud = document.getElementById("toxicCloud");
-  dom.healGlow = document.getElementById("healGlow");
-  dom.treeImage = document.getElementById("treeImage");
+  dom.appShell = document.getElementById("appShell");
+  dom.tabBtns = document.querySelectorAll("[data-tab-target]");
+  dom.tabPanels = document.querySelectorAll("[data-tab-panel]");
+
+  dom.chronoModule = document.getElementById("chronoModule");
+  dom.chronoCaptionLabel = document.getElementById("chronoCaptionLabel");
+  dom.chronoPctBadge = document.getElementById("chronoPctBadge");
+  dom.chronoRulerFill = document.getElementById("chronoRulerFill");
+  dom.chronoRulerTicks = document.getElementById("chronoRulerTicks");
+  dom.chronoRulerLabels = document.getElementById("chronoRulerLabels");
+  dom.chronoNeedleGroup = document.getElementById("chronoNeedleGroup");
+  dom.smokeLedPip = document.getElementById("smokeLedPip");
   dom.healthValue = document.getElementById("healthValue");
   dom.redZoneBanner = document.getElementById("redZoneBanner");
   dom.redZoneText = document.getElementById("redZoneText");
@@ -2125,6 +2197,7 @@ function cacheDom() {
   dom.onboardPackPrice = document.getElementById("onboardPackPrice");
   dom.onboardCurrency = document.getElementById("onboardCurrency");
   dom.onboardStartBtn = document.getElementById("onboardStartBtn");
+  dom.onboardHaveCodeBtn = document.getElementById("onboardHaveCodeBtn");
 
   dom.quitLaunchModal = document.getElementById("quitLaunchModal");
   dom.quitLaunchTitle = document.getElementById("quitLaunchTitle");
@@ -2153,6 +2226,7 @@ function cacheDom() {
   dom.vaultSyncMeta = document.getElementById("vaultSyncMeta");
 
   dom.openHistoryLogBtn = document.getElementById("openHistoryLogBtn");
+  dom.openHistoryLogBtnLabel = document.getElementById("openHistoryLogBtnLabel");
   dom.historyLogModal = document.getElementById("historyLogModal");
   dom.closeHistoryLogBtn = document.getElementById("closeHistoryLogBtn");
   dom.toggleAddStickPanelBtn = document.getElementById("toggleAddStickPanelBtn");
@@ -2428,15 +2502,15 @@ function tickRealtimeUI() {
     dom.timer.classList.remove("is-locked", "is-open");
     dom.timer.classList.add("is-freedom");
     const normPct = Math.min(100, Math.floor((bio.cleanMs / RECEPTOR_NORM_MS) * 100));
+    if (dom.chronoCaptionLabel) dom.chronoCaptionLabel.textContent = "ЧАС БЕЗ НІКОТИНУ";
     dom.statusMessage.textContent =
-      normPct >= 100
-        ? "Рецептори мозку в нормі некурця"
-        : `Чистий час без нікотину · Нейроадаптація: ${normPct}%`;
+      normPct >= 100 ? "Рецептори в нормі" : `Нейроадаптація: ${normPct}%`;
   } else if (!prepMeta.hasFirstStick) {
     dom.timer.textContent = "00:00";
     dom.timer.classList.remove("is-locked", "is-freedom");
     dom.timer.classList.add("is-open");
-    dom.statusMessage.textContent = "Відлік і таймер запустяться після першого зафіксованого стіка";
+    if (dom.chronoCaptionLabel) dom.chronoCaptionLabel.textContent = "ОЧІКУВАННЯ СТАРТУ";
+    dom.statusMessage.textContent = `ЦІЛЬ: ${prepMeta.intervalMinutes} хв`;
 
     dom.smokeButton.classList.remove("is-early-warning");
     dom.smokeButton.classList.add("is-ready");
@@ -2449,7 +2523,8 @@ function tickRealtimeUI() {
       dom.timer.textContent = formatted;
       dom.timer.classList.add("is-locked");
       dom.timer.classList.remove("is-open");
-      dom.statusMessage.textContent = `Планова пауза: ${prepMeta.intervalMinutes} хв`;
+      if (dom.chronoCaptionLabel) dom.chronoCaptionLabel.textContent = "ЗАЛИШОК ПАУЗИ";
+      dom.statusMessage.textContent = `ЦІЛЬ: ${prepMeta.intervalMinutes} хв`;
 
       dom.smokeButton.classList.remove("is-ready");
       dom.smokeButton.classList.add("is-early-warning");
@@ -2463,10 +2538,12 @@ function tickRealtimeUI() {
       dom.smokeButton.classList.add("is-ready");
 
       if (shiftInfo.willNextStickBeWakeUp) {
-        dom.statusMessage.textContent = "З пробудженням · Наступний стік відкриє нову зміну";
-        dom.smokeButtonLabel.textContent = "Покурив стік · Пробудження";
+        if (dom.chronoCaptionLabel) dom.chronoCaptionLabel.textContent = "ПІСЛЯ СНУ";
+        dom.statusMessage.textContent = `Нова зміна · ціль ${prepMeta.intervalMinutes} хв`;
+        dom.smokeButtonLabel.textContent = "Перший стік за сьогодні";
       } else {
-        dom.statusMessage.textContent = "Паузу витримано · Не тягне — не куріть, час іде в плюс";
+        if (dom.chronoCaptionLabel) dom.chronoCaptionLabel.textContent = "ПАУЗУ ВИТРИМАНО";
+        dom.statusMessage.textContent = `Ціль ${prepMeta.intervalMinutes} хв · час іде в плюс`;
         dom.smokeButtonLabel.textContent = "Покурив стік";
       }
     }
@@ -2507,7 +2584,7 @@ function tickRealtimeUI() {
       prepMeta.intervalMinutes,
       now
     );
-    dom.rhythmCardLabel.textContent = "Пауза за сесію";
+    dom.rhythmCardLabel.textContent = "Середня пауза";
 
     if (rhythm.shiftAvgMin !== null) {
       dom.rhythmCardValue.textContent = `${rhythm.shiftAvgMin} хв`;
@@ -2645,32 +2722,29 @@ function tickRealtimeUI() {
   }
 
   syncDetoxLongStagesVisibility(bio.cleanMs);
+  renderChronographScaleTicks(appData.phase === "quit", prepMeta.intervalMinutes);
 
   const ringState = computeLiveRingState(appData, prepMeta, bio, remainingMs, elapsedMs);
   if (
-    bio.stage !== lastRenderedStage ||
-    bio.health !== lastRenderedHealth ||
     ringState.ringPct !== lastRenderedArcPct ||
     ringState.ringTone !== lastRenderedRingTone
   ) {
-    lastRenderedStage = bio.stage;
-    lastRenderedHealth = bio.health;
     lastRenderedArcPct = ringState.ringPct;
     lastRenderedRingTone = ringState.ringTone;
 
-    const targetSrc = `assets/lungs_${bio.stage}.webp`;
-    if (dom.treeImage.getAttribute("src") !== targetSrc) {
-      dom.treeImage.setAttribute("src", targetSrc);
+    const xPos = Math.round((ringState.ringPct / 100) * CHRONO_SVG_WIDTH * 10) / 10;
+    const isCompleteTone = ringState.ringTone === "emerald";
+
+    if (dom.chronoRulerFill) {
+      dom.chronoRulerFill.setAttribute("width", String(xPos));
+      dom.chronoRulerFill.classList.toggle("is-emerald", isCompleteTone);
     }
-
-    const healthLevel = Math.max(1, Math.min(10, Math.ceil(bio.health / 10) || 1));
-    dom.treeImage.className = `tree-lvl-${healthLevel}${bio.stage === 5 ? " tree-stage-5" : ""}`;
-
-    if (dom.treeProgressArc) {
-      const dashOffset = ARC_CIRCUMFERENCE * (1 - ringState.ringPct / 100);
-      dom.treeProgressArc.classList.toggle("is-amber-ring", ringState.ringTone === "amber");
-      dom.treeProgressArc.style.strokeDasharray = `${ARC_CIRCUMFERENCE.toFixed(1)}`;
-      dom.treeProgressArc.style.strokeDashoffset = `${dashOffset.toFixed(1)}`;
+    if (dom.chronoNeedleGroup) {
+      dom.chronoNeedleGroup.setAttribute("transform", `translate(${xPos}, 0)`);
+    }
+    if (dom.chronoPctBadge) {
+      dom.chronoPctBadge.textContent = `${Math.round(ringState.ringPct)}%`;
+      dom.chronoPctBadge.classList.toggle("is-complete", isCompleteTone);
     }
   }
 
@@ -2709,7 +2783,7 @@ function renderFullDashboard() {
   renderStepLadderSegments(isQuit, prepMeta);
 
   if (isQuit) {
-    dom.stepTitleText.textContent = "Крок 2 · Повна відмова (0 стіків)";
+    dom.stepTitleText.textContent = "Повна відмова · 0 стіків";
     dom.stepSubText.textContent = "Рецептори · 6–12 тиж";
     dom.stepSubText.classList.remove("hidden");
     if (dom.stepProtectionBanner) dom.stepProtectionBanner.classList.add("hidden");
@@ -2717,7 +2791,12 @@ function renderFullDashboard() {
     dom.stepTitleText.textContent = prepMeta.stepTitle;
     dom.stepSubText.textContent = prepMeta.stepSub;
     dom.stepSubText.classList.toggle("hidden", !prepMeta.stepSub);
-    dom.launchQuitCta.textContent = prepMeta.readyForQuit ? "Кинути зовсім →" : "Кинути зовсім";
+    const quitLabelText = prepMeta.readyForQuit ? "Перейти на 0 стіків →" : "Перейти на 0 стіків";
+    if (dom.launchQuitCtaLabel) {
+      dom.launchQuitCtaLabel.textContent = quitLabelText;
+    } else {
+      dom.launchQuitCta.textContent = quitLabelText;
+    }
     dom.launchQuitCta.classList.toggle("is-pulsing", prepMeta.readyForQuit);
 
     const currentShiftAdh = computeCurrentShiftAdherence(appData, prepMeta);
@@ -3070,17 +3149,23 @@ function renderInsightsAndTriggers(now, shiftInfo, chartSeries = null) {
   dom.peakHourValue.textContent = peakText;
   dom.peakHourValue.classList.toggle("is-empty", !hasPeak);
 
+  if (dom.openHistoryLogBtnLabel) {
+    const totalCount = appData.smokeHistory.length;
+    dom.openHistoryLogBtnLabel.textContent =
+      totalCount > 0 ? `Відкрити журнал стіків (${totalCount})` : "Відкрити журнал стіків";
+  }
+
   const HEATMAP_PALETTE = [
-    "#86efac", // 0: 0 стіків у активному періоді — світло-зелений
-    "#34d399", // 1: мінімум — смарагдовий
-    "#84cc16", // 2: дуже низька — лаймовий
-    "#cde01a", // 3: низька — жовто-зелений
-    "#facc15", // 4: помірна — жовтий
-    "#f59e0b", // 5: середня — бурштиновий
-    "#f97316", // 6: підвищена — помаранчевий
-    "#f44d1f", // 7: висока — червоно-оранжевий
-    "#ef4444", // 8: дуже висока — червоний
-    "#dc0f22", // 9: пік — дуже червоний
+    "rgba(94, 184, 138, 0.34)",  // 0: 0 стіків у активному вікні — спокійний смарагд
+    "rgba(181, 186, 194, 0.22)", // 1: мінімум — приглушений метал
+    "rgba(181, 186, 194, 0.32)", // 2: дуже низька
+    "rgba(181, 186, 194, 0.44)", // 3: низька
+    "rgba(255, 93, 46, 0.32)",   // 4: помірна — теплий фосфор
+    "rgba(255, 93, 46, 0.46)",   // 5: середня
+    "rgba(255, 93, 46, 0.6)",    // 6: підвищена
+    "rgba(255, 93, 46, 0.74)",   // 7: висока
+    "rgba(255, 93, 46, 0.88)",   // 8: дуже висока
+    "#ff5d2e",                   // 9: пік — повний фосфор
   ];
 
   const hasAnyBucketData = buckets.some((v) => v > 0);
@@ -3092,10 +3177,10 @@ function renderInsightsAndTriggers(now, shiftInfo, chartSeries = null) {
     const cell = document.createElement("div");
     cell.className = "heatmap-cell";
     if (!isSlotActive) {
-      cell.style.backgroundColor = "rgba(255, 255, 255, 0.05)";
+      cell.style.backgroundColor = "#0d0e10";
       cell.title = `${fullAxisLabels[i] || axisLabels[i] || i}: даних ще не було`;
     } else if (!hasAnyBucketData) {
-      cell.style.backgroundColor = "rgba(255, 255, 255, 0.05)";
+      cell.style.backgroundColor = "#0d0e10";
       cell.title = `${fullAxisLabels[i] || axisLabels[i] || i}: 0 шт`;
     } else if (val === 0) {
       cell.style.backgroundColor = HEATMAP_PALETTE[0];
@@ -3103,9 +3188,6 @@ function renderInsightsAndTriggers(now, shiftInfo, chartSeries = null) {
     } else {
       const level = Math.min(9, Math.max(1, Math.round(1 + (val / maxBucket) * 8)));
       cell.style.backgroundColor = HEATMAP_PALETTE[level];
-      if (level === 9) {
-        cell.style.boxShadow = "0 0 6px rgba(220, 15, 34, 0.55)";
-      }
       cell.title = `${fullAxisLabels[i] || axisLabels[i] || i}: ${val} шт`;
     }
     frag.appendChild(cell);
@@ -3349,18 +3431,63 @@ function handleToggleStepFreeze() {
   }
 }
 
-// --- Core User Actions ---
-function triggerLeafFall(count, colorVar = "var(--emerald)") {
-  for (let i = 0; i < count; i++) {
-    const leaf = document.createElement("div");
-    leaf.className = "leaf-falling";
-    leaf.style.background = colorVar;
-    const dx = Math.round(Math.random() * 52 - 26);
-    const dy = Math.round(Math.random() * 30 - 15);
-    leaf.style.left = `calc(50% + ${dx}px)`;
-    leaf.style.top = `calc(36% + ${dy}px)`;
-    dom.treeContainer.appendChild(leaf);
-    setTimeout(() => leaf.remove(), 1550);
+// --- Linear Chronograph SVG Scale Renderer & 3-Tab Switcher ---
+let lastRenderedChronoScaleKey = "";
+
+function renderChronographScaleTicks(isQuit, targetIntervalMin) {
+  if (!dom.chronoRulerTicks || !dom.chronoRulerLabels) return;
+  const spec = buildChronographScaleSpec(targetIntervalMin, isQuit);
+  if (spec.key === lastRenderedChronoScaleKey) return;
+  lastRenderedChronoScaleKey = spec.key;
+
+  const svgNs = "http://www.w3.org/2000/svg";
+  const tickFrag = document.createDocumentFragment();
+  for (const t of spec.ticks) {
+    const line = document.createElementNS(svgNs, "line");
+    line.setAttribute("x1", String(t.x));
+    line.setAttribute("x2", String(t.x));
+    line.setAttribute("y1", t.isMajor ? "6" : "9");
+    line.setAttribute("y2", "12");
+    tickFrag.appendChild(line);
+  }
+  dom.chronoRulerTicks.replaceChildren(tickFrag);
+
+  const lblFrag = document.createDocumentFragment();
+  for (const l of spec.labels) {
+    const txt = document.createElementNS(svgNs, "text");
+    txt.setAttribute("x", String(l.x));
+    txt.setAttribute("y", "43");
+    txt.setAttribute("text-anchor", l.anchor);
+    if (l.isGoal) txt.setAttribute("class", "is-goal-tick");
+    txt.textContent = l.text;
+    lblFrag.appendChild(txt);
+  }
+  dom.chronoRulerLabels.replaceChildren(lblFrag);
+}
+
+function setActiveTab(tabName = "today") {
+  const cleanTab = ["today", "body", "rhythm"].includes(tabName) ? tabName : "today";
+  if (dom.appShell) {
+    dom.appShell.dataset.activeTab = cleanTab;
+  }
+  if (dom.tabPanels) {
+    dom.tabPanels.forEach((panel) => {
+      panel.classList.toggle("is-active", panel.dataset.tabPanel === cleanTab);
+    });
+  }
+  if (dom.tabBtns) {
+    dom.tabBtns.forEach((btn) => {
+      const active = btn.dataset.tabTarget === cleanTab;
+      btn.classList.toggle("is-active", active);
+      if (active) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
+  }
+  if (typeof window !== "undefined" && window.innerWidth < 1024) {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  if (cleanTab === "rhythm") {
+    requestAnimationFrame(() => renderFullDashboard());
   }
 }
 
@@ -3406,19 +3533,6 @@ function handleSmoke(type = "regular") {
   let wakeDelayMin = 0;
   if (isWakeUpStick && prevLastSmokeTime) {
     wakeDelayMin = consumeWakeDelayOnStick(appData, prevLastSmokeTime, now).delayMin;
-  }
-
-  const isHeavy = type === "emergency" || type === "slip";
-  if (!isFirstEverStick) {
-    const shakeClass = isHeavy ? "tree-shake-heavy" : "tree-shake-light";
-    dom.treeContainer.classList.add(shakeClass);
-    dom.toxicCloud.classList.add("active");
-    triggerLeafFall(isHeavy ? 9 : 3, isHeavy ? "var(--crimson)" : "var(--amber)");
-
-    setTimeout(() => {
-      dom.treeContainer.classList.remove(shakeClass);
-      dom.toxicCloud.classList.remove("active");
-    }, 900);
   }
 
   appData.onboarded = true;
@@ -3822,7 +3936,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v6.6.46";
+const APP_BUILD_VERSION = "v7.0.0";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {
@@ -4911,6 +5025,22 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
   dom.onboardStartBtn.addEventListener("click", completeOnboarding);
+  if (dom.onboardHaveCodeBtn) {
+    dom.onboardHaveCodeBtn.addEventListener("click", () => {
+      if (dom.onboardingModal && dom.onboardingModal.open) {
+        dom.onboardingModal.close();
+      }
+      openVaultModal();
+      if (dom.pasteRecoveryInput) {
+        setTimeout(() => dom.pasteRecoveryInput.focus(), 40);
+      }
+    });
+  }
+  if (dom.tabBtns) {
+    dom.tabBtns.forEach((btn) => {
+      btn.addEventListener("click", () => setActiveTab(btn.dataset.tabTarget));
+    });
+  }
 
   dom.launchQuitCta.addEventListener("click", openQuitLaunchModal);
   if (dom.stepFreezeToggleBtn) {

@@ -1,29 +1,29 @@
-const CACHE_NAME = "iqosfree-v6.6.46";
+const CACHE_NAME = "iqosfree-v7.0.0";
 const USER_VAULT_CACHE = "iqosfree-user-vault-preserve";
 
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
-  "./style.css?v=57",
+  "./style.css?v=60",
   "./manifest.json?v=5",
-  "./js/app.js?v=92",
+  "./js/app.js?v=93",
   "./js/storage.js?v=31",
   "./js/utils.js?v=29",
-  "./js/charts.js?v=55",
+  "./js/charts.js?v=56",
+  "./assets/fonts/space-grotesk-700-latin.woff2",
+  "./assets/fonts/ibm-plex-mono-500-cyrillic-ext.woff2",
+  "./assets/fonts/ibm-plex-mono-500-cyrillic.woff2",
+  "./assets/fonts/ibm-plex-mono-500-latin.woff2",
+  "./assets/fonts/ibm-plex-mono-600-cyrillic-ext.woff2",
+  "./assets/fonts/ibm-plex-mono-600-cyrillic.woff2",
+  "./assets/fonts/ibm-plex-mono-600-latin.woff2",
   "./assets/fonts/inter-cyrillic-ext.woff2",
   "./assets/fonts/inter-cyrillic.woff2",
-  "./assets/fonts/inter-greek.woff2",
   "./assets/fonts/inter-latin.woff2",
-  "./assets/fonts/outfit-latin.woff2",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
   "./assets/icons/icon-512-maskable.png",
   "./assets/icons/shortcut-smoke.png?v=4",
-  "./assets/lungs_1.webp",
-  "./assets/lungs_2.webp",
-  "./assets/lungs_3.webp",
-  "./assets/lungs_4.webp",
-  "./assets/lungs_5.webp",
 ];
 
 self.addEventListener("install", (event) => {
@@ -39,12 +39,7 @@ self.addEventListener("install", (event) => {
       )
     )
   );
-});
-
-self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "SKIP_WAITING") {
-    self.skipWaiting();
-  }
+  self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
@@ -53,88 +48,66 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((cacheNames) =>
         Promise.all(
-          cacheNames.map((name) =>
-            name !== CACHE_NAME && name !== USER_VAULT_CACHE
-              ? caches.delete(name)
-              : Promise.resolve()
-          )
+          cacheNames.map((name) => {
+            if (name !== CACHE_NAME && name !== USER_VAULT_CACHE) {
+              return caches.delete(name);
+            }
+            return undefined;
+          })
         )
       )
       .then(() => self.clients.claim())
   );
 });
 
-function fetchWithTimeout(request, timeoutMs = 900) {
-  return new Promise((resolve, reject) => {
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = setTimeout(() => {
-      if (controller) controller.abort();
-      reject(new Error("SW network timeout"));
-    }, timeoutMs);
-
-    fetch(request, controller ? { signal: controller.signal } : undefined)
-      .then((res) => {
-        clearTimeout(timer);
-        resolve(res);
-      })
-      .catch((err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-  });
-}
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.endsWith("__iqosfree_vault_state__.json")) return;
-  if (url.searchParams.has("wt")) return;
+  if (url.pathname.endsWith("/__iqosfree_vault_state__.json")) return;
 
-  const isHtmlNavigation =
-    event.request.mode === "navigate" ||
-    url.pathname.endsWith(".html") ||
-    url.pathname.endsWith("/");
-
-  if (isHtmlNavigation) {
+  if (event.request.mode === "navigate") {
     event.respondWith(
-      fetchWithTimeout(new Request(event.request, { cache: "no-cache" }), 900)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+      fetch(event.request)
+        .then((networkRes) => {
+          if (networkRes && networkRes.ok) {
+            const copy = networkRes.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
           }
-          return response;
+          return networkRes;
         })
-        .catch(async () => {
-          const exact = await caches.match(event.request);
-          if (exact) return exact;
-          const ignoreQuery = await caches.match(event.request, { ignoreSearch: true });
-          if (ignoreQuery) return ignoreQuery;
-          return caches.match("./index.html");
-        })
+        .catch(() =>
+          caches.match("./index.html").then((cached) => cached || caches.match("./"))
+        )
     );
     return;
   }
 
-  // Exact cache-first for versioned (?v=) JS/CSS, fonts, and media; offline fallback ignores query string
   event.respondWith(
-    caches.match(event.request).then((exactCached) => {
-      if (exactCached) return exactCached;
+    caches.match(event.request).then((cached) => {
+      if (cached) return cached;
+
       return fetch(event.request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
+        .then((networkRes) => {
+          if (networkRes && networkRes.ok && networkRes.type === "basic") {
+            const copy = networkRes.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
           }
-          return response;
+          return networkRes;
         })
-        .catch(async () => {
-          const fallback = await caches.match(event.request, { ignoreSearch: true });
-          if (fallback) return fallback;
-          throw new Error(`Offline cache miss: ${url.pathname}`);
-        });
+        .catch(() =>
+          caches.match(event.request, { ignoreSearch: true }).then((fallback) => {
+            if (fallback) return fallback;
+            return new Response("", { status: 504, statusText: "Offline" });
+          })
+        );
     })
   );
 });
