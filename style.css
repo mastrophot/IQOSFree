@@ -358,7 +358,6 @@ body[data-aura="freedom"] .brand-mark {
 
 .hw-tab-panel.is-active {
   display: flex;
-  flex: 1;
 }
 
 /* --- Level Status Strip & 21-Segment Machined Track --- */
@@ -517,7 +516,7 @@ body[data-aura="freedom"] .brand-mark {
   transform: translateY(1px);
 }
 
-/* --- Cohesive Hardware Module Stack (Fills Tall 19.5:9 / 20:9 Screens Without Bottom Void) --- */
+/* --- Cohesive Hardware Module Stack (Compact Natural Card Heights, Zero Vertical Stretch) --- */
 .today-body-stack,
 .panel-body-stack {
   width: 100%;
@@ -526,11 +525,7 @@ body[data-aura="freedom"] .brand-mark {
   padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-}
-
-.today-body-stack {
-  flex: 1;
+  gap: 12px;
 }
 
 .hw-module {
@@ -541,12 +536,10 @@ body[data-aura="freedom"] .brand-mark {
 
 /* --- Upper Linear Chronograph Module --- */
 .chrono-module {
-  flex: 1.35 1 auto;
-  padding: clamp(18px, 2.5dvh, 26px) 18px;
+  padding: 18px 18px 16px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
+  gap: 13px;
 }
 
 .chrono-head-row {
@@ -619,8 +612,7 @@ body[data-aura="freedom"] .brand-mark {
 
 .chrono-ruler-svg {
   width: 100%;
-  height: auto;
-  aspect-ratio: 348 / 48;
+  height: 48px;
   display: block;
   overflow: visible;
 }
@@ -763,8 +755,8 @@ body[data-aura="freedom"] .brand-mark {
 
 .btn-smoke-unified {
   width: 100%;
-  min-height: clamp(50px, 6dvh, 58px);
-  padding: 13px 16px;
+  min-height: 48px;
+  padding: 12px 16px;
   border-radius: 4px;
   background: var(--bg-keycap);
   border: 1px solid var(--border-bezel);
@@ -848,12 +840,10 @@ body[data-aura="freedom"] .brand-mark {
 
 /* --- Full-Width Primary Shift Adherence Card with 60% Machined Notch --- */
 .shift-meter-card {
-  flex: 0.52 1 auto;
-  padding: clamp(15px, 2.1dvh, 22px) 18px;
+  padding: 14px 16px 15px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 12px;
+  gap: 11px;
 }
 
 .shift-meter-top {
@@ -957,7 +947,6 @@ body[data-aura="freedom"] .brand-mark {
 
 /* --- Bottom 2-Column 1px-Ruled Split --- */
 .kpi-grid {
-  flex: 0.52 1 auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   background: var(--bg-dial);
@@ -967,11 +956,10 @@ body[data-aura="freedom"] .brand-mark {
 }
 
 .kpi-cell {
-  padding: clamp(17px, 2.4dvh, 25px) 16px;
+  padding: 14px 15px;
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 

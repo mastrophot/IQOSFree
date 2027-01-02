@@ -1238,26 +1238,30 @@ export function computeLiveRingState(state, prepMeta, bio, remainingMs, elapsedM
 
 const CHRONO_SVG_WIDTH = 348;
 
-export function buildChronographScaleSpec(targetMinutes = 60, isQuit = false) {
+export function buildChronographScaleSpec(
+  targetMinutes = 60,
+  isQuit = false,
+  svgWidth = CHRONO_SVG_WIDTH
+) {
+  const width = Math.max(200, Math.round(Number(svgWidth) || CHRONO_SVG_WIDTH));
   if (isQuit) {
     const totalDays = RECEPTOR_NORM_DAYS; // 56 days
-    const majors = [0, 14, 28, 42, 56];
     const ticks = [];
     const labels = [];
     for (let d = 0; d <= totalDays; d += 7) {
-      const x = Math.round((d / totalDays) * (CHRONO_SVG_WIDTH - 1) * 10) / 10 + 0.5;
+      const x = Math.round((d / totalDays) * (width - 1) * 10) / 10 + 0.5;
       const isMajor = d % 14 === 0;
       ticks.push({ x, isMajor });
       if (isMajor) {
         labels.push({
-          x: d === 0 ? 0 : d === totalDays ? CHRONO_SVG_WIDTH : x,
+          x: d === 0 ? 0 : d === totalDays ? width : x,
           anchor: d === 0 ? "start" : d === totalDays ? "end" : "middle",
           text: `${d}д`,
           isGoal: d === totalDays,
         });
       }
     }
-    return { key: "quit-56d", ticks, labels };
+    return { key: "quit-56d", width, ticks, labels };
   }
 
   const totalMin = Math.max(15, Math.round(Number(targetMinutes) || 60));
@@ -1268,14 +1272,14 @@ export function buildChronographScaleSpec(targetMinutes = 60, isQuit = false) {
   const minorStep = majorStep / 2;
   const ticks = [];
   const labels = [];
-  const toX = (m) => Math.round((m / totalMin) * (CHRONO_SVG_WIDTH - 1) * 10) / 10 + 0.5;
+  const toX = (m) => Math.round((m / totalMin) * (width - 1) * 10) / 10 + 0.5;
 
   for (let m = 0; m < totalMin; m += minorStep) {
     const isMajor = Math.abs(m % majorStep) < 0.01;
     const x = toX(m);
     ticks.push({ x, isMajor });
     if (isMajor) {
-      const xEnd = CHRONO_SVG_WIDTH;
+      const xEnd = width;
       // Leave room for the final target minute label if too close (< 32px)
       if (m > 0 && xEnd - x < 32) continue;
       labels.push({
@@ -1287,15 +1291,15 @@ export function buildChronographScaleSpec(targetMinutes = 60, isQuit = false) {
     }
   }
 
-  ticks.push({ x: CHRONO_SVG_WIDTH - 0.5, isMajor: true });
+  ticks.push({ x: width - 0.5, isMajor: true });
   labels.push({
-    x: CHRONO_SVG_WIDTH,
+    x: width,
     anchor: "end",
     text: String(totalMin),
     isGoal: true,
   });
 
-  return { key: `prep-${totalMin}`, ticks, labels };
+  return { key: `prep-${totalMin}`, width, ticks, labels };
 }
 
 export function computeCurrentShiftAdherence(state, prepMeta) {
@@ -2102,6 +2106,10 @@ function cacheDom() {
   dom.chronoModule = document.getElementById("chronoModule");
   dom.chronoCaptionLabel = document.getElementById("chronoCaptionLabel");
   dom.chronoPctBadge = document.getElementById("chronoPctBadge");
+  dom.chronoRulerSvg = document.getElementById("chronoRulerSvg");
+  dom.chronoRulerWell = dom.chronoRulerSvg
+    ? dom.chronoRulerSvg.querySelector(".chrono-ruler-well")
+    : null;
   dom.chronoRulerFill = document.getElementById("chronoRulerFill");
   dom.chronoRulerTicks = document.getElementById("chronoRulerTicks");
   dom.chronoRulerLabels = document.getElementById("chronoRulerLabels");
@@ -2722,17 +2730,20 @@ function tickRealtimeUI() {
   }
 
   syncDetoxLongStagesVisibility(bio.cleanMs);
-  renderChronographScaleTicks(appData.phase === "quit", prepMeta.intervalMinutes);
+  const activeRulerWidth = getActiveChronoSvgWidth();
+  renderChronographScaleTicks(appData.phase === "quit", prepMeta.intervalMinutes, activeRulerWidth);
 
   const ringState = computeLiveRingState(appData, prepMeta, bio, remainingMs, elapsedMs);
   if (
     ringState.ringPct !== lastRenderedArcPct ||
-    ringState.ringTone !== lastRenderedRingTone
+    ringState.ringTone !== lastRenderedRingTone ||
+    activeRulerWidth !== lastRenderedChronoWidth
   ) {
     lastRenderedArcPct = ringState.ringPct;
     lastRenderedRingTone = ringState.ringTone;
+    lastRenderedChronoWidth = activeRulerWidth;
 
-    const xPos = Math.round((ringState.ringPct / 100) * CHRONO_SVG_WIDTH * 10) / 10;
+    const xPos = Math.round((ringState.ringPct / 100) * activeRulerWidth * 10) / 10;
     const isCompleteTone = ringState.ringTone === "emerald";
 
     if (dom.chronoRulerFill) {
@@ -3490,12 +3501,29 @@ function handleToggleStepFreeze() {
 
 // --- Linear Chronograph SVG Scale Renderer & 3-Tab Switcher ---
 let lastRenderedChronoScaleKey = "";
+let lastRenderedChronoWidth = 0;
 
-function renderChronographScaleTicks(isQuit, targetIntervalMin) {
+function getActiveChronoSvgWidth() {
+  if (dom.chronoRulerSvg) {
+    const rectW = Math.round(dom.chronoRulerSvg.getBoundingClientRect().width);
+    if (rectW >= 200) return rectW;
+  }
+  return CHRONO_SVG_WIDTH;
+}
+
+function renderChronographScaleTicks(isQuit, targetIntervalMin, svgWidth = CHRONO_SVG_WIDTH) {
   if (!dom.chronoRulerTicks || !dom.chronoRulerLabels) return;
-  const spec = buildChronographScaleSpec(targetIntervalMin, isQuit);
-  if (spec.key === lastRenderedChronoScaleKey) return;
-  lastRenderedChronoScaleKey = spec.key;
+  const spec = buildChronographScaleSpec(targetIntervalMin, isQuit, svgWidth);
+  const cacheKey = `${spec.key}@${spec.width}`;
+  if (cacheKey === lastRenderedChronoScaleKey) return;
+  lastRenderedChronoScaleKey = cacheKey;
+
+  if (dom.chronoRulerSvg) {
+    dom.chronoRulerSvg.setAttribute("viewBox", `0 0 ${spec.width} 48`);
+  }
+  if (dom.chronoRulerWell) {
+    dom.chronoRulerWell.setAttribute("width", String(spec.width));
+  }
 
   const svgNs = "http://www.w3.org/2000/svg";
   const tickFrag = document.createDocumentFragment();
@@ -3993,7 +4021,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v7.0.2";
+const APP_BUILD_VERSION = "v7.0.3";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {

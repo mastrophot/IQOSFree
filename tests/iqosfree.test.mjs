@@ -1450,11 +1450,14 @@ test("v7.0.1 Multi-color problem-zone heatmap spectrum and Today -> Rhythm -> Bo
   assert.deepEqual(panelMatches, ["today", "rhythm", "body"]);
   assert.deepEqual(tabBtnMatches, ["today", "rhythm", "body"]);
 
-  // Verify v7.0.2 Pixel 6 Pro (484x1048 compact DPI) full-bleed shell, responsive SVG ruler, and manifest theme color
+  // Verify v7.0.3 Pixel 6 Pro (484x1048 compact DPI) full-bleed shell, 1:1 pixel dynamic SVG ruler (zero card/SVG stretching), and manifest theme color
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.equal(manifest.theme_color, "#111214");
   assert.equal(manifest.background_color, "#111214");
+  const specWide = buildChronographScaleSpec(65, false, 414);
+  assert.equal(specWide.width, 414);
+  assert.equal(specWide.labels[specWide.labels.length - 1].x, 414);
   const css = fs.readFileSync(path.join(ROOT, "style.css"), "utf8");
-  assert.match(css, /\.chrono-ruler-svg\s*\{[^}]*aspect-ratio:\s*348\s*\/\s*48/);
+  assert.doesNotMatch(css, /\.chrono-module\s*\{[^}]*flex:\s*1\.35/);
   assert.doesNotMatch(css, /\.hw-tabbar\s*\{[^}]*max-width:\s*460px/);
 });
