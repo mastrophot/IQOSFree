@@ -32,6 +32,7 @@ import {
   analyzeRhythmMetrics,
   computePeriodPauseAvgMin,
   formatStreakCardValue,
+  syncSleepGate,
 } from "../js/app.js";
 import {
   scoreStateRichness,
@@ -1199,4 +1200,58 @@ test("formatStreakCardValue keeps prep streak strictly in minutes (e.g. 64 хв,
   assert.equal(formatStreakCardValue(1798700000000, 1500, "prep"), "1500 хв");
   assert.equal(formatStreakCardValue(1798700000000, 64, "quit"), "1 година 4 хв");
   assert.equal(formatStreakCardValue(1798700000000, 1500, "quit"), "1 день 1 год");
+});
+
+test("Sleep mode never triggers while app screen stays unlocked or with <4h screen-closed gaps, removes 2h probable-sleep copy, and round-trips awake daytime 4h+ pauses via IQOS7", async () => {
+  const appSrc = fs.readFileSync(path.join(ROOT, "js/app.js"), "utf8");
+  assert.ok(!appSrc.includes("імовірний сон"), "2h probable sleep text must be completely removed");
+  assert.ok(!appSrc.includes("Режим сну"), "2h sleep mode badge text must be completely removed");
+
+  const t0 = Date.UTC(2027, 0, 2, 9, 0, 0);
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [{ timestamp: t0, type: "regular", trigger: "wake" }],
+    settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
+  });
+
+  // Scenario A: User stays in unlocked app / checks every 30m for 4.5 hours (270m >= 240m) -> NEVER triggers sleep!
+  for (let m = 0; m <= 270; m += 30) {
+    syncSleepGate(state, t0 + m * 60000, true, 65);
+  }
+  const metaAwake270 = getPrepStepMeta(state, t0 + 270 * 60000);
+  assert.equal(metaAwake270.shiftInfo.isQuietSleepNow, false);
+  assert.equal(metaAwake270.shiftInfo.willNextStickBeWakeUp, false, "Unlocked/active screen must never trigger sleep");
+  assert.equal(metaAwake270.shiftInfo.smokedInCurrentShift, 1);
+
+  // User smokes Stick #2 at +270m after staying awake -> marked awake:true, stays in Session #1 (2 sticks, NO session split!)
+  const tStick2 = t0 + 270 * 60000;
+  state.smokeHistory.push({ timestamp: tStick2, type: "regular", trigger: "craving", awake: true });
+  state.lastSmokeTime = tStick2;
+  syncSleepGate(state, tStick2, true, 65);
+
+  const metaAfterStick2 = getPrepStepMeta(state, tStick2 + 5 * 60000);
+  assert.equal(metaAfterStick2.shiftInfo.sessions.length, 1, "4.5h daytime pause without locked screen must NOT split session");
+  assert.equal(metaAfterStick2.shiftInfo.smokedInCurrentShift, 2);
+
+  // Journal shows +4г 30хв regular daytime pause, NOT "після сну"
+  const jEntries = buildJournalTimelineEntries(state, "all", tStick2 + 5 * 60000);
+  assert.equal(jEntries.filteredEntries[0].pauseText, "+4г 30хв");
+  assert.equal(jEntries.filteredEntries[0].pauseTone, "is-ok");
+
+  // IQOS7 round-trip preserves awake:true on Stick #2 without mutating Stick #1
+  const code = await encodeRecoveryString(state);
+  const restored = sanitizeAppData((await decodeRecoveryInput(code)).data);
+  assert.equal(restored.smokeHistory[0].awake, undefined);
+  assert.equal(restored.smokeHistory[1].awake, true);
+  assert.equal(getPrepStepMeta(restored, tStick2 + 5 * 60000).shiftInfo.sessions.length, 1);
+
+  // Scenario B: User stays in app for 1h after Stick #2, then locks screen continuously for 5h (>= 4h) -> REAL sleep confirmed!
+  syncSleepGate(state, tStick2 + 60 * 60000, true, 65);
+  syncSleepGate(state, tStick2 + 60 * 60000, false, 65); // screen locked at +60m
+  const realWakeTs = tStick2 + 360 * 60000; // unlocked 5h later (+360m total, 300m continuous hidden gap >= 240m)
+  const wakeGate = syncSleepGate(state, realWakeTs, true, 65);
+  assert.equal(wakeGate.sleepConfirmed, true);
+  const metaRealWake = getPrepStepMeta(state, realWakeTs);
+  assert.equal(metaRealWake.shiftInfo.willNextStickBeWakeUp, true, "5h continuous locked screen must trigger sleep/wake");
 });

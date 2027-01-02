@@ -27,7 +27,7 @@ import {
   requestPersistentStorageProtection,
   encodeRecoveryString,
   decodeRecoveryInput,
-} from "./storage.js?v=30";
+} from "./storage.js?v=31";
 
 // --- Bio-Core 6.4 Pharmacokinetic & Clinical Constants ---
 // 1. Biphasic nicotine & cotinine elimination: plasma T1/2 = 120 min, tissue T1/2 = 11 h, cotinine T1/2 = 18 h (Benowitz et al., Handb. Exp. Pharmacol., 2009)
@@ -158,9 +158,9 @@ export function computeDetoxStagePct(stage, cleanMs) {
 
 const DEFAULT_REASON = "Чиста голова, здорові судини і свобода від девайса";
 
-// --- Adaptive Sleep & Wake-Shift Detection (Zero Manual Input) ---
-// Quiet / probable sleep starts when inactivity exceeds max(120 min, planInterval + 35 min).
-// Full sleep reset (new waking shift anchored by the first stick upon waking) triggers when gap >= max(240 min, planInterval + 90 min).
+// --- Adaptive Sleep & Wake-Shift Detection (Locked/Closed Screen Verified) ---
+// Full sleep reset (new waking shift anchored by the first stick upon waking) triggers ONLY when
+// both inactivity since last stick >= wakeShiftMs AND continuous closed/locked screen gap >= wakeShiftMs.
 export function getSleepThresholdsMs(planIntervalMinutes = 60) {
   const quietMin = Math.max(120, planIntervalMinutes + 35);
   const wakeShiftMin = getWakeShiftMinutes(planIntervalMinutes);
@@ -170,8 +170,101 @@ export function getSleepThresholdsMs(planIntervalMinutes = 60) {
   };
 }
 
-export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMinutes = 60) {
-  const { quietMs, wakeShiftMs } = getSleepThresholdsMs(planIntervalMinutes);
+export function syncSleepGate(state, now, isPageVisible = true, planIntervalMinutes = 60) {
+  if (!state || typeof state !== "object") {
+    return { changed: false, sleepConfirmed: false, maxHiddenGapMs: 0 };
+  }
+  const history = Array.isArray(state.smokeHistory) ? state.smokeHistory : [];
+  if (state.phase !== "prep" || history.length === 0) {
+    if (state.sleepGate !== null && state.sleepGate !== undefined) {
+      state.sleepGate = null;
+      return { changed: true, sleepConfirmed: false, maxHiddenGapMs: 0 };
+    }
+    return { changed: false, sleepConfirmed: false, maxHiddenGapMs: 0 };
+  }
+
+  const lastSmokeTs = history[history.length - 1].timestamp;
+  const { wakeShiftMs } = getSleepThresholdsMs(planIntervalMinutes);
+  const silenceSinceSmokeMs = Math.max(0, now - lastSmokeTs);
+  const gate = state.sleepGate;
+
+  if (!gate || gate.forLastSmokeTs !== lastSmokeTs) {
+    const initialHiddenGapMs = silenceSinceSmokeMs;
+    const confirmed = silenceSinceSmokeMs >= wakeShiftMs && initialHiddenGapMs >= wakeShiftMs;
+    state.sleepGate = {
+      forLastSmokeTs: lastSmokeTs,
+      lastVisibleTs: isPageVisible ? Math.max(lastSmokeTs, now) : lastSmokeTs,
+      maxHiddenGapMs: isPageVisible ? initialHiddenGapMs : 0,
+      sleepConfirmed: confirmed,
+    };
+    return {
+      changed: true,
+      sleepConfirmed: confirmed,
+      maxHiddenGapMs: state.sleepGate.maxHiddenGapMs,
+    };
+  }
+
+  if (!isPageVisible) {
+    return {
+      changed: false,
+      sleepConfirmed: Boolean(gate.sleepConfirmed),
+      maxHiddenGapMs: Number(gate.maxHiddenGapMs) || 0,
+    };
+  }
+
+  const hiddenGapMs = Math.max(0, now - gate.lastVisibleTs);
+  let changed = false;
+
+  if (hiddenGapMs > (gate.maxHiddenGapMs || 0)) {
+    gate.maxHiddenGapMs = hiddenGapMs;
+    changed = true;
+  }
+
+  if (
+    !gate.sleepConfirmed &&
+    silenceSinceSmokeMs >= wakeShiftMs &&
+    gate.maxHiddenGapMs >= wakeShiftMs
+  ) {
+    gate.sleepConfirmed = true;
+    changed = true;
+  }
+
+  if (now - gate.lastVisibleTs >= 30000) {
+    changed = true;
+  }
+  if (now > gate.lastVisibleTs) {
+    gate.lastVisibleTs = now;
+  }
+
+  return {
+    changed,
+    sleepConfirmed: Boolean(gate.sleepConfirmed),
+    maxHiddenGapMs: gate.maxHiddenGapMs,
+  };
+}
+
+function resolveSleepGateIntervalMin(state, now) {
+  if (!state || !state.settings) return 60;
+  if (!state.settings.autoStepProtocol) {
+    return state.settings.smokeIntervalMinutes || 60;
+  }
+  const oldH = Math.max(4, state.settings.oldHabit || 20);
+  const startQuota = Math.max(4, Math.round(oldH * 0.8));
+  const startInterval = Math.max(25, Math.round(960 / startQuota / 5) * 5);
+  const endInterval = Math.max(SGR_TARGET_CEILING_MIN, startInterval + 30);
+  if (endInterval + 90 <= 240) {
+    return startInterval;
+  }
+  return getPrepStepMeta({ ...state, sleepGate: null }, now).intervalMinutes;
+}
+
+export function analyzeWakeShiftAndWakingHours(
+  smokeHistory,
+  now,
+  planIntervalMinutes = 60,
+  sleepGate = null
+) {
+  const { wakeShiftMs } = getSleepThresholdsMs(planIntervalMinutes);
 
   if (!smokeHistory || smokeHistory.length === 0) {
     return {
@@ -197,7 +290,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
     const curTs = smokeHistory[i].timestamp;
     const gap = curTs - prevTs;
 
-    if (gap >= wakeShiftMs) {
+    if (gap >= wakeShiftMs && !smokeHistory[i].awake) {
       currentShiftStartTs = curTs;
       rawSessions.push({ startTs: curTs, endTs: curTs, sticks: [smokeHistory[i]] });
     } else {
@@ -241,8 +334,9 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
   const lastSess = sessions[sessions.length - 1];
   const lastTs = smokeHistory[smokeHistory.length - 1].timestamp;
   const currentSilenceMs = Math.max(0, now - lastTs);
-  const isQuietSleepNow = currentSilenceMs >= quietMs;
-  const willNextStickBeWakeUp = currentSilenceMs >= wakeShiftMs;
+  const hasMatchingGate = Boolean(sleepGate && sleepGate.forLastSmokeTs === lastTs);
+  const willNextStickBeWakeUp =
+    currentSilenceMs >= wakeShiftMs && (!hasMatchingGate || Boolean(sleepGate.sleepConfirmed));
 
   let smokedInCurrentShift = lastSess ? lastSess.sticks.length : 0;
   currentShiftStartTs = lastSess ? lastSess.startTs : now;
@@ -257,7 +351,7 @@ export function analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMi
     processStartTs,
     currentShiftStartTs,
     smokedInCurrentShift,
-    isQuietSleepNow,
+    isQuietSleepNow: false,
     willNextStickBeWakeUp,
     estimatedWakingMinutes: 960,
     sessions,
@@ -348,7 +442,7 @@ export function analyzeRhythmMetrics(
     if (gapMs > 0) {
       const gapMin = gapMs / 60000;
       allIntervals.push({ startTs: prevTs, endTs: curTs, gapMin });
-      if (gapMs < wakeShiftMs) {
+      if (gapMs < wakeShiftMs || smokeHistory[i].awake) {
         wakingIntervals.push({ startTs: prevTs, endTs: curTs, gapMin });
         if (shiftInfo && !shiftInfo.willNextStickBeWakeUp && prevTs >= shiftInfo.currentShiftStartTs) {
           shiftGapsMin.push(gapMin);
@@ -414,6 +508,7 @@ function getDefaultAppData() {
     urgeHistory: [],
     heatpaqHistory: [],
     stepControlEvents: [],
+    sleepGate: null,
     wakeTracker: null,
     wakeDelayHistory: [],
     deletedSticksCount: 0,
@@ -456,7 +551,11 @@ function sanitizeSmokeHistory(rawHistory, migrateLegacyBoredom = false) {
     const mappedTrig =
       migrateLegacyBoredom && rawTrig === "boredom" ? "craving" : rawTrig;
     const trigger = normalizeTriggerKey(mappedTrig);
-    cleaned.push({ timestamp: ts, type, trigger });
+    const entry = { timestamp: ts, type, trigger };
+    if (item && item.awake === true) {
+      entry.awake = true;
+    }
+    cleaned.push(entry);
   }
 
   cleaned.sort((a, b) => a.timestamp - b.timestamp);
@@ -518,6 +617,24 @@ function sanitizeStepControlEvents(rawEvents) {
     }
   }
   return deduped;
+}
+
+function sanitizeSleepGate(rawGate, lastSmokeTime) {
+  if (!rawGate || typeof rawGate !== "object") return null;
+  const forLastSmokeTs = Number(rawGate.forLastSmokeTs);
+  const lastVisibleTs = Number(rawGate.lastVisibleTs);
+  const maxHiddenGapMs = Math.max(0, Number(rawGate.maxHiddenGapMs) || 0);
+  const sleepConfirmed = Boolean(rawGate.sleepConfirmed);
+  if (
+    !Number.isFinite(forLastSmokeTs) ||
+    forLastSmokeTs <= 0 ||
+    (lastSmokeTime && forLastSmokeTs !== lastSmokeTime) ||
+    !Number.isFinite(lastVisibleTs) ||
+    lastVisibleTs < forLastSmokeTs
+  ) {
+    return null;
+  }
+  return { forLastSmokeTs, lastVisibleTs, maxHiddenGapMs, sleepConfirmed };
 }
 
 function sanitizeWakeTracker(rawTracker) {
@@ -655,6 +772,7 @@ export function sanitizeAppData(raw) {
   const urges = sanitizeUrgeHistory(raw.urgeHistory);
   const heatpaqHistory = sanitizeHeatpaqHistory(raw.heatpaqHistory);
   const stepControlEvents = sanitizeStepControlEvents(raw.stepControlEvents);
+  const sleepGate = sanitizeSleepGate(raw.sleepGate, lastSmokeTime);
   const wakeTracker = sanitizeWakeTracker(raw.wakeTracker);
   const wakeDelayHistory = sanitizeWakeDelayHistory(raw.wakeDelayHistory);
   const deletedSticksCount = Math.max(0, Math.floor(Number(raw.deletedSticksCount) || 0));
@@ -677,6 +795,7 @@ export function sanitizeAppData(raw) {
     urgeHistory: urges,
     heatpaqHistory,
     stepControlEvents,
+     ...(sleepGate ? { sleepGate } : { sleepGate: null }),
     wakeTracker,
     wakeDelayHistory,
     deletedSticksCount,
@@ -761,7 +880,9 @@ function replaySessionsWithStepControls(
       let ev = 0;
       let reg = 0;
       for (let j = 1; j < sticks.length; j++) {
-        if (sticks[j].timestamp - sticks[j - 1].timestamp >= baseWakeShiftMs) continue;
+        if (sticks[j].timestamp - sticks[j - 1].timestamp >= baseWakeShiftMs && !sticks[j].awake) {
+          continue;
+        }
         ev++;
         if (sticks[j].type === "regular") reg++;
       }
@@ -857,11 +978,12 @@ export function evaluateAdaptiveStepProgression(
   anchorStart,
   now,
   planIntervalMinutes = 60,
-  stepControlEvents = []
+  stepControlEvents = [],
+  sleepGate = null
 ) {
   const shiftData =
     anchorStart && smokeHistory && smokeHistory.length > 0
-      ? analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMinutes)
+      ? analyzeWakeShiftAndWakingHours(smokeHistory, now, planIntervalMinutes, sleepGate)
       : { sessions: [], willNextStickBeWakeUp: false };
   const sessions = shiftData.sessions || [];
   const completedCount = shiftData.willNextStickBeWakeUp
@@ -892,7 +1014,8 @@ export function getPrepStepMeta(state, now) {
     const shiftInfo = analyzeWakeShiftAndWakingHours(
       state.smokeHistory,
       now,
-      state.settings.smokeIntervalMinutes
+      state.settings.smokeIntervalMinutes,
+      state.sleepGate
     );
     return {
       hasFirstStick,
@@ -935,7 +1058,8 @@ export function getPrepStepMeta(state, now) {
     anchorStart,
     now,
     startInterval,
-    state.stepControlEvents
+    state.stepControlEvents,
+    state.sleepGate
   );
   const currentStepNum = Math.min(totalDays, stepProg.advancedSteps + 1);
   const readyForQuit = hasFirstStick && stepProg.advancedSteps >= totalDays;
@@ -944,7 +1068,12 @@ export function getPrepStepMeta(state, now) {
   const dailyLimit = todaySched.limit;
   const intervalMinutes = todaySched.interval;
 
-  const shiftInfo = analyzeWakeShiftAndWakingHours(state.smokeHistory, now, intervalMinutes);
+  const shiftInfo = analyzeWakeShiftAndWakingHours(
+    state.smokeHistory,
+    now,
+    intervalMinutes,
+    state.sleepGate
+  );
 
   // Annotate every session with its active historical targetInterval and dailyLimit (respecting freeze/grace history)
   if (shiftInfo.sessions && shiftInfo.sessions.length > 0) {
@@ -1199,7 +1328,9 @@ export function recalculateAllStickTypes(state) {
         let ev = 0;
         let reg = 0;
         for (let j = 1; j < sticks.length; j++) {
-          if (sticks[j].timestamp - sticks[j - 1].timestamp >= wakeShiftMs) continue;
+          if (sticks[j].timestamp - sticks[j - 1].timestamp >= wakeShiftMs && !sticks[j].awake) {
+            continue;
+          }
           ev++;
           if (sticks[j].type === "regular") reg++;
         }
@@ -1250,6 +1381,7 @@ export function predictStickTypeAtTimestamp(state, candidateTs, excludeIndex = -
         timestamp: Number(s.timestamp),
         type: s.type || "regular",
         trigger: s.trigger || NO_TRIGGER_KEY,
+        ...(s.awake ? { awake: true } : {}),
       });
     }
   }
@@ -1287,9 +1419,15 @@ function computePrepCourseProgress(state, now) {
     anchorTs,
     endRef,
     baseIv,
-    state.stepControlEvents
+    state.stepControlEvents,
+    state.sleepGate
   );
-  const shiftNow = analyzeWakeShiftAndWakingHours(state.smokeHistory, endRef, baseIv);
+  const shiftNow = analyzeWakeShiftAndWakingHours(
+    state.smokeHistory,
+    endRef,
+    baseIv,
+    state.sleepGate
+  );
   const activeSessionFraction = shiftNow.willNextStickBeWakeUp
     ? 0
     : Math.min(1, Math.max(0, (endRef - shiftNow.currentShiftStartTs) / (16 * 3600000)));
@@ -2038,6 +2176,13 @@ function renderShiftQuotaSegments(isQuit, shiftInfo, effectiveDailyLimit, now) {
 // --- 1 Hz Realtime Tick ---
 function tickRealtimeUI() {
   const now = getWorldNowMs();
+  const isPageVisible = typeof document !== "undefined" ? !document.hidden : true;
+  const gateSync = syncSleepGate(
+    appData,
+    now,
+    isPageVisible,
+    resolveSleepGateIntervalMin(appData, now)
+  );
   const { prepMeta, remainingMs, elapsedMs } = computeCurrentPauseState(appData, now);
   const bio = calculateBioCore(appData, now, prepMeta);
   const cleanOrigin = getCleanOriginTime(appData);
@@ -2048,17 +2193,14 @@ function tickRealtimeUI() {
     targetAura = "freedom";
   } else if (prepMeta.hasFirstStick && remainingMs > 0) {
     targetAura = "locked";
-  } else if (shiftInfo.isQuietSleepNow) {
-    targetAura = "sleep";
   }
   if (targetAura !== lastRenderedAura) {
     lastRenderedAura = targetAura;
     document.body.dataset.aura = targetAura;
   }
 
-  const isPageVisible = typeof document !== "undefined" ? !document.hidden : true;
   const wakeSync = syncWakeOpenTracker(appData, shiftInfo, now, isPageVisible);
-  if (wakeSync.changed) {
+  if (gateSync.changed || wakeSync.changed) {
     saveToAllVaults(appData, false);
   }
 
@@ -2067,7 +2209,6 @@ function tickRealtimeUI() {
     appData.phase === "prep" && prepMeta.hasFirstStick && shiftInfo.willNextStickBeWakeUp;
   const showRedZoneStrip =
     !showWakeStrip &&
-    !shiftInfo.isQuietSleepNow &&
     (appData.phase === "quit" || prepMeta.hasFirstStick) &&
     redZone.hasZone &&
     redZone.isActiveNow;
@@ -2150,9 +2291,6 @@ function tickRealtimeUI() {
       if (shiftInfo.willNextStickBeWakeUp) {
         dom.statusMessage.textContent = "З пробудженням · Наступний стік відкриє нову зміну";
         dom.smokeButtonLabel.textContent = "Покурив стік · Пробудження";
-      } else if (shiftInfo.isQuietSleepNow) {
-        dom.statusMessage.textContent = "Довга пауза / імовірний сон · Рівень нікотину падає";
-        dom.smokeButtonLabel.textContent = "Покурив стік";
       } else {
         dom.statusMessage.textContent = "Паузу витримано · Не тягне — не куріть, час іде в плюс";
         dom.smokeButtonLabel.textContent = "Покурив стік";
@@ -2305,11 +2443,7 @@ function tickRealtimeUI() {
     });
   } else {
     dom.detoxOriginBadge.textContent =
-      appData.phase === "quit"
-        ? "Повна відмова"
-        : shiftInfo.isQuietSleepNow
-          ? "Режим сну / очищення"
-          : `Чисто ${formatMinutesToReadable(streakMinutes)}`;
+      appData.phase === "quit" ? "Повна відмова" : `Чисто ${streakMinutes} хв`;
 
     let foundActive = false;
     for (const item of dom.detoxEls) {
@@ -2369,6 +2503,16 @@ function tickRealtimeUI() {
 // --- Full Dashboard Render ---
 function renderFullDashboard() {
   const now = getWorldNowMs();
+  const isPageVisible = typeof document !== "undefined" ? !document.hidden : true;
+  const gateSync = syncSleepGate(
+    appData,
+    now,
+    isPageVisible,
+    resolveSleepGateIntervalMin(appData, now)
+  );
+  if (gateSync.changed) {
+    saveToAllVaults(appData, false);
+  }
   const prepMeta = getPrepStepMeta(appData, now);
   const isQuit = appData.phase === "quit";
   const shiftInfo = prepMeta.shiftInfo;
@@ -3051,6 +3195,8 @@ function handleUnifiedSmokeClick() {
   handleSmoke(isEarly ? "emergency" : "regular");
 }
 
+let lastUndoSleepGateSnapshot = null;
+
 function handleSmoke(type = "regular") {
   if (navigator.vibrate) {
     navigator.vibrate(type === "regular" ? 30 : [45, 40, 45]);
@@ -3064,10 +3210,20 @@ function handleSmoke(type = "regular") {
   ) {
     now = appData.lastSmokeTime + 1000;
   }
+  syncSleepGate(appData, now, true, resolveSleepGateIntervalMin(appData, now));
+  lastUndoSleepGateSnapshot = appData.sleepGate ? { ...appData.sleepGate } : null;
+
   const prepMetaBefore = getPrepStepMeta(appData, now);
   const prevLastSmokeTime = appData.lastSmokeTime;
   const isFirstEverStick = appData.smokeHistory.length === 0;
   const isWakeUpStick = !isFirstEverStick && prepMetaBefore.shiftInfo.willNextStickBeWakeUp;
+  const { wakeShiftMs } = getSleepThresholdsMs(prepMetaBefore.intervalMinutes);
+  const isAwakeLongDayPause =
+    !isFirstEverStick &&
+    !isWakeUpStick &&
+    Boolean(prevLastSmokeTime) &&
+    now - prevLastSmokeTime >= wakeShiftMs;
+
   let wakeDelayMin = 0;
   if (isWakeUpStick && prevLastSmokeTime) {
     wakeDelayMin = consumeWakeDelayOnStick(appData, prevLastSmokeTime, now).delayMin;
@@ -3092,11 +3248,21 @@ function handleSmoke(type = "regular") {
     appData.appStartDate = now;
   }
   appData.lastSmokeTime = now;
-  appData.smokeHistory.push({
+  const newStickEntry = {
     timestamp: now,
     type,
     trigger: NO_TRIGGER_KEY,
-  });
+  };
+  if (isAwakeLongDayPause) {
+    newStickEntry.awake = true;
+  }
+  appData.smokeHistory.push(newStickEntry);
+  appData.sleepGate = {
+    forLastSmokeTs: now,
+    lastVisibleTs: now,
+    maxHiddenGapMs: 0,
+    sleepConfirmed: false,
+  };
   recalculateAllStickTypes(appData);
   const actualType =
     appData.smokeHistory.length > 0
@@ -3196,6 +3362,19 @@ function handleUndoAction() {
     appData.smokeHistory.length > 0
       ? appData.smokeHistory[appData.smokeHistory.length - 1].timestamp
       : null;
+  if (
+    lastUndoSleepGateSnapshot &&
+    appData.lastSmokeTime &&
+    lastUndoSleepGateSnapshot.forLastSmokeTs === appData.lastSmokeTime
+  ) {
+    appData.sleepGate = {
+      ...lastUndoSleepGateSnapshot,
+      lastVisibleTs: Math.max(lastUndoSleepGateSnapshot.lastVisibleTs, getWorldNowMs()),
+    };
+  } else {
+    appData.sleepGate = null;
+  }
+  lastUndoSleepGateSnapshot = null;
   if (appData.smokeHistory.length === 0 && appData.phase === "prep") {
     appData.prepStartDate = null;
   }
@@ -3464,7 +3643,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v6.6.43";
+const APP_BUILD_VERSION = "v6.6.44";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {
@@ -3629,7 +3808,8 @@ export function buildJournalTimelineEntries(state, filterMode = "all", nowMs = g
     dStat.total++;
     const gapFromPrevMs = i > 0 ? item.timestamp - history[i - 1].timestamp : 0;
     const isWakeStart =
-      i === 0 || sessionStartSet.has(item.timestamp) || gapFromPrevMs >= wakeShiftMs;
+      i === 0 ||
+      (!item.awake && (sessionStartSet.has(item.timestamp) || gapFromPrevMs >= wakeShiftMs));
     if (!isWakeStart) {
       dStat.evaluated++;
       if (!isEarly) dStat.regular++;
@@ -3663,7 +3843,9 @@ export function buildJournalTimelineEntries(state, filterMode = "all", nowMs = g
       const gapMs = item.timestamp - history[idx - 1].timestamp;
       const gapMin = Math.max(1, Math.round(gapMs / 60000));
       const isWakeStart =
-        (sessionStartSet.has(item.timestamp) || gapMs >= wakeShiftMs) && gapMin >= 240;
+        !item.awake &&
+        (sessionStartSet.has(item.timestamp) || gapMs >= wakeShiftMs) &&
+        gapMin >= 240;
       if (isWakeStart) {
         dotTone = "is-wake";
         pauseTone = "is-wake";
@@ -4734,14 +4916,33 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   };
 
+  const persistVisiblePresenceOnHide = () => {
+    const nowHide = getWorldNowMs();
+    if (
+      appData &&
+      appData.sleepGate &&
+      Array.isArray(appData.smokeHistory) &&
+      appData.smokeHistory.length > 0 &&
+      appData.sleepGate.forLastSmokeTs ===
+        appData.smokeHistory[appData.smokeHistory.length - 1].timestamp
+    ) {
+      if (nowHide > appData.sleepGate.lastVisibleTs) {
+        appData.sleepGate.lastVisibleTs = nowHide;
+      }
+      saveToAllVaults(appData, false);
+    }
+  };
+
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
+      persistVisiblePresenceOnHide();
       document.body.classList.add("is-bg-paused");
       stopRealtimeTicker();
     } else {
       wakeRealtimeDashboard();
     }
   });
+  window.addEventListener("pagehide", persistVisiblePresenceOnHide);
   window.addEventListener("pageshow", wakeRealtimeDashboard);
   window.addEventListener("focus", wakeRealtimeDashboard);
   document.addEventListener("resume", wakeRealtimeDashboard);

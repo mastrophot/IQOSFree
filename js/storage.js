@@ -334,6 +334,7 @@ const URGE_SEC_EXTENSION_TAG = 0x75; // 'u' second-resolution urge block
 const HEATPAQ_SEC_EXTENSION_TAG = 0x68; // 'h' second-resolution HeaTPAQ block
 const FREEZE_SEC_EXTENSION_TAG = 0x66; // 'f' second-resolution step freeze block
 const WAKE_DELAY_SEC_EXTENSION_TAG = 0x77; // 'w' second-resolution morning buffer block
+const AWAKE_GAP_EXTENSION_TAG = 0x61; // 'a' daytime >=4h pause indices (non-sleep)
 
 function writeVarint(out, value) {
   let v = Math.max(0, Math.floor(Number(value) || 0));
@@ -564,6 +565,24 @@ function packStateBinary(state) {
     }
   }
 
+  const awakeIndices = [];
+  for (let i = 0; i < history.length; i++) {
+    if (history[i] && history[i].awake) {
+      awakeIndices.push(i);
+    }
+  }
+  if (awakeIndices.length > 0) {
+    out.push(AWAKE_GAP_EXTENSION_TAG);
+    writeVarint(out, awakeIndices.length);
+    let prevIdx = 0;
+    for (let i = 0; i < awakeIndices.length; i++) {
+      const idx = awakeIndices[i];
+      const delta = i === 0 ? idx : Math.max(0, idx - prevIdx);
+      writeVarint(out, delta);
+      prevIdx = idx;
+    }
+  }
+
   return new Uint8Array(out);
 }
 
@@ -726,6 +745,22 @@ function unpackStateBinary(bytes) {
         }
       } catch {
         wakeDelayHistory.length = 0;
+        break;
+      }
+    } else if (extTag === AWAKE_GAP_EXTENSION_TAG) {
+      try {
+        cursor.offset++;
+        const aCount = readVarint(bytes, cursor);
+        let aIdx = 0;
+        for (let i = 0; i < aCount; i++) {
+          const d = readVarint(bytes, cursor);
+          aIdx = i === 0 ? d : aIdx + d;
+          if (aIdx >= 0 && aIdx < smokeHistory.length) {
+            smokeHistory[aIdx].awake = true;
+          }
+        }
+      } catch {
+        for (const s of smokeHistory) delete s.awake;
         break;
       }
     } else {
