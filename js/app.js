@@ -1028,11 +1028,10 @@ export function getPrepStepMeta(state, now) {
       isGraceShiftNow: false,
       isGraceArmedNextShift: false,
       stepTitle: hasFirstStick
-        ? `Крок 1 · Ручний таймер (${state.settings.smokeIntervalMinutes} хв)`
-        : "Крок 1 · Очікує першого стіка для старту",
-      stepSub: hasFirstStick
-        ? `Ліміт на зміну: до ${state.settings.desiredDailySticks} стіків`
-        : "Натисніть кнопку нижче при першому стіку — запуститься таймер пауз",
+        ? `Крок 1 · Ручний таймер`
+        : "Крок 1 · Очікує першого стіка",
+      stepSub: hasFirstStick ? `Ціль паузи ${state.settings.smokeIntervalMinutes} хв` : "Натисніть при 1-му стіку",
+      prevStepInterval: state.settings.smokeIntervalMinutes,
       readyForQuit: false,
     };
   }
@@ -1105,42 +1104,34 @@ export function getPrepStepMeta(state, now) {
       prepDay: 1,
       totalDays,
       intervalMinutes,
+      prevStepInterval: intervalMinutes,
       dailyLimit,
       shiftInfo,
       isFrozenNow: stepProg.isFrozenNow,
       isGraceShiftNow: false,
       isGraceArmedNextShift: false,
-      stepTitle: `План на ${totalDays} кроків готовий · Чекаємо 1-й стік`,
-      stepSub: `Рівномірно від ${startInterval} хв до ${endInterval} хв із плато при зривах`,
+      stepTitle: `План на ${totalDays} кроків · Чекаємо 1-й стік`,
+      stepSub: `Від ${startInterval} до ${endInterval} хв`,
       readyForQuit: false,
     };
   }
 
+  const prevStepInterval = calcStepSchedule(Math.max(1, currentStepNum - 1)).interval;
   const sessionCount = (shiftInfo.sessions && shiftInfo.sessions.length) || 1;
   const sessLabel = shiftInfo.willNextStickBeWakeUp
     ? `Нова зміна №${sessionCount + 1}`
-    : `Поточна зміна №${sessionCount}`;
+    : `Зміна №${sessionCount}`;
 
   let stepSub = "";
   if (readyForQuit) {
-    stepSub = `Рубіж ${endInterval} хв закріплено · час переходити на 0 стіків`;
-  } else if (stepProg.isFrozenNow) {
-    stepSub = `${sessLabel} — пауза ${intervalMinutes} хв заморожена (при ≥60% росте)`;
-  } else if (stepProg.isGraceShiftNow) {
-    stepSub = `${sessLabel} — пауза ${intervalMinutes} хв · День-шанс`;
-  } else if (stepProg.isGraceArmedNextShift) {
-    stepSub = `${sessLabel} — пауза ${intervalMinutes} хв · розморожено (далі День-шанс)`;
-  } else if (stepProg.isRollbackToday) {
-    stepSub = `${sessLabel} — пауза ${intervalMinutes} хв · м'який відкат −1`;
-  } else if (stepProg.isPlateauToday) {
-    stepSub = `${sessLabel} — пауза ${intervalMinutes} хв · плато (<60% вчасно)`;
+    stepSub = `Рубіж ${endInterval} хв закріплено`;
   } else {
-    stepSub = `${sessLabel} — цільова пауза ${intervalMinutes} хв`;
+    stepSub = `${sessLabel} · ${intervalMinutes} хв`;
   }
 
   let titleSuffix = "";
   if (stepProg.isFrozenNow) {
-    titleSuffix = " · Крок зафіксовано";
+    titleSuffix = " · Утримання";
   } else if (stepProg.isGraceShiftNow) {
     titleSuffix = " · День-шанс";
   } else if (stepProg.isRollbackToday) {
@@ -1170,6 +1161,7 @@ export function getPrepStepMeta(state, now) {
     prepDay: currentStepNum,
     totalDays,
     intervalMinutes,
+    prevStepInterval,
     dailyLimit,
     shiftInfo,
     isPlateauToday: stepProg.isPlateauToday,
@@ -1181,9 +1173,136 @@ export function getPrepStepMeta(state, now) {
     plateauDays: stepProg.plateauDays,
     stepTitle: readyForQuit
       ? `Усі ${totalDays} сходинок (${endInterval} хв) пройдено`
-      : `Крок 1 · Сходинка ${currentStepNum} із ${totalDays}${titleSuffix}`,
+      : `Крок 1 · Сходинка ${currentStepNum}/${totalDays}${titleSuffix}`,
     stepSub,
     readyForQuit,
+  };
+}
+
+export function buildStepProtectionCopy(prepMeta) {
+  const iv = (prepMeta && prepMeta.intervalMinutes) || 60;
+  const prevIv = (prepMeta && prepMeta.prevStepInterval) || iv;
+  const canDrop = prevIv < iv;
+
+  if (prepMeta && prepMeta.isFrozenNow) {
+    return {
+      tone: "is-frozen",
+      text: `Мінімум ${iv}\u00A0хв утримується (≥60% — ріст)`,
+      btnLabel: "Зняти утримання",
+    };
+  }
+  if (prepMeta && (prepMeta.isGraceShiftNow || prepMeta.isGraceArmedNextShift)) {
+    return {
+      tone: "is-grace",
+      text: canDrop
+        ? `День-шанс · при <60% спад до ${prevIv}\u00A0хв`
+        : `День-шанс · закріпіть паузу ${iv}\u00A0хв`,
+      btnLabel: `Утримати ${iv} хв`,
+    };
+  }
+  return {
+    tone: "is-warn",
+    text: canDrop
+      ? `Важка зміна · ризик спаду до ${prevIv}\u00A0хв`
+      : `Важка зміна · тримайте паузу ${iv}\u00A0хв`,
+    btnLabel: `Утримати ${iv} хв`,
+  };
+}
+
+export function computeLiveRingState(state, prepMeta, bio, remainingMs, elapsedMs) {
+  if (state && state.phase === "quit") {
+    return {
+      ringPct: Math.max(0, Math.min(100, (bio && bio.arcPct) || 0)),
+      ringTone: "emerald",
+    };
+  }
+  if (!prepMeta || !prepMeta.hasFirstStick) {
+    return { ringPct: 0, ringTone: "emerald" };
+  }
+  if (remainingMs > 0) {
+    const totalMs = Math.max(1000, prepMeta.intervalMinutes * 60000);
+    const ratio = Math.max(0, Math.min(1, elapsedMs / totalMs));
+    return {
+      ringPct: Math.round(ratio * 1000) / 10,
+      ringTone: "amber",
+    };
+  }
+  return { ringPct: 100, ringTone: "emerald" };
+}
+
+export function computeCurrentShiftAdherence(state, prepMeta) {
+  if (!prepMeta || !prepMeta.hasFirstStick) {
+    return {
+      hasEvaluated: false,
+      pct: null,
+      regularCount: 0,
+      evaluatedCount: 0,
+      passed: true,
+      valueText: "Ціль ≥60%",
+      tone: "val-cyan",
+      subText: "Чекає 1-й стік",
+      fillPct: 0,
+    };
+  }
+
+  const shiftInfo = prepMeta.shiftInfo || {};
+  if (shiftInfo.willNextStickBeWakeUp) {
+    return {
+      hasEvaluated: false,
+      pct: null,
+      regularCount: 0,
+      evaluatedCount: 0,
+      passed: true,
+      valueText: "Ціль ≥60%",
+      tone: "val-cyan",
+      subText: "Нова зміна після сну",
+      fillPct: 0,
+    };
+  }
+
+  const sessions = Array.isArray(shiftInfo.sessions) ? shiftInfo.sessions : [];
+  const curSess = sessions.length > 0 ? sessions[sessions.length - 1] : null;
+  const sticks = curSess && Array.isArray(curSess.sticks) ? curSess.sticks : [];
+  const { wakeShiftMs } = getSleepThresholdsMs(prepMeta.intervalMinutes);
+
+  let ev = 0;
+  let reg = 0;
+  for (let j = 1; j < sticks.length; j++) {
+    if (sticks[j].timestamp - sticks[j - 1].timestamp >= wakeShiftMs && !sticks[j].awake) {
+      continue;
+    }
+    ev++;
+    if (sticks[j].type === "regular") reg++;
+  }
+
+  if (ev === 0) {
+    return {
+      hasEvaluated: false,
+      pct: null,
+      regularCount: 0,
+      evaluatedCount: 0,
+      passed: true,
+      valueText: "Ціль ≥60%",
+      tone: "val-cyan",
+      subText: "1-й стік · норма ≥60%",
+      fillPct: 0,
+    };
+  }
+
+  const ratio = reg / ev;
+  const pct = Math.round(ratio * 100);
+  const passed = ratio >= PLATEAU_ADHERENCE_MIN;
+
+  return {
+    hasEvaluated: true,
+    pct,
+    regularCount: reg,
+    evaluatedCount: ev,
+    passed,
+    valueText: `${pct}%`,
+    tone: passed ? "val-good" : "val-warn",
+    subText: `Вчасно: ${reg} із ${ev} · ≥60%`,
+    fillPct: Math.max(4, Math.min(100, pct)),
   };
 }
 
@@ -1621,7 +1740,7 @@ export function calculateHonestFinances(state, now, shiftInfo) {
       primaryLabel: "Витрачено з сайтом",
       primaryValue: formatMoney(0, currency, false),
       isGood: true,
-      subText: `Без сайта було б: ${formatMoney(0, currency, false)}`,
+      subText: `Без сайта: ${formatMoney(0, currency, false)}`,
       subBase: `Стара норма: ${formatMoney(oldHabit * pricePerStick, currency, false)}/день`,
     };
   }
@@ -1649,7 +1768,7 @@ export function calculateHonestFinances(state, now, shiftInfo) {
     primaryLabel: "Витрачено з сайтом",
     primaryValue: formatMoney(actualSpent, currency, false),
     isGood: netSaved >= -0.005,
-    subText: `Без сайта було б: ${formatMoney(withoutAppSpent, currency, false)}`,
+    subText: `Без сайта: ${formatMoney(withoutAppSpent, currency, false)}`,
     subBase:
       netSaved >= -0.005
         ? `Збережено: ${formatMoney(Math.max(0, netSaved), currency, true)}`
@@ -1874,9 +1993,12 @@ let expandedJournalTs = null;
 let lastRenderedStage = -1;
 let lastRenderedHealth = -1;
 let lastRenderedArcPct = -1;
+let lastRenderedRingTone = "";
 let lastRenderedAura = "";
 let lastRenderedQuotaKey = "";
+let lastRenderedLadderKey = "";
 let expandedDetoxId = null;
+let detoxLongExpandedManual = false;
 let pendingSwReload = false;
 
 const dom = {};
@@ -1892,7 +2014,11 @@ function cacheDom() {
   dom.stepGuideCard = document.querySelector(".step-guide-card");
   dom.stepTitleText = document.getElementById("stepTitleText");
   dom.stepSubText = document.getElementById("stepSubText");
+  dom.stepLadderTrack = document.getElementById("stepLadderTrack");
+  dom.stepProtectionBanner = document.getElementById("stepProtectionBanner");
+  dom.stepProtectionText = document.getElementById("stepProtectionText");
   dom.stepFreezeToggleBtn = document.getElementById("stepFreezeToggleBtn");
+  dom.bottomQuitFooter = document.getElementById("bottomQuitFooter");
   dom.launchQuitCta = document.getElementById("launchQuitCta");
   dom.switchPhaseLinkBtn = document.getElementById("switchPhaseLinkBtn");
 
@@ -1929,6 +2055,8 @@ function cacheDom() {
 
   dom.smokedTodayLabel = document.getElementById("smokedTodayLabel");
   dom.smokedTodayValue = document.getElementById("smokedTodayValue");
+  dom.shiftAdherenceTrack = document.getElementById("shiftAdherenceTrack");
+  dom.shiftAdherenceFill = document.getElementById("shiftAdherenceFill");
   dom.shiftQuotaBar = document.getElementById("shiftQuotaBar");
   dom.smokedTodayPlanned = document.getElementById("smokedTodayPlanned");
 
@@ -1938,6 +2066,9 @@ function cacheDom() {
   dom.financialSavedBase = document.getElementById("financialSavedBase");
 
   dom.detoxOriginBadge = document.getElementById("detoxOriginBadge");
+  dom.detoxLongStagesGroup = document.getElementById("detoxLongStagesGroup");
+  dom.detoxLongStagesToggle = document.getElementById("detoxLongStagesToggle");
+  dom.detoxLongStagesToggleLabel = document.getElementById("detoxLongStagesToggleLabel");
   dom.detoxEls = DETOX_STAGES.map((stage) => {
     const scienceEl = document.getElementById(`detoxScience-${stage.id}`);
     if (scienceEl) scienceEl.textContent = stage.scienceNote;
@@ -2107,69 +2238,104 @@ function toggleDetoxStageForecast(stageId) {
   }
 }
 
-function renderShiftQuotaSegments(isQuit, shiftInfo, effectiveDailyLimit, now) {
-  if (!dom.shiftQuotaBar) return;
+function renderStepLadderSegments(isQuit, prepMeta) {
+  if (!dom.stepLadderTrack) return;
+  const showLadder =
+    !isQuit &&
+    Boolean(appData.settings && appData.settings.autoStepProtocol) &&
+    prepMeta &&
+    prepMeta.totalDays > 1;
+  dom.stepLadderTrack.classList.toggle("hidden", !showLadder);
+  if (!showLadder) return;
 
-  if (isQuit) {
-    const quitOriginDay = appData.quitStartTime || appData.appStartDate;
-    const todayStart = new Date(now);
-    todayStart.setHours(0, 0, 0, 0);
-    const states = [];
+  const total = Math.max(2, prepMeta.totalDays || 14);
+  const current = prepMeta.hasFirstStick ? Math.max(1, Math.min(total, prepMeta.prepDay || 1)) : 0;
+  const isComplete = Boolean(prepMeta.readyForQuit);
+  const key = `${total}:${current}:${isComplete ? 1 : 0}`;
+  if (key === lastRenderedLadderKey) return;
+  lastRenderedLadderKey = key;
 
-    for (let i = 6; i >= 0; i--) {
-      const dayStart = todayStart.getTime() - i * 86400000;
-      const dayEnd = dayStart + 86400000;
-      if (dayEnd <= quitOriginDay) {
-        states.push("is-future");
-      } else {
-        const hadSlip = appData.smokeHistory.some(
-          (s) => s.timestamp >= Math.max(dayStart, quitOriginDay) && s.timestamp < dayEnd
-        );
-        states.push(hadSlip ? "is-over" : "is-free");
-      }
+  dom.stepLadderTrack.setAttribute("aria-valuemax", String(total));
+  dom.stepLadderTrack.setAttribute("aria-valuenow", String(Math.max(1, current)));
+  dom.stepLadderTrack.setAttribute(
+    "aria-label",
+    `Прогрес сходинок ${Math.max(1, current)} із ${total}`
+  );
+
+  const frag = document.createDocumentFragment();
+  for (let s = 1; s <= total; s++) {
+    const seg = document.createElement("span");
+    let cls = "step-ladder-seg";
+    if (isComplete || s < current) {
+      cls += " is-done";
+    } else if (s === current) {
+      cls += " is-current";
     }
+    seg.className = cls;
+    frag.appendChild(seg);
+  }
+  dom.stepLadderTrack.replaceChildren(frag);
+}
 
-    const key = `quit:${states.join(",")}`;
-    if (key === lastRenderedQuotaKey) return;
-    lastRenderedQuotaKey = key;
-
-    const frag = document.createDocumentFragment();
-    for (const cls of states) {
-      const seg = document.createElement("span");
-      seg.className = `quota-seg ${cls}`;
-      frag.appendChild(seg);
-    }
-    dom.shiftQuotaBar.replaceChildren(frag);
+function syncDetoxLongStagesVisibility(cleanMs) {
+  if (!dom.detoxLongStagesGroup || !dom.detoxLongStagesToggle) return;
+  const autoShowAll = appData.phase === "quit" || cleanMs >= 8 * 3600000;
+  if (autoShowAll) {
+    dom.detoxLongStagesGroup.classList.remove("hidden");
+    dom.detoxLongStagesToggle.classList.add("hidden");
     return;
   }
+  dom.detoxLongStagesToggle.classList.remove("hidden");
+  dom.detoxLongStagesGroup.classList.toggle("hidden", !detoxLongExpandedManual);
+  dom.detoxLongStagesToggle.classList.toggle("is-open", detoxLongExpandedManual);
+  dom.detoxLongStagesToggle.setAttribute(
+    "aria-expanded",
+    detoxLongExpandedManual ? "true" : "false"
+  );
+  if (dom.detoxLongStagesToggleLabel) {
+    dom.detoxLongStagesToggleLabel.textContent = detoxLongExpandedManual
+      ? "Сховати етапи повної відмови (72 год – 8 тижнів)"
+      : "Етапи повної відмови (72 год – 8 тижнів)";
+  }
+}
 
-  const limit = Math.max(1, effectiveDailyLimit || 1);
-  const smoked = Math.max(0, shiftInfo.smokedInCurrentShift || 0);
-  const key = `prep:${smoked}:${limit}`;
+function renderShiftQuotaSegments(isQuit, shiftInfo, effectiveDailyLimit, now) {
+  if (dom.shiftAdherenceTrack) {
+    dom.shiftAdherenceTrack.classList.toggle("hidden", isQuit);
+  }
+  if (dom.shiftQuotaBar) {
+    dom.shiftQuotaBar.classList.toggle("hidden", !isQuit);
+  }
+  if (!isQuit || !dom.shiftQuotaBar) return;
+
+  const quitOriginDay = appData.quitStartTime || appData.appStartDate;
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+  const states = [];
+
+  for (let i = 6; i >= 0; i--) {
+    const dayStart = todayStart.getTime() - i * 86400000;
+    const dayEnd = dayStart + 86400000;
+    if (dayEnd <= quitOriginDay) {
+      states.push("is-future");
+    } else {
+      const hadSlip = appData.smokeHistory.some(
+        (s) => s.timestamp >= Math.max(dayStart, quitOriginDay) && s.timestamp < dayEnd
+      );
+      states.push(hadSlip ? "is-over" : "is-free");
+    }
+  }
+
+  const key = `quit:${states.join(",")}`;
   if (key === lastRenderedQuotaKey) return;
   lastRenderedQuotaKey = key;
 
-  const segCount = limit <= 25 ? limit : 20;
   const frag = document.createDocumentFragment();
-
-  if (smoked > limit) {
-    for (let i = 0; i < segCount; i++) {
-      const seg = document.createElement("span");
-      seg.className = "quota-seg is-over";
-      frag.appendChild(seg);
-    }
-  } else {
-    const usedSegs = limit <= 25 ? smoked : Math.round((smoked / limit) * segCount);
-    const freeLeft = limit - smoked;
-    const freeCls = freeLeft <= 2 && limit >= 5 ? "is-low" : "is-free";
-
-    for (let i = 0; i < segCount; i++) {
-      const seg = document.createElement("span");
-      seg.className = `quota-seg ${i < usedSegs ? "is-used" : freeCls}`;
-      frag.appendChild(seg);
-    }
+  for (const cls of states) {
+    const seg = document.createElement("span");
+    seg.className = `quota-seg ${cls}`;
+    frag.appendChild(seg);
   }
-
   dom.shiftQuotaBar.replaceChildren(frag);
 }
 
@@ -2470,14 +2636,19 @@ function tickRealtimeUI() {
     }
   }
 
+  syncDetoxLongStagesVisibility(bio.cleanMs);
+
+  const ringState = computeLiveRingState(appData, prepMeta, bio, remainingMs, elapsedMs);
   if (
     bio.stage !== lastRenderedStage ||
     bio.health !== lastRenderedHealth ||
-    bio.arcPct !== lastRenderedArcPct
+    ringState.ringPct !== lastRenderedArcPct ||
+    ringState.ringTone !== lastRenderedRingTone
   ) {
     lastRenderedStage = bio.stage;
     lastRenderedHealth = bio.health;
-    lastRenderedArcPct = bio.arcPct;
+    lastRenderedArcPct = ringState.ringPct;
+    lastRenderedRingTone = ringState.ringTone;
 
     const targetSrc = `assets/lungs_${bio.stage}.webp`;
     if (dom.treeImage.getAttribute("src") !== targetSrc) {
@@ -2488,7 +2659,8 @@ function tickRealtimeUI() {
     dom.treeImage.className = `tree-lvl-${healthLevel}${bio.stage === 5 ? " tree-stage-5" : ""}`;
 
     if (dom.treeProgressArc) {
-      const dashOffset = ARC_CIRCUMFERENCE * (1 - bio.arcPct / 100);
+      const dashOffset = ARC_CIRCUMFERENCE * (1 - ringState.ringPct / 100);
+      dom.treeProgressArc.classList.toggle("is-amber-ring", ringState.ringTone === "amber");
       dom.treeProgressArc.style.strokeDasharray = `${ARC_CIRCUMFERENCE.toFixed(1)}`;
       dom.treeProgressArc.style.strokeDashoffset = `${dashOffset.toFixed(1)}`;
     }
@@ -2522,15 +2694,17 @@ function renderFullDashboard() {
 
   dom.prepSmokeRow.classList.toggle("hidden", isQuit);
   dom.quitSlipRow.classList.toggle("hidden", !isQuit);
+  if (dom.bottomQuitFooter) dom.bottomQuitFooter.classList.toggle("hidden", isQuit);
   dom.launchQuitCta.classList.toggle("hidden", isQuit);
   dom.switchPhaseLinkBtn.classList.toggle("hidden", !isQuit);
 
+  renderStepLadderSegments(isQuit, prepMeta);
+
   if (isQuit) {
     dom.stepTitleText.textContent = "Крок 2 · Повна відмова (0 стіків)";
-    dom.stepSubText.textContent = "Нормалізація β2-рецепторів мозку · вікно 6–12 тижнів";
+    dom.stepSubText.textContent = "Рецептори · 6–12 тиж";
     dom.stepSubText.classList.remove("hidden");
-    if (dom.stepFreezeToggleBtn) dom.stepFreezeToggleBtn.classList.add("hidden");
-    if (dom.stepGuideCard) dom.stepGuideCard.classList.remove("has-freeze-btn");
+    if (dom.stepProtectionBanner) dom.stepProtectionBanner.classList.add("hidden");
   } else {
     dom.stepTitleText.textContent = prepMeta.stepTitle;
     dom.stepSubText.textContent = prepMeta.stepSub;
@@ -2538,25 +2712,14 @@ function renderFullDashboard() {
     dom.launchQuitCta.textContent = prepMeta.readyForQuit ? "Кинути зовсім →" : "Кинути зовсім";
     dom.launchQuitCta.classList.toggle("is-pulsing", prepMeta.readyForQuit);
 
-    const showFreeze = shouldShowStepFreezeControl(appData, prepMeta);
-    if (dom.stepGuideCard) {
-      dom.stepGuideCard.classList.toggle("has-freeze-btn", showFreeze);
-    }
-    if (dom.stepFreezeToggleBtn) {
-      dom.stepFreezeToggleBtn.classList.toggle("hidden", !showFreeze);
-      if (showFreeze) {
-        const iv = prepMeta.intervalMinutes;
-        dom.stepFreezeToggleBtn.textContent = prepMeta.isFrozenNow
-          ? `Розморозити крок (${iv} хв)`
-          : `Зафіксувати крок (${iv} хв)`;
-        dom.stepFreezeToggleBtn.classList.toggle("is-frozen", Boolean(prepMeta.isFrozenNow));
-        dom.stepFreezeToggleBtn.classList.toggle(
-          "is-grace",
-          Boolean(!prepMeta.isFrozenNow && (prepMeta.isGraceShiftNow || prepMeta.isGraceArmedNextShift))
-        );
-        dom.stepFreezeToggleBtn.title = prepMeta.isFrozenNow
-          ? `Розморозити крок (${iv} хв): сьогодні й наступну зміну (День-шанс) пауза не зменшиться`
-          : `Зафіксувати поточний крок (${iv} хв) від падіння вниз (при ≥60% вчасно сходинка росте далі)`;
+    const showProtection = shouldShowStepFreezeControl(appData, prepMeta);
+    if (dom.stepProtectionBanner && dom.stepFreezeToggleBtn && dom.stepProtectionText) {
+      dom.stepProtectionBanner.classList.toggle("hidden", !showProtection);
+      if (showProtection) {
+        const copyMeta = buildStepProtectionCopy(prepMeta);
+        dom.stepProtectionBanner.classList.toggle("is-frozen", copyMeta.tone === "is-frozen");
+        dom.stepProtectionText.textContent = copyMeta.text;
+        dom.stepFreezeToggleBtn.textContent = copyMeta.btnLabel;
       }
     }
   }
@@ -2564,7 +2727,6 @@ function renderFullDashboard() {
   tickRealtimeUI();
 
   const effectiveDailyLimit = isQuit ? 0 : prepMeta.dailyLimit;
-  const sessionStartTs = shiftInfo.willNextStickBeWakeUp ? now : shiftInfo.currentShiftStartTs;
 
   if (isQuit) {
     const quitOriginDay = appData.quitStartTime || appData.appStartDate;
@@ -2580,23 +2742,29 @@ function renderFullDashboard() {
     const slipsInSession = shiftInfo.smokedInCurrentShift;
     dom.smokedTodayLabel.textContent = "Чистих днів";
     dom.smokedTodayValue.textContent = `${cleanDaysCount} з ${daysSinceQuitMode}`;
+    dom.smokedTodayValue.classList.remove("val-cyan", "val-warn");
     dom.smokedTodayValue.classList.toggle("val-good", slipsInSession === 0);
     dom.smokedTodayValue.classList.toggle("val-bad", slipsInSession > 0);
     dom.smokedTodayPlanned.textContent =
       slipsInSession === 0 ? "За сесію: 0 стіків" : `Осічок за сесію: ${slipsInSession}`;
   } else {
-    const freeReserve = Math.max(0, effectiveDailyLimit - shiftInfo.smokedInCurrentShift);
-    const overBy = Math.max(0, shiftInfo.smokedInCurrentShift - effectiveDailyLimit);
-    dom.smokedTodayLabel.textContent = "Залишок на сесію";
-    dom.smokedTodayValue.textContent =
-      overBy > 0
-        ? `+${overBy} перебір`
-        : `${freeReserve} ${getStickPluralForm(freeReserve)}`;
-    dom.smokedTodayValue.classList.toggle("val-bad", overBy > 0);
-    dom.smokedTodayValue.classList.toggle("val-good", overBy === 0);
-    dom.smokedTodayPlanned.textContent = !prepMeta.hasFirstStick
-      ? `Викурено: 0 із ${effectiveDailyLimit}\u00A0шт`
-      : `Викурено: ${shiftInfo.smokedInCurrentShift} із ${effectiveDailyLimit}\u00A0шт`;
+    const adherence = computeCurrentShiftAdherence(appData, prepMeta);
+    dom.smokedTodayLabel.textContent = "Вчасно за зміну";
+    dom.smokedTodayValue.textContent = adherence.valueText;
+    dom.smokedTodayValue.classList.remove("val-good", "val-warn", "val-bad", "val-cyan");
+    dom.smokedTodayValue.classList.add(adherence.tone);
+    dom.smokedTodayPlanned.textContent = adherence.subText;
+    if (dom.shiftAdherenceFill) {
+      dom.shiftAdherenceFill.style.width = `${adherence.fillPct}%`;
+      dom.shiftAdherenceFill.classList.toggle(
+        "is-pass",
+        adherence.hasEvaluated && adherence.passed
+      );
+      dom.shiftAdherenceFill.classList.toggle(
+        "is-warn",
+        adherence.hasEvaluated && !adherence.passed
+      );
+    }
   }
 
   renderShiftQuotaSegments(isQuit, shiftInfo, effectiveDailyLimit, now);
@@ -2612,20 +2780,20 @@ function renderFullDashboard() {
   const processOrigin = shiftInfo.processStartTs || appData.quitStartTime || now;
   const dNow = new Date(now);
   let periodCutoff = 0;
-  let periodTag = "Весь час:";
+  let periodTag = "Стіків";
 
   if (currentChartPeriod === "day") {
     periodCutoff = 0;
-    periodTag = "Весь час:";
+    periodTag = "Стіків";
   } else if (currentChartPeriod === "week") {
     periodCutoff = new Date(dNow.getFullYear(), dNow.getMonth(), dNow.getDate() - 6).getTime();
-    periodTag = "7 днів:";
+    periodTag = "Стіків (7 дн)";
   } else {
     const cutoff6m = new Date(dNow.getFullYear(), dNow.getMonth() - 5, 1).getTime();
     const isAllWithin6m =
       appData.smokeHistory.length === 0 || appData.smokeHistory[0].timestamp >= cutoff6m;
     periodCutoff = isAllWithin6m ? 0 : cutoff6m;
-    periodTag = isAllWithin6m ? "Весь час:" : "6 міс:";
+    periodTag = isAllWithin6m ? "Стіків" : "Стіків (6 міс)";
   }
 
   let periodSticks = 0;
@@ -3161,12 +3329,12 @@ function handleToggleStepFreeze() {
 
   if (nextAction === "freeze") {
     showStatusToast(
-      `Крок (${prepMeta.intervalMinutes} хв) зафіксовано`,
-      "Захищено від відкатів назад · при ≥60% вчасно сходинка росте далі"
+      `Мінімум ${prepMeta.intervalMinutes} хв утримується`,
+      "Пауза не знизиться при зривах · при ≥60% вчасно росте далі"
     );
   } else {
     showStatusToast(
-      `Крок (${prepMeta.intervalMinutes} хв) розморожено · День-шанс`,
+      `Утримання знято · День-шанс`,
       `Паузу ${prepMeta.intervalMinutes} хв збережено сьогодні й на наступну зміну`
     );
   }
@@ -3178,8 +3346,10 @@ function triggerLeafFall(count, colorVar = "var(--emerald)") {
     const leaf = document.createElement("div");
     leaf.className = "leaf-falling";
     leaf.style.background = colorVar;
-    leaf.style.left = `${105 + (Math.random() * 58 - 29)}px`;
-    leaf.style.top = `${78 + (Math.random() * 36 - 18)}px`;
+    const dx = Math.round(Math.random() * 52 - 26);
+    const dy = Math.round(Math.random() * 30 - 15);
+    leaf.style.left = `calc(50% + ${dx}px)`;
+    leaf.style.top = `calc(36% + ${dy}px)`;
     dom.treeContainer.appendChild(leaf);
     setTimeout(() => leaf.remove(), 1550);
   }
@@ -3643,7 +3813,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v6.6.44";
+const APP_BUILD_VERSION = "v6.6.45";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {
@@ -4893,6 +5063,16 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     });
   });
+
+  if (dom.detoxLongStagesToggle) {
+    dom.detoxLongStagesToggle.addEventListener("click", () => {
+      detoxLongExpandedManual = !detoxLongExpandedManual;
+      const nowToggle = getWorldNowMs();
+      const originToggle = getCleanOriginTime(appData);
+      const cleanMsToggle = originToggle ? Math.max(0, nowToggle - originToggle) : 0;
+      syncDetoxLongStagesVisibility(cleanMsToggle);
+    });
+  }
 
   let lastWakeTs = 0;
   let lastSwCheckTs = 0;

@@ -27,8 +27,8 @@
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
     <link rel="manifest" href="manifest.json?v=5" />
 
-    <link rel="stylesheet" href="style.css?v=56" />
-    <script type="module" src="js/app.js?v=90"></script>
+    <link rel="stylesheet" href="style.css?v=57" />
+    <script type="module" src="js/app.js?v=91"></script>
   </head>
   <body>
     <div class="site-bg" aria-hidden="true"></div>
@@ -74,36 +74,40 @@
             </div>
           </header>
 
-          <!-- Clean Step Guide Banner -->
+          <!-- Compact 1-Line Step Status & Segmented Step Ladder -->
           <div class="step-guide-card">
-            <div class="step-guide-copy">
+            <div class="step-guide-top">
               <span id="stepTitleText" class="step-guide-title">Крок 1 · План розширення пауз</span>
-              <span id="stepSubText" class="step-guide-sub hidden"></span>
+              <div class="step-guide-right">
+                <span id="stepSubText" class="step-guide-sub hidden"></span>
+                <button type="button" id="switchPhaseLinkBtn" class="step-link-btn hidden" title="Повернути режим таймера пауз">
+                  На таймер
+                </button>
+              </div>
             </div>
-            <div class="step-guide-actions">
-              <button
-                type="button"
-                id="stepFreezeToggleBtn"
-                class="step-freeze-btn hidden"
-                title="Зафіксувати поточний крок від відкату вниз"
-              >
-                Зафіксувати крок
-              </button>
-              <button
-                type="button"
-                id="launchQuitCta"
-                class="step-cta-btn"
-                title="Достроково завершити курс пауз і перейти на повну відмову"
-              >
-                Кинути зовсім
-              </button>
-              <button type="button" id="switchPhaseLinkBtn" class="step-link-btn hidden" title="Повернути режим таймера пауз">
-                На таймер
-              </button>
-            </div>
+            <div
+              id="stepLadderTrack"
+              class="step-ladder-track hidden"
+              role="progressbar"
+              aria-valuemin="1"
+              aria-valuemax="21"
+              aria-valuenow="1"
+              aria-label="Прогрес сходинок курсу"
+            ></div>
           </div>
 
-          <!-- Pure OLED Botanical Lungs Stage -->
+          <!-- Self-Explanatory Contextual Pause Hold Banner (Replaces Cryptic Freeze Button) -->
+          <div id="stepProtectionBanner" class="step-protection-banner hidden" role="region" aria-label="Захист поточної паузи">
+            <div class="step-protection-info">
+              <span class="step-protection-dot" aria-hidden="true"></span>
+              <span id="stepProtectionText" class="step-protection-copy">Важка зміна · далі пауза може знизитись</span>
+            </div>
+            <button type="button" id="stepFreezeToggleBtn" class="step-protection-btn">
+              Утримати паузу
+            </button>
+          </div>
+
+          <!-- Pure OLED Botanical Lungs Stage with Live Pause Ring -->
           <div class="hero-stage">
             <div id="treeContainer">
               <svg class="tree-ring-svg" viewBox="0 0 220 220" aria-hidden="true">
@@ -112,6 +116,11 @@
                     <stop offset="0%" stop-color="#34d399" />
                     <stop offset="55%" stop-color="#10b981" />
                     <stop offset="100%" stop-color="#06b6d4" />
+                  </linearGradient>
+                  <linearGradient id="lungArcAmberGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#fcd34d" />
+                    <stop offset="55%" stop-color="#f59e0b" />
+                    <stop offset="100%" stop-color="#ea580c" />
                   </linearGradient>
                 </defs>
                 <circle class="tree-ring-ticks" cx="110" cy="110" r="108"></circle>
@@ -170,10 +179,14 @@
         <!-- 4 Clean KPI Cards -->
         <div class="kpi-grid">
           <div class="kpi-cell">
-            <span id="smokedTodayLabel" class="kpi-label">Залишок на сесію</span>
-            <span id="smokedTodayValue" class="kpi-value val-good">0 стіків</span>
-            <div id="shiftQuotaBar" class="shift-quota-bar" aria-hidden="true"></div>
-            <span id="smokedTodayPlanned" class="kpi-sub">Ліміт від пробудження до сну</span>
+            <span id="smokedTodayLabel" class="kpi-label">Вчасно за зміну</span>
+            <span id="smokedTodayValue" class="kpi-value val-cyan">Ціль ≥60%</span>
+            <div id="shiftAdherenceTrack" class="shift-adherence-track" aria-hidden="true">
+              <div id="shiftAdherenceFill" class="shift-adherence-fill"></div>
+              <span class="shift-adherence-goal" title="Поріг росту сходинки 60%"></span>
+            </div>
+            <div id="shiftQuotaBar" class="shift-quota-bar hidden" aria-hidden="true"></div>
+            <span id="smokedTodayPlanned" class="kpi-sub">Чекає 1-й стік</span>
           </div>
 
           <div class="kpi-cell">
@@ -198,7 +211,7 @@
             <span id="financialBalanceLabel" class="kpi-label">Витрачено з сайтом</span>
             <span id="financialBalanceValue" class="kpi-value val-good">0.00 ₴</span>
             <div class="kpi-sub kpi-sub-stack">
-              <span id="allTimeSavingsSub">Без сайта було б: 0.00 ₴</span>
+              <span id="allTimeSavingsSub">Без сайта: 0.00 ₴</span>
               <span id="financialSavedBase" class="kpi-sub-base">Збережено: +0.00 ₴</span>
             </div>
           </div>
@@ -273,60 +286,75 @@
               </div>
             </div>
 
-            <div id="detoxRow-72h" class="detox-node is-upcoming" role="button" tabindex="0" aria-expanded="false">
-              <span class="detox-dot" aria-hidden="true"></span>
-              <div class="detox-body">
-                <div class="detox-item-top">
-                  <span class="detox-label"><strong>72 год</strong> · Вихід нікотину з тканин, розпал&nbsp;ломки</span>
-                  <span class="detox-pct-group">
-                    <span id="detoxVal-72h" class="detox-pct">0%</span>
-                    <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                  </span>
-                </div>
-                <div class="detox-track"><div id="detoxBar-72h" class="detox-fill"></div></div>
-                <div id="detoxEta-72h" class="detox-eta hidden">
-                  <span id="detoxForecast-72h" class="detox-eta-forecast"></span>
-                  <span id="detoxScience-72h" class="detox-eta-science"></span>
-                </div>
-              </div>
-            </div>
-
-            <div id="detoxRow-10d" class="detox-node is-upcoming" role="button" tabindex="0" aria-expanded="false">
-              <span class="detox-dot" aria-hidden="true"></span>
-              <div class="detox-body">
-                <div class="detox-item-top">
-                  <span class="detox-label"><strong>10 діб</strong> · Очищення крові й сечі від&nbsp;котиніну</span>
-                  <span class="detox-pct-group">
-                    <span id="detoxVal-10d" class="detox-pct">0%</span>
-                    <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                  </span>
-                </div>
-                <div class="detox-track"><div id="detoxBar-10d" class="detox-fill"></div></div>
-                <div id="detoxEta-10d" class="detox-eta hidden">
-                  <span id="detoxForecast-10d" class="detox-eta-forecast"></span>
-                  <span id="detoxScience-10d" class="detox-eta-science"></span>
+            <div id="detoxLongStagesGroup" class="detox-long-group hidden">
+              <div id="detoxRow-72h" class="detox-node is-upcoming" role="button" tabindex="0" aria-expanded="false">
+                <span class="detox-dot" aria-hidden="true"></span>
+                <div class="detox-body">
+                  <div class="detox-item-top">
+                    <span class="detox-label"><strong>72 год</strong> · Вихід нікотину з тканин, розпал&nbsp;ломки</span>
+                    <span class="detox-pct-group">
+                      <span id="detoxVal-72h" class="detox-pct">0%</span>
+                      <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </span>
+                  </div>
+                  <div class="detox-track"><div id="detoxBar-72h" class="detox-fill"></div></div>
+                  <div id="detoxEta-72h" class="detox-eta hidden">
+                    <span id="detoxForecast-72h" class="detox-eta-forecast"></span>
+                    <span id="detoxScience-72h" class="detox-eta-science"></span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div id="detoxRow-56d" class="detox-node is-upcoming" role="button" tabindex="0" aria-expanded="false">
-              <span class="detox-dot" aria-hidden="true"></span>
-              <div class="detox-body">
-                <div class="detox-item-top">
-                  <span class="detox-label"><strong>8 тижнів</strong> · β2-рецептори мозку в нормі&nbsp;некурця</span>
-                  <span class="detox-pct-group">
-                    <span id="detoxVal-56d" class="detox-pct">0%</span>
-                    <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                  </span>
+              <div id="detoxRow-10d" class="detox-node is-upcoming" role="button" tabindex="0" aria-expanded="false">
+                <span class="detox-dot" aria-hidden="true"></span>
+                <div class="detox-body">
+                  <div class="detox-item-top">
+                    <span class="detox-label"><strong>10 діб</strong> · Очищення крові й сечі від&nbsp;котиніну</span>
+                    <span class="detox-pct-group">
+                      <span id="detoxVal-10d" class="detox-pct">0%</span>
+                      <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </span>
+                  </div>
+                  <div class="detox-track"><div id="detoxBar-10d" class="detox-fill"></div></div>
+                  <div id="detoxEta-10d" class="detox-eta hidden">
+                    <span id="detoxForecast-10d" class="detox-eta-forecast"></span>
+                    <span id="detoxScience-10d" class="detox-eta-science"></span>
+                  </div>
                 </div>
-                <div class="detox-track"><div id="detoxBar-56d" class="detox-fill"></div></div>
-                <div id="detoxEta-56d" class="detox-eta hidden">
-                  <span id="detoxForecast-56d" class="detox-eta-forecast"></span>
-                  <span id="detoxScience-56d" class="detox-eta-science"></span>
+              </div>
+
+              <div id="detoxRow-56d" class="detox-node is-upcoming" role="button" tabindex="0" aria-expanded="false">
+                <span class="detox-dot" aria-hidden="true"></span>
+                <div class="detox-body">
+                  <div class="detox-item-top">
+                    <span class="detox-label"><strong>8 тижнів</strong> · β2-рецептори мозку в нормі&nbsp;некурця</span>
+                    <span class="detox-pct-group">
+                      <span id="detoxVal-56d" class="detox-pct">0%</span>
+                      <svg class="detox-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                    </span>
+                  </div>
+                  <div class="detox-track"><div id="detoxBar-56d" class="detox-fill"></div></div>
+                  <div id="detoxEta-56d" class="detox-eta hidden">
+                    <span id="detoxForecast-56d" class="detox-eta-forecast"></span>
+                    <span id="detoxScience-56d" class="detox-eta-science"></span>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
+
+          <button
+            type="button"
+            id="detoxLongStagesToggle"
+            class="detox-collapse-toggle"
+            aria-expanded="false"
+            aria-controls="detoxLongStagesGroup"
+          >
+            <span id="detoxLongStagesToggleLabel">Етапи повної відмови (72 год – 8 тижнів)</span>
+            <svg class="detox-collapse-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
         </div>
 
         <div id="statisticsSection" class="chassis-card">
@@ -357,11 +385,19 @@
               </div>
             </div>
 
-            <div class="stats-summary-strip" aria-live="polite">
-              <span id="statsPeriodTag" class="stats-period-tag">Весь час:</span>
-              <span>Стіків <strong id="totalSmokesAllTime">0</strong></span>
-              <span>Пауза <strong id="avgPausePeriod">—</strong></span>
-              <span>Вчасно <strong id="onScheduleRateVal" class="text-cyan">—</strong></span>
+            <div class="stats-summary-grid" aria-live="polite">
+              <div class="stats-summary-cell">
+                <span id="statsPeriodTag" class="stats-summary-label">Стіків</span>
+                <strong id="totalSmokesAllTime" class="stats-summary-val">0</strong>
+              </div>
+              <div class="stats-summary-cell">
+                <span class="stats-summary-label">Пауза</span>
+                <strong id="avgPausePeriod" class="stats-summary-val text-cyan">—</strong>
+              </div>
+              <div class="stats-summary-cell">
+                <span class="stats-summary-label">Вчасно</span>
+                <strong id="onScheduleRateVal" class="stats-summary-val text-emerald">—</strong>
+              </div>
             </div>
           </div>
 
@@ -401,6 +437,17 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <div id="bottomQuitFooter" class="bottom-quit-footer">
+          <button
+            type="button"
+            id="launchQuitCta"
+            class="step-cta-btn"
+            title="Завершити курс пауз і перейти на повну відмову (0 стіків)"
+          >
+            Кинути зовсім
+          </button>
         </div>
       </section>
     </main>
@@ -560,7 +607,7 @@
           </div>
         </div>
 
-        <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.44 · Перевірка часу UTC…</p>
+        <p id="vaultSyncMeta" class="setting-hint">Версія v6.6.45 · Перевірка часу UTC…</p>
       </div>
     </dialog>
 
@@ -674,7 +721,7 @@
 
         <div class="setting-row">
           <div class="setting-meta">
-            <label for="autoStepProtocolToggle" class="setting-label">Адаптивні сходинки SGR</label>
+            <label for="autoStepProtocolToggle" class="setting-label">Адаптивні сходинки пауз</label>
             <span class="setting-hint">Ріст пауз до 140 хв із плато при Вчасно &lt; 60%</span>
           </div>
           <input type="checkbox" id="autoStepProtocolToggle" class="setting-checkbox" checked />

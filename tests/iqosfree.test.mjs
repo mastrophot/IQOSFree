@@ -33,6 +33,9 @@ import {
   computePeriodPauseAvgMin,
   formatStreakCardValue,
   syncSleepGate,
+  buildStepProtectionCopy,
+  computeLiveRingState,
+  computeCurrentShiftAdherence,
 } from "../js/app.js";
 import {
   scoreStateRichness,
@@ -1254,4 +1257,77 @@ test("Sleep mode never triggers while app screen stays unlocked or with <4h scre
   assert.equal(wakeGate.sleepConfirmed, true);
   const metaRealWake = getPrepStepMeta(state, realWakeTs);
   assert.equal(metaRealWake.shiftInfo.willNextStickBeWakeUp, true, "5h continuous locked screen must trigger sleep/wake");
+});
+
+test("Option A redesign: live pause progress ring, self-explanatory pause hold copy, and shift on-schedule adherence KPI card", () => {
+  const t0 = Date.UTC(2027, 0, 2, 8, 0, 0);
+  // Day 1 passes -> Step 2 (prevStepInterval < intervalMinutes)
+  const day2 = t0 + 86400000;
+  const state = sanitizeAppData({
+    onboarded: true,
+    phase: "prep",
+    smokeHistory: [
+      { timestamp: t0, type: "regular", trigger: "wake" },
+      { timestamp: t0 + 70 * 60000, type: "regular", trigger: "craving" },
+      { timestamp: t0 + 140 * 60000, type: "regular", trigger: "craving" },
+      { timestamp: day2, type: "regular", trigger: "wake" },
+    ],
+    settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
+  });
+
+  // 1st stick of Day 2 shift: 0 evaluated intervals yet -> "Ціль ≥60%"
+  let meta = getPrepStepMeta(state, day2 + 20 * 60000);
+  let adh = computeCurrentShiftAdherence(state, meta);
+  assert.equal(adh.hasEvaluated, false);
+  assert.equal(adh.valueText, "Ціль ≥60%");
+  assert.equal(adh.tone, "val-cyan");
+
+  // Live pause ring halfway through target interval -> amber ~50%
+  const halfMs = (meta.intervalMinutes * 60000) / 2;
+  const ringHalf = computeLiveRingState(state, meta, { arcPct: 10 }, halfMs, halfMs);
+  assert.equal(ringHalf.ringTone, "amber");
+  assert.equal(ringHalf.ringPct, 50);
+
+  // Once countdown finishes (remainingMs <= 0) -> emerald 100%
+  const ringDone = computeLiveRingState(state, meta, { arcPct: 10 }, 0, meta.intervalMinutes * 60000);
+  assert.equal(ringDone.ringTone, "emerald");
+  assert.equal(ringDone.ringPct, 100);
+
+  // Add 3 sticks in Day 2 shift: 2 regular, 1 emergency -> 2/3 = 67% (>=60% -> val-good)
+  state.smokeHistory.push(
+    { timestamp: day2 + 60 * 60000, type: "regular", trigger: "craving" },
+    { timestamp: day2 + 125 * 60000, type: "regular", trigger: "meal" },
+    { timestamp: day2 + 140 * 60000, type: "emergency", trigger: "habit" }
+  );
+  meta = getPrepStepMeta(state, day2 + 145 * 60000);
+  adh = computeCurrentShiftAdherence(state, meta);
+  assert.equal(adh.hasEvaluated, true);
+  assert.equal(adh.pct, 67);
+  assert.equal(adh.passed, true);
+  assert.equal(adh.tone, "val-good");
+  assert.equal(adh.subText, "Вчасно: 2 із 3 · ≥60%");
+
+  // Add 2 more emergency sticks -> 2/5 = 40% (<60% -> val-warn & struggling shift protection banner!)
+  state.smokeHistory.push(
+    { timestamp: day2 + 155 * 60000, type: "emergency", trigger: "habit" },
+    { timestamp: day2 + 170 * 60000, type: "emergency", trigger: "stress" }
+  );
+  meta = getPrepStepMeta(state, day2 + 175 * 60000);
+  adh = computeCurrentShiftAdherence(state, meta);
+  assert.equal(adh.pct, 40);
+  assert.equal(adh.passed, false);
+  assert.equal(adh.tone, "val-warn");
+  assert.equal(shouldShowStepFreezeControl(state, meta), true);
+
+  const warnCopy = buildStepProtectionCopy(meta);
+  assert.equal(warnCopy.tone, "is-warn");
+  assert.match(warnCopy.text, /Важка зміна/);
+  assert.equal(warnCopy.btnLabel, `Утримати ${meta.intervalMinutes} хв`);
+
+  state.stepControlEvents.push({ timestamp: day2 + 176 * 60000, action: "freeze" });
+  const frozenMeta = getPrepStepMeta(state, day2 + 180 * 60000);
+  const frozenCopy = buildStepProtectionCopy(frozenMeta);
+  assert.equal(frozenCopy.tone, "is-frozen");
+  assert.match(frozenCopy.text, /утримується/);
+  assert.equal(frozenCopy.btnLabel, "Зняти утримання");
 });

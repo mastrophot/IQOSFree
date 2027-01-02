@@ -109,6 +109,10 @@
   color: var(--cyan-text) !important;
 }
 
+.text-emerald {
+  color: var(--emerald-text) !important;
+}
+
 .text-amber {
   color: var(--amber-text) !important;
 }
@@ -295,6 +299,10 @@ a:focus-visible {
 }
 
 /* Mobile Opening Viewport: Borderless Full-Bleed OLED Biometric Stage */
+.col-primary {
+  gap: 10px;
+}
+
 .col-primary > .chassis-card {
   position: relative;
   overflow: hidden;
@@ -302,7 +310,7 @@ a:focus-visible {
   border: none;
   border-radius: 0;
   box-shadow: none;
-  padding: 14px 20px 20px;
+  padding: 10px 18px 14px;
 }
 
 /* Reactive Top Crown Glow Inside Primary Card (Fades to #000000 Above Lungs) */
@@ -364,7 +372,7 @@ body[data-aura="sleep"] .crown-aura::before {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 14px;
+  padding-bottom: 10px;
 }
 
 .brand-group {
@@ -382,10 +390,10 @@ body[data-aura="sleep"] .crown-aura::before {
 
 .brand-title {
   font-family: var(--font-display);
-  font-size: clamp(2.45rem, 11vw, 2.95rem);
+  font-size: clamp(2.05rem, 8.8vw, 2.75rem);
   font-weight: 800;
-  line-height: 0.88;
-  letter-spacing: -0.038em;
+  line-height: 0.9;
+  letter-spacing: -0.036em;
   color: var(--text-primary);
 }
 
@@ -396,9 +404,9 @@ body[data-aura="sleep"] .crown-aura::before {
 }
 
 .icon-btn {
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
   background: var(--bg-control);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--rim-specular);
@@ -429,67 +437,136 @@ body[data-aura="sleep"] .crown-aura::before {
   transform: scale(0.95);
 }
 
-/* --- Divider-Separated Step Guide --- */
+/* --- Compact 1-Line Step Bar & Segmented Step Ladder (Option A) --- */
 .step-guide-card {
   position: relative;
   z-index: 1;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 13px 0;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 0;
   border-top: 1px solid var(--border-divider);
   border-bottom: 1px solid var(--border-divider);
 }
 
-.step-guide-copy {
+.step-guide-top {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+}
+
+.step-guide-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 
 .step-guide-title {
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   font-weight: 700;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .step-guide-sub {
   font-size: var(--text-sm);
-  line-height: 1.4;
-  color: var(--text-muted);
+  line-height: 1.35;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
-.step-guide-card.has-freeze-btn {
-  flex-direction: column;
-  align-items: stretch;
+.step-ladder-track {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  height: 4px;
+}
+
+.step-ladder-seg {
+  flex: 1;
+  height: 100%;
+  min-width: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  transition: background-color 0.2s ease;
+}
+
+.step-ladder-seg.is-done {
+  background: var(--emerald);
+}
+
+.step-ladder-seg.is-current {
+  background: var(--cyan-text);
+  box-shadow: 0 0 8px rgba(103, 232, 249, 0.42);
+}
+
+/* Self-Explanatory Contextual Pause Hold Banner */
+.step-protection-banner {
+  position: relative;
+  z-index: 1;
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 13px;
+  background: var(--bg-chassis);
+  border: 1px solid var(--amber-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
 }
 
-.step-guide-actions {
-  display: inline-flex;
+.step-protection-banner.is-frozen {
+  background: rgba(6, 182, 212, 0.09);
+  border-color: var(--cyan-border);
+}
+
+.step-protection-info {
+  display: flex;
   align-items: center;
-  gap: 7px;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
 }
 
-.step-guide-card.has-freeze-btn .step-guide-actions {
-  justify-content: flex-start;
+.step-protection-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+  flex-shrink: 0;
 }
 
-.step-freeze-btn {
-  flex-shrink: 0;
-  padding: 8px 12px;
-  border-radius: 999px;
-  background: var(--bg-control);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
+.step-protection-banner.is-frozen .step-protection-dot {
+  background: var(--cyan-text);
+}
+
+.step-protection-copy {
   font-size: var(--text-sm);
-  font-weight: 600;
+  line-height: 1.32;
+  font-weight: 500;
+  color: var(--amber-text);
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+}
+
+.step-protection-banner.is-frozen .step-protection-copy {
+  color: var(--cyan-text);
+}
+
+.step-protection-btn {
+  flex-shrink: 0;
+  padding: 6px 11px;
+  border-radius: 9px;
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+  color: var(--amber-text);
+  font-size: var(--text-sm);
+  font-weight: 700;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   transition:
     background-color 0.15s ease,
     border-color 0.15s ease,
@@ -497,31 +574,33 @@ body[data-aura="sleep"] .crown-aura::before {
     transform 0.12s ease;
 }
 
-.step-freeze-btn:hover {
-  background: var(--bg-control-hover);
-  color: var(--text-primary);
-  border-color: var(--border-strong);
+.step-protection-btn:hover {
+  filter: brightness(1.1);
 }
 
-.step-freeze-btn.is-frozen {
+.step-protection-btn:active {
+  transform: scale(0.97);
+}
+
+.step-protection-banner.is-frozen .step-protection-btn {
   background: var(--cyan-soft);
   border-color: var(--cyan-border);
   color: var(--cyan-text);
 }
 
-.step-freeze-btn.is-grace {
-  background: var(--amber-soft);
-  border-color: var(--amber-border);
-  color: var(--amber-text);
+.bottom-quit-footer {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 6px;
 }
 
 .step-cta-btn {
   flex-shrink: 0;
-  padding: 8px 13px;
-  border-radius: 999px;
-  background: var(--bg-control);
-  border: 1px solid var(--border-strong);
-  color: var(--text-secondary);
+  padding: 10px 18px;
+  border-radius: 13px;
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
   font-size: var(--text-sm);
   font-weight: 600;
   white-space: nowrap;
@@ -529,12 +608,12 @@ body[data-aura="sleep"] .crown-aura::before {
     background-color 0.15s ease,
     border-color 0.15s ease,
     color 0.15s ease,
-    filter 0.15s ease,
     transform 0.12s ease;
 }
 
 .step-cta-btn:hover {
-  background: var(--bg-control-hover);
+  background: var(--bg-control);
+  border-color: var(--border-strong);
   color: var(--text-primary);
 }
 
@@ -547,7 +626,7 @@ body[data-aura="sleep"] .crown-aura::before {
 
 .step-link-btn {
   flex-shrink: 0;
-  padding: 8px 12px;
+  padding: 5px 10px;
   border-radius: 999px;
   font-size: var(--text-sm);
   font-weight: 600;
@@ -568,13 +647,13 @@ body[data-aura="sleep"] .crown-aura::before {
   flex-direction: column;
   align-items: center;
   background: var(--bg-oled);
-  padding: 22px 0 8px;
+  padding: 8px 0 2px;
   position: relative;
 }
 
 #treeContainer {
-  width: 236px;
-  height: 236px;
+  width: 158px;
+  height: 158px;
   position: relative;
   display: flex;
   align-items: center;
@@ -601,18 +680,22 @@ body[data-aura="sleep"] .crown-aura::before {
 
 .tree-ring-track {
   fill: none;
-  stroke: rgba(255, 255, 255, 0.075);
-  stroke-width: 4;
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-width: 5;
 }
 
 .tree-ring-progress {
   fill: none;
   stroke: url(#lungArcGrad);
-  stroke-width: 4.5;
+  stroke-width: 5.5;
   stroke-linecap: round;
   stroke-dasharray: 640.9;
   stroke-dashoffset: 640.9;
-  transition: stroke-dashoffset 0.5s ease;
+  transition: stroke-dashoffset 0.35s ease;
+}
+
+.tree-ring-progress.is-amber-ring {
+  stroke: url(#lungArcAmberGrad);
 }
 
 .lungs-breathe-wrap {
@@ -732,7 +815,7 @@ body.is-bg-paused .lungs-breathe-wrap {
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 9px;
 }
 
 .meta-pill {
@@ -819,17 +902,17 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 /* Monumental Biometric Timer Readout */
 .timer-readout {
-  margin-top: 16px;
+  margin-top: 8px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 .timer-value {
   font-family: var(--font-display);
-  font-size: clamp(3rem, 11vw, 3.65rem);
+  font-size: clamp(2.55rem, 10vw, 3.35rem);
   line-height: 1.02;
   font-weight: 800;
   letter-spacing: -0.035em;
@@ -860,7 +943,7 @@ body.is-bg-paused .lungs-breathe-wrap {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 18px;
+  margin-top: 12px;
 }
 
 .smoke-single-row {
@@ -870,8 +953,8 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 .btn-smoke-unified {
   width: 100%;
-  padding: 16px 20px;
-  border-radius: 18px;
+  padding: 14px 20px;
+  border-radius: 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -980,11 +1063,11 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 .kpi-cell {
   background: var(--bg-chassis);
-  padding: 16px 16px;
+  padding: 11px 13px;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -1064,6 +1147,43 @@ body.is-bg-paused .lungs-breathe-wrap {
 
 .kpi-trend.is-flat {
   color: var(--text-secondary);
+}
+
+/* Shift On-Schedule Adherence Bar (60% Step Threshold Marker) */
+.shift-adherence-track {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  margin: 2px 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.shift-adherence-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--cyan);
+  transition: width 0.25s ease, background-color 0.2s ease;
+}
+
+.shift-adherence-fill.is-pass {
+  background: linear-gradient(90deg, #059669, #34d399);
+}
+
+.shift-adherence-fill.is-warn {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+}
+
+.shift-adherence-goal {
+  position: absolute;
+  left: 60%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.48);
+  pointer-events: none;
 }
 
 /* Tactile Segmented Shift Quota Bar */
@@ -1338,6 +1458,43 @@ body.is-bg-paused .lungs-breathe-wrap {
   background: linear-gradient(90deg, #10b981, #34d399);
 }
 
+.detox-long-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.detox-collapse-toggle {
+  width: 100%;
+  margin-top: 10px;
+  padding-top: 11px;
+  border-top: 1px solid var(--border-divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: color 0.15s ease;
+}
+
+.detox-collapse-toggle:hover {
+  color: var(--text-primary);
+}
+
+.detox-collapse-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+.detox-collapse-toggle.is-open .detox-collapse-chevron {
+  transform: rotate(180deg);
+  color: var(--cyan-text);
+}
+
 /* --- Clean 2-Row Analytics Header & Rhythm Capsule Heatmap --- */
 .stats-head-stack {
   display: flex;
@@ -1373,24 +1530,44 @@ body.is-bg-paused .lungs-breathe-wrap {
   border-color: var(--border-strong);
 }
 
-.stats-summary-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+.stats-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border-divider);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.02);
+  overflow: hidden;
   font-variant-numeric: tabular-nums;
 }
 
-.stats-period-tag {
-  color: var(--text-secondary);
-  font-weight: 600;
+.stats-summary-cell {
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
 }
 
-.stats-summary-strip strong {
+.stats-summary-cell + .stats-summary-cell {
+  border-left: 1px solid var(--border-divider);
+}
+
+.stats-summary-label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.stats-summary-val {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 800;
+  line-height: 1.15;
   color: var(--text-primary);
-  font-weight: 700;
+  white-space: nowrap;
 }
 
 .segmented-controls {
@@ -2803,19 +2980,20 @@ dialog::backdrop {
 
 .trigger-modal-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 10px;
   margin-top: 2px;
 }
 
 .btn-trigger-undo {
-  padding: 13px 12px;
+  padding: 12px 13px;
   border-radius: var(--radius-control);
   background: var(--crimson-soft);
   border: 1px solid var(--crimson-border);
   color: var(--crimson-text);
   font-size: var(--text-sm);
   font-weight: 700;
+  white-space: nowrap;
   text-align: center;
   transition: filter 0.15s ease, transform 0.12s ease;
 }
@@ -2935,7 +3113,7 @@ dialog::backdrop {
   .col-primary > .chassis-card {
     border: 1px solid var(--border-subtle);
     border-radius: 24px;
-    padding: 24px;
+    padding: 22px 24px;
     box-shadow:
       var(--rim-specular),
       0 22px 48px -16px rgba(0, 0, 0, 0.92);
@@ -2952,20 +3130,26 @@ dialog::backdrop {
   }
 
   .kpi-cell {
-    padding: 18px 20px;
+    padding: 16px 20px;
+    gap: 6px;
   }
 
   .brand-title {
-    font-size: 2.95rem;
+    font-size: 2.85rem;
+  }
+
+  .icon-btn {
+    width: 42px;
+    height: 42px;
   }
 
   #treeContainer {
-    width: 252px;
-    height: 252px;
+    width: 244px;
+    height: 244px;
   }
 
   .timer-value {
-    font-size: 3.55rem;
+    font-size: 3.5rem;
   }
 
   .kpi-value {
