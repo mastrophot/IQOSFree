@@ -27,8 +27,8 @@
     <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
     <link rel="manifest" href="manifest.json?v=5" />
 
-    <link rel="stylesheet" href="style.css?v=60" />
-    <script type="module" src="js/app.js?v=93"></script>
+    <link rel="stylesheet" href="style.css?v=61" />
+    <script type="module" src="js/app.js?v=94"></script>
   </head>
   <body>
     <div class="hw-frame">
@@ -252,7 +252,98 @@
           </div>
         </section>
 
-        <!-- TAB 2: ТІЛО (Physiological Clearance & Dependence Index) -->
+        <!-- TAB 2: РИТМ (Analytics, Relocated Financial Ledger & Journal Entry) -->
+        <section
+          id="tabPanelRhythm"
+          class="hw-tab-panel"
+          data-tab-panel="rhythm"
+          aria-label="Ритм: графіки, фінансовий підсумок та журнал стіків"
+        >
+          <div id="statisticsSection" class="rhythm-panel-inner">
+            <!-- 3-Column Machined Summary Strip -->
+            <div class="stats-summary-grid" aria-live="polite">
+              <div class="stats-summary-cell">
+                <span id="statsPeriodTag" class="stats-summary-label">Стіків</span>
+                <strong id="totalSmokesAllTime" class="stats-summary-val">0</strong>
+              </div>
+              <div class="stats-summary-cell">
+                <span class="stats-summary-label">Пауза</span>
+                <strong id="avgPausePeriod" class="stats-summary-val">—</strong>
+              </div>
+              <div class="stats-summary-cell">
+                <span class="stats-summary-label">Вчасно</span>
+                <strong id="onScheduleRateVal" class="stats-summary-val">—</strong>
+              </div>
+            </div>
+
+            <!-- Calm Neutral Relocated Financial Readout Bar -->
+            <div class="finance-ledger-strip" aria-label="Фінансовий підсумок">
+              <span class="finance-ledger-item">
+                <span id="financialBalanceLabel">Витрачено з сайтом</span>:
+                <strong id="financialBalanceValue">0.00 ₴</strong>
+              </span>
+              <span class="finance-ledger-sep" aria-hidden="true">·</span>
+              <span id="allTimeSavingsSub" class="finance-ledger-item">Без сайта: 0.00 ₴</span>
+              <span class="finance-ledger-sep" aria-hidden="true">·</span>
+              <span id="financialSavedBase" class="finance-ledger-saved">Збережено: +0.00 ₴</span>
+            </div>
+
+            <div class="panel-body-stack">
+              <!-- Hardware Segmented Switches -->
+              <div class="segmented-controls">
+                <div class="seg-group" id="statsModeToggle" role="group" aria-label="Режим графіка">
+                  <button type="button" data-mode="sticks" class="seg-btn mode-btn active">Стіки</button>
+                  <button type="button" data-mode="intervals" class="seg-btn mode-btn">Паузи</button>
+                  <button type="button" data-mode="money" class="seg-btn mode-btn">Гроші</button>
+                </div>
+
+                <div class="seg-group" role="group" aria-label="Період графіка">
+                  <button type="button" data-period="day" class="seg-btn stats-tab active">Доба</button>
+                  <button type="button" data-period="week" class="seg-btn stats-tab">Тиж</button>
+                  <button type="button" data-period="all" class="seg-btn stats-tab">6 міс</button>
+                </div>
+              </div>
+
+              <!-- Step-Oscilloscope Chart + 24-Hour Heatmap Module -->
+              <div class="hw-module chart-module">
+                <div class="insights-block-head">
+                  <span id="insightsTitle" class="insights-subhead">Осцилограма ритму</span>
+                  <span class="insights-peak-wrap">
+                    <span id="peakPrefix" class="insights-meta">Пік</span>
+                    <strong id="peakHourValue" class="insights-peak-val">Збираємо дані</strong>
+                  </span>
+                </div>
+
+                <div class="chart-container">
+                  <canvas id="smokeChart" aria-label="Графік стіків, середніх пауз та фінансів"></canvas>
+                </div>
+
+                <div id="activityHeatmap" class="heatmap-strip"></div>
+              </div>
+
+              <!-- Motives Horizontal Bars Module -->
+              <div id="insightsSection" class="hw-module motives-module">
+                <div class="insights-block-head">
+                  <span id="topTriggerLabel" class="insights-subhead">Причини за весь час</span>
+                  <span id="topTriggerMeta" class="insights-meta"></span>
+                </div>
+                <div id="topTriggerValue" class="trigger-stat-list">
+                  <span class="trigger-stat-empty">З'явиться після записів</span>
+                </div>
+              </div>
+
+              <!-- Tactile Hardware Journal Button -->
+              <button type="button" id="openHistoryLogBtn" class="hw-journal-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
+                  <path d="M4 6h16M4 12h16M4 18h10"></path>
+                </svg>
+                <span id="openHistoryLogBtnLabel">Відкрити журнал стіків</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: ТІЛО (Physiological Clearance & Dependence Index) -->
         <section
           id="tabPanelBody"
           class="hw-tab-panel"
@@ -409,97 +500,6 @@
             </div>
           </div>
         </section>
-
-        <!-- TAB 3: РИТМ (Analytics, Relocated Financial Ledger & Journal Entry) -->
-        <section
-          id="tabPanelRhythm"
-          class="hw-tab-panel"
-          data-tab-panel="rhythm"
-          aria-label="Ритм: графіки, фінансовий підсумок та журнал стіків"
-        >
-          <div id="statisticsSection" class="rhythm-panel-inner">
-            <!-- 3-Column Machined Summary Strip -->
-            <div class="stats-summary-grid" aria-live="polite">
-              <div class="stats-summary-cell">
-                <span id="statsPeriodTag" class="stats-summary-label">Стіків</span>
-                <strong id="totalSmokesAllTime" class="stats-summary-val">0</strong>
-              </div>
-              <div class="stats-summary-cell">
-                <span class="stats-summary-label">Пауза</span>
-                <strong id="avgPausePeriod" class="stats-summary-val">—</strong>
-              </div>
-              <div class="stats-summary-cell">
-                <span class="stats-summary-label">Вчасно</span>
-                <strong id="onScheduleRateVal" class="stats-summary-val">—</strong>
-              </div>
-            </div>
-
-            <!-- Calm Neutral Relocated Financial Readout Bar -->
-            <div class="finance-ledger-strip" aria-label="Фінансовий підсумок">
-              <span class="finance-ledger-item">
-                <span id="financialBalanceLabel">Витрачено з сайтом</span>:
-                <strong id="financialBalanceValue">0.00 ₴</strong>
-              </span>
-              <span class="finance-ledger-sep" aria-hidden="true">·</span>
-              <span id="allTimeSavingsSub" class="finance-ledger-item">Без сайта: 0.00 ₴</span>
-              <span class="finance-ledger-sep" aria-hidden="true">·</span>
-              <span id="financialSavedBase" class="finance-ledger-saved">Збережено: +0.00 ₴</span>
-            </div>
-
-            <div class="panel-body-stack">
-              <!-- Hardware Segmented Switches -->
-              <div class="segmented-controls">
-                <div class="seg-group" id="statsModeToggle" role="group" aria-label="Режим графіка">
-                  <button type="button" data-mode="sticks" class="seg-btn mode-btn active">Стіки</button>
-                  <button type="button" data-mode="intervals" class="seg-btn mode-btn">Паузи</button>
-                  <button type="button" data-mode="money" class="seg-btn mode-btn">Гроші</button>
-                </div>
-
-                <div class="seg-group" role="group" aria-label="Період графіка">
-                  <button type="button" data-period="day" class="seg-btn stats-tab active">Доба</button>
-                  <button type="button" data-period="week" class="seg-btn stats-tab">Тиж</button>
-                  <button type="button" data-period="all" class="seg-btn stats-tab">6 міс</button>
-                </div>
-              </div>
-
-              <!-- Step-Oscilloscope Chart + 24-Hour Heatmap Module -->
-              <div class="hw-module chart-module">
-                <div class="insights-block-head">
-                  <span id="insightsTitle" class="insights-subhead">Осцилограма ритму</span>
-                  <span class="insights-peak-wrap">
-                    <span id="peakPrefix" class="insights-meta">Пік</span>
-                    <strong id="peakHourValue" class="insights-peak-val">Збираємо дані</strong>
-                  </span>
-                </div>
-
-                <div class="chart-container">
-                  <canvas id="smokeChart" aria-label="Графік стіків, середніх пауз та фінансів"></canvas>
-                </div>
-
-                <div id="activityHeatmap" class="heatmap-strip"></div>
-              </div>
-
-              <!-- Motives Horizontal Bars Module -->
-              <div id="insightsSection" class="hw-module motives-module">
-                <div class="insights-block-head">
-                  <span id="topTriggerLabel" class="insights-subhead">Причини за весь час</span>
-                  <span id="topTriggerMeta" class="insights-meta"></span>
-                </div>
-                <div id="topTriggerValue" class="trigger-stat-list">
-                  <span class="trigger-stat-empty">З'явиться після записів</span>
-                </div>
-              </div>
-
-              <!-- Tactile Hardware Journal Button -->
-              <button type="button" id="openHistoryLogBtn" class="hw-journal-btn">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
-                  <path d="M4 6h16M4 12h16M4 18h10"></path>
-                </svg>
-                <span id="openHistoryLogBtnLabel">Відкрити журнал стіків</span>
-              </button>
-            </div>
-          </div>
-        </section>
       </main>
 
       <!-- Fixed Bottom 3-Tab Hardware Selector (Mobile) -->
@@ -520,23 +520,23 @@
         <button
           type="button"
           class="hw-tab-btn"
-          data-tab-target="body"
-        >
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true">
-            <path d="M12 21s-7-4.35-9-9.5C1.5 7.5 4.5 4 8.5 4c2 0 3.5 1.2 3.5 1.2S13.5 4 15.5 4c4 0 7 3.5 5.5 7.5-2 5.15-9 9.5-9 9.5z"></path>
-          </svg>
-          <span>Тіло</span>
-        </button>
-
-        <button
-          type="button"
-          class="hw-tab-btn"
           data-tab-target="rhythm"
         >
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true">
             <path d="M3 12h3l2.5-6 4 12 3-8 2 2h3.5"></path>
           </svg>
           <span>Ритм</span>
+        </button>
+
+        <button
+          type="button"
+          class="hw-tab-btn"
+          data-tab-target="body"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true">
+            <path d="M12 21s-7-4.35-9-9.5C1.5 7.5 4.5 4 8.5 4c2 0 3.5 1.2 3.5 1.2S13.5 4 15.5 4c4 0 7 3.5 5.5 7.5-2 5.15-9 9.5-9 9.5z"></path>
+          </svg>
+          <span>Тіло</span>
         </button>
       </nav>
     </div>
@@ -699,7 +699,7 @@
           </div>
         </div>
 
-        <p id="vaultSyncMeta" class="setting-hint">Версія v7.0.0 · Перевірка часу UTC…</p>
+        <p id="vaultSyncMeta" class="setting-hint">Версія v7.0.1 · Перевірка часу UTC…</p>
       </div>
     </dialog>
 

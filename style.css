@@ -1354,7 +1354,7 @@ body[data-aura="freedom"] .brand-mark {
   padding: 9px 14px;
   background: var(--bg-recessed);
   border-bottom: 1px solid var(--border-bezel);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
@@ -1456,7 +1456,11 @@ body[data-aura="freedom"] .brand-mark {
 .heatmap-cell {
   flex: 1;
   height: 100%;
-  border-radius: 1.5px;
+  border-radius: 2px;
+}
+
+.heatmap-cell.is-empty-slot {
+  border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .motives-module {
@@ -3012,7 +3016,7 @@ dialog::backdrop {
   .app-shell {
     padding-bottom: 0;
     display: grid;
-    grid-template-columns: minmax(360px, 1.08fr) minmax(320px, 0.94fr) minmax(380px, 1.14fr);
+    grid-template-columns: minmax(360px, 1.08fr) minmax(380px, 1.14fr) minmax(320px, 0.94fr);
     align-items: stretch;
   }
 

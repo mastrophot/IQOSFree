@@ -2970,6 +2970,67 @@ function renderFullDashboard() {
   renderInsightsAndTriggers(now, shiftInfo, chartSeries);
 }
 
+export const HEATMAP_PALETTE = [
+  "#1e6b4b", // 0: 0 стіків у активному вікні — глибокий смарагд
+  "#2fb878", // 1: мінімум — чистий смарагдовий (спокійна зона)
+  "#5ec962", // 2: дуже низька — свіжий зелений
+  "#98d448", // 3: низька — лаймовий
+  "#d4d938", // 4: нижче середньої — жовто-лаймовий
+  "#f2be24", // 5: помірна — теплий жовто-бурштиновий
+  "#f7901e", // 6: підвищена — бурштиново-помаранчевий
+  "#f45d22", // 7: висока — червоно-помаранчевий
+  "#eb342e", // 8: проблемна зона — сигнальний червоний
+  "#ff1f3d", // 9: пік зривів — яскравий кримсон
+];
+
+export function computeHeatmapSlotLevels(
+  regularCounts = [],
+  emergencyCounts = [],
+  activeSlotFlags = []
+) {
+  const len = regularCounts.length;
+  if (len === 0) return [];
+
+  const regs = Array.from({ length: len }, (_, i) => Math.max(0, Number(regularCounts[i]) || 0));
+  const emgs = Array.from({ length: len }, (_, i) => Math.max(0, Number(emergencyCounts[i]) || 0));
+  const totals = regs.map((r, i) => r + emgs[i]);
+  const actives = Array.from({ length: len }, (_, i) =>
+    activeSlotFlags.length === len ? Boolean(activeSlotFlags[i]) : true
+  );
+
+  const hasAnyData = totals.some((t, i) => actives[i] && t > 0);
+  if (!hasAnyData) {
+    return totals.map((_, i) => (actives[i] ? -1 : -2));
+  }
+
+  // Early slips weigh ~3.85x on-schedule sticks so problem hours/days stand out visually
+  const scores = regs.map((r, i) => r * 0.35 + emgs[i] * 1.35);
+  const activePositiveScores = scores.filter((_, i) => actives[i] && totals[i] > 0);
+  const hasZeroActive = totals.some((t, i) => actives[i] && t === 0);
+  const minScore = hasZeroActive ? 0 : Math.min(...activePositiveScores);
+  const maxScore = Math.max(...activePositiveScores);
+  const maxEmergency = Math.max(...emgs.filter((_, i) => actives[i]), 0);
+  const maxTotal = Math.max(...totals.filter((_, i) => actives[i]), 0);
+
+  let ceilingLevel = 9;
+  if (maxEmergency === 0) {
+    ceilingLevel = 5;
+  } else if (maxTotal <= 2) {
+    ceilingLevel = 7;
+  }
+
+  return totals.map((tot, i) => {
+    if (!actives[i]) return -2;
+    if (tot === 0) return 0;
+    if (maxScore <= minScore + 1e-9) {
+      if (emgs[i] === 0) return 2;
+      return emgs[i] / tot >= 0.4 ? 7 : 4;
+    }
+    const norm = Math.max(0, Math.min(1, (scores[i] - minScore) / (maxScore - minScore)));
+    return Math.min(ceilingLevel, Math.max(1, Math.round(1 + norm * (ceilingLevel - 1))));
+  });
+}
+
 function renderInsightsAndTriggers(now, shiftInfo, chartSeries = null) {
   let buckets = [];
   let axisLabels = [];
@@ -3090,10 +3151,14 @@ function renderInsightsAndTriggers(now, shiftInfo, chartSeries = null) {
     dom.topTriggerValue.replaceChildren(emptySpan);
   }
 
+  let regBuckets = [];
+  let emgBuckets = [];
   if (chartSeries && Array.isArray(chartSeries.regularCounts)) {
-    buckets = chartSeries.regularCounts.map(
-      (r, idx) => r + (chartSeries.emergencyCounts[idx] || 0)
+    regBuckets = chartSeries.regularCounts.map((r) => Math.max(0, Number(r) || 0));
+    emgBuckets = regBuckets.map((_, idx) =>
+      Math.max(0, Number(chartSeries.emergencyCounts && chartSeries.emergencyCounts[idx]) || 0)
     );
+    buckets = regBuckets.map((r, idx) => r + emgBuckets[idx]);
     axisLabels = chartSeries.labels || [];
     fullAxisLabels = chartSeries.fullLabels || axisLabels;
     activeSlotFlags =
@@ -3101,12 +3166,16 @@ function renderInsightsAndTriggers(now, shiftInfo, chartSeries = null) {
         ? chartSeries.activeSlotFlags
         : buckets.map(() => true);
   } else {
-    buckets = new Array(24).fill(0);
+    regBuckets = new Array(24).fill(0);
+    emgBuckets = new Array(24).fill(0);
     axisLabels = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"));
     fullAxisLabels = axisLabels;
     for (const ev of events) {
-      buckets[new Date(ev.timestamp).getHours()]++;
+      const h = new Date(ev.timestamp).getHours();
+      if (ev.type === "emergency") emgBuckets[h]++;
+      else regBuckets[h]++;
     }
+    buckets = regBuckets.map((r, idx) => r + emgBuckets[idx]);
     activeSlotFlags = buckets.map(() => events.length > 0);
   }
 
@@ -3155,40 +3224,28 @@ function renderInsightsAndTriggers(now, shiftInfo, chartSeries = null) {
       totalCount > 0 ? `Відкрити журнал стіків (${totalCount})` : "Відкрити журнал стіків";
   }
 
-  const HEATMAP_PALETTE = [
-    "rgba(94, 184, 138, 0.34)",  // 0: 0 стіків у активному вікні — спокійний смарагд
-    "rgba(181, 186, 194, 0.22)", // 1: мінімум — приглушений метал
-    "rgba(181, 186, 194, 0.32)", // 2: дуже низька
-    "rgba(181, 186, 194, 0.44)", // 3: низька
-    "rgba(255, 93, 46, 0.32)",   // 4: помірна — теплий фосфор
-    "rgba(255, 93, 46, 0.46)",   // 5: середня
-    "rgba(255, 93, 46, 0.6)",    // 6: підвищена
-    "rgba(255, 93, 46, 0.74)",   // 7: висока
-    "rgba(255, 93, 46, 0.88)",   // 8: дуже висока
-    "#ff5d2e",                   // 9: пік — повний фосфор
-  ];
-
-  const hasAnyBucketData = buckets.some((v) => v > 0);
-  const maxBucket = Math.max(...buckets, 1);
+  const slotLevels = computeHeatmapSlotLevels(regBuckets, emgBuckets, activeSlotFlags);
   const frag = document.createDocumentFragment();
   for (let i = 0; i < buckets.length; i++) {
     const val = buckets[i];
-    const isSlotActive = Boolean(activeSlotFlags[i]);
+    const level = slotLevels[i];
+    const slotLabel = fullAxisLabels[i] || axisLabels[i] || i;
     const cell = document.createElement("div");
     cell.className = "heatmap-cell";
-    if (!isSlotActive) {
+    if (level === -2) {
+      cell.classList.add("is-empty-slot");
       cell.style.backgroundColor = "#0d0e10";
-      cell.title = `${fullAxisLabels[i] || axisLabels[i] || i}: даних ще не було`;
-    } else if (!hasAnyBucketData) {
+      cell.title = `${slotLabel}: даних ще не було`;
+    } else if (level === -1) {
+      cell.classList.add("is-empty-slot");
       cell.style.backgroundColor = "#0d0e10";
-      cell.title = `${fullAxisLabels[i] || axisLabels[i] || i}: 0 шт`;
-    } else if (val === 0) {
+      cell.title = `${slotLabel}: 0 шт`;
+    } else if (level === 0) {
       cell.style.backgroundColor = HEATMAP_PALETTE[0];
-      cell.title = `${fullAxisLabels[i] || axisLabels[i] || i}: 0 шт`;
+      cell.title = `${slotLabel}: 0 шт`;
     } else {
-      const level = Math.min(9, Math.max(1, Math.round(1 + (val / maxBucket) * 8)));
       cell.style.backgroundColor = HEATMAP_PALETTE[level];
-      cell.title = `${fullAxisLabels[i] || axisLabels[i] || i}: ${val} шт`;
+      cell.title = `${slotLabel}: ${val} шт (вчасно ${regBuckets[i]} · достроково ${emgBuckets[i]})`;
     }
     frag.appendChild(cell);
   }
@@ -3936,7 +3993,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v7.0.0";
+const APP_BUILD_VERSION = "v7.0.1";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {

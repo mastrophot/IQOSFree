@@ -37,6 +37,8 @@ import {
   computeLiveRingState,
   computeCurrentShiftAdherence,
   buildChronographScaleSpec,
+  HEATMAP_PALETTE,
+  computeHeatmapSlotLevels,
 } from "../js/app.js";
 import {
   scoreStateRichness,
@@ -1422,4 +1424,29 @@ test("v7.0 Stealth Anodized Chronograph: linear chronograph scale ticks, plain-U
     const txt = fs.readFileSync(path.join(ROOT, rel), "utf8");
     assert.ok(!txt.includes("lungs_"), `${rel} must not reference retired lungs_*.webp assets`);
   }
+});
+
+test("v7.0.1 Multi-color problem-zone heatmap spectrum and Today -> Rhythm -> Body tab priority", () => {
+  assert.equal(HEATMAP_PALETTE.length, 10);
+  // Multi-week 24h style distribution where every slot has >= 11 sticks:
+  // Slot 0: calm morning (8 on-time, 6 early = 14)
+  // Slot 1: disciplined high-volume evening (19 on-time, 6 early = 25)
+  // Slot 2: moderate midday (10 on-time, 13 early = 23)
+  // Slot 3: severe night breakdown zone (7 on-time, 22 early = 29)
+  const levels = computeHeatmapSlotLevels([8, 19, 10, 7], [6, 6, 13, 22], [true, true, true, true]);
+  assert.equal(levels[0], 1, "Calmest low-slip hour must map to emerald green level 1");
+  assert.ok(levels[1] <= 4, `Mostly on-time hour (19 ok / 6 early) must stay green/lime, got ${levels[1]}`);
+  assert.ok(levels[2] >= 5 && levels[2] <= 7, `Moderate slip hour must map to amber/orange, got ${levels[2]}`);
+  assert.equal(levels[3], 9, "Peak slip problem zone must map to vivid crimson level 9");
+
+  // 100% disciplined history with 0 early slips never false-alarms into red/crimson (>5)
+  const cleanLevels = computeHeatmapSlotLevels([2, 6, 12], [0, 0, 0], [true, true, true]);
+  assert.ok(Math.max(...cleanLevels) <= 5, "Zero-slip history must stay within green-to-amber range");
+
+  // Verify tab & panel order in index.html is strictly Сьогодні -> Ритм -> Тіло
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const panelMatches = [...html.matchAll(/data-tab-panel="([a-z]+)"/g)].map((m) => m[1]);
+  const tabBtnMatches = [...html.matchAll(/data-tab-target="([a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(panelMatches, ["today", "rhythm", "body"]);
+  assert.deepEqual(tabBtnMatches, ["today", "rhythm", "body"]);
 });
