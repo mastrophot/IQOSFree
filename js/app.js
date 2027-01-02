@@ -963,6 +963,7 @@ function replaySessionsWithStepControls(
   return {
     completedSessions: completedCount,
     advancedSteps,
+    consecutiveFails,
     plateauDays,
     isPlateauToday,
     isRollbackToday,
@@ -1024,6 +1025,7 @@ export function getPrepStepMeta(state, now) {
       intervalMinutes: state.settings.smokeIntervalMinutes,
       dailyLimit: state.settings.desiredDailySticks,
       shiftInfo,
+      consecutiveFails: 0,
       isFrozenNow: false,
       isGraceShiftNow: false,
       isGraceArmedNextShift: false,
@@ -1107,6 +1109,7 @@ export function getPrepStepMeta(state, now) {
       prevStepInterval: intervalMinutes,
       dailyLimit,
       shiftInfo,
+      consecutiveFails: 0,
       isFrozenNow: stepProg.isFrozenNow,
       isGraceShiftNow: false,
       isGraceArmedNextShift: false,
@@ -1164,6 +1167,7 @@ export function getPrepStepMeta(state, now) {
     prevStepInterval,
     dailyLimit,
     shiftInfo,
+    consecutiveFails: stepProg.consecutiveFails || 0,
     isPlateauToday: stepProg.isPlateauToday,
     isRollbackToday: stepProg.isRollbackToday,
     isStrugglingCurrentShift,
@@ -1179,10 +1183,10 @@ export function getPrepStepMeta(state, now) {
   };
 }
 
-export function buildStepProtectionCopy(prepMeta) {
+export function buildStepProtectionCopy(prepMeta, adherence = null) {
   const iv = (prepMeta && prepMeta.intervalMinutes) || 60;
   const prevIv = (prepMeta && prepMeta.prevStepInterval) || iv;
-  const canDrop = prevIv < iv;
+  const isFailingNow = Boolean(adherence && adherence.hasEvaluated && !adherence.passed);
 
   if (prepMeta && prepMeta.isFrozenNow) {
     return {
@@ -1194,17 +1198,17 @@ export function buildStepProtectionCopy(prepMeta) {
   if (prepMeta && (prepMeta.isGraceShiftNow || prepMeta.isGraceArmedNextShift)) {
     return {
       tone: "is-grace",
-      text: canDrop
-        ? `День-шанс · при <60% спад до ${prevIv}\u00A0хв`
-        : `День-шанс · закріпіть паузу ${iv}\u00A0хв`,
+      text: isFailingNow
+        ? `День-шанс <60% · далі спад до ${prevIv}\u00A0хв`
+        : `День-шанс · при <60% спад до ${prevIv}\u00A0хв`,
       btnLabel: `Утримати ${iv} хв`,
     };
   }
   return {
     tone: "is-warn",
-    text: canDrop
-      ? `Важка зміна · ризик спаду до ${prevIv}\u00A0хв`
-      : `Важка зміна · тримайте паузу ${iv}\u00A0хв`,
+    text: isFailingNow
+      ? `3-тя зміна <60% · далі спад до ${prevIv}\u00A0хв`
+      : `2 зміни <60% позаду · при зриві спад до ${prevIv}\u00A0хв`,
     btnLabel: `Утримати ${iv} хв`,
   };
 }
@@ -1263,14 +1267,11 @@ export function computeCurrentShiftAdherence(state, prepMeta) {
   const sessions = Array.isArray(shiftInfo.sessions) ? shiftInfo.sessions : [];
   const curSess = sessions.length > 0 ? sessions[sessions.length - 1] : null;
   const sticks = curSess && Array.isArray(curSess.sticks) ? curSess.sticks : [];
-  const { wakeShiftMs } = getSleepThresholdsMs(prepMeta.intervalMinutes);
+  const startJ = sessions.length <= 1 ? 1 : 0;
 
   let ev = 0;
   let reg = 0;
-  for (let j = 1; j < sticks.length; j++) {
-    if (sticks[j].timestamp - sticks[j - 1].timestamp >= wakeShiftMs && !sticks[j].awake) {
-      continue;
-    }
+  for (let j = startJ; j < sticks.length; j++) {
     ev++;
     if (sticks[j].type === "regular") reg++;
   }
@@ -1284,7 +1285,7 @@ export function computeCurrentShiftAdherence(state, prepMeta) {
       passed: true,
       valueText: "Ціль ≥60%",
       tone: "val-cyan",
-      subText: "1-й стік · норма ≥60%",
+      subText: "1-й стік старту · ≥60%",
       fillPct: 0,
     };
   }
@@ -1292,6 +1293,7 @@ export function computeCurrentShiftAdherence(state, prepMeta) {
   const ratio = reg / ev;
   const pct = Math.round(ratio * 100);
   const passed = ratio >= PLATEAU_ADHERENCE_MIN;
+  const stickGenitive = ev % 10 === 1 && ev % 100 !== 11 ? "стіка" : "стіків";
 
   return {
     hasEvaluated: true,
@@ -1301,23 +1303,29 @@ export function computeCurrentShiftAdherence(state, prepMeta) {
     passed,
     valueText: `${pct}%`,
     tone: passed ? "val-good" : "val-warn",
-    subText: `Вчасно: ${reg} із ${ev} · ≥60%`,
+    subText: `${reg} з ${ev} ${stickGenitive} · ≥60%`,
     fillPct: Math.max(4, Math.min(100, pct)),
   };
 }
 
-export function shouldShowStepFreezeControl(state, prepMeta) {
+export function shouldShowStepFreezeControl(state, prepMeta, adherence = null) {
   if (!state || state.phase !== "prep") return false;
   if (!state.settings || !state.settings.autoStepProtocol) return false;
   if (!prepMeta || !prepMeta.hasFirstStick || prepMeta.readyForQuit) return false;
-  return Boolean(
-    prepMeta.isFrozenNow ||
-      prepMeta.isGraceShiftNow ||
-      prepMeta.isGraceArmedNextShift ||
-      prepMeta.isPlateauToday ||
-      prepMeta.isRollbackToday ||
-      prepMeta.isStrugglingCurrentShift
-  );
+  if (prepMeta.isFrozenNow) return true;
+
+  const iv = prepMeta.intervalMinutes || 60;
+  const prevIv = prepMeta.prevStepInterval || iv;
+  if (prevIv >= iv) return false;
+
+  const isGraceThreat = Boolean(prepMeta.isGraceShiftNow || prepMeta.isGraceArmedNextShift);
+  const isThirdFailThreat = (prepMeta.consecutiveFails || 0) >= 2;
+  if (!isGraceThreat && !isThirdFailThreat) return false;
+
+  const adh = adherence || computeCurrentShiftAdherence(state, prepMeta);
+  if (adh && adh.hasEvaluated && adh.passed) return false;
+
+  return true;
 }
 
 export function getCleanOriginTime(state) {
@@ -2712,11 +2720,12 @@ function renderFullDashboard() {
     dom.launchQuitCta.textContent = prepMeta.readyForQuit ? "Кинути зовсім →" : "Кинути зовсім";
     dom.launchQuitCta.classList.toggle("is-pulsing", prepMeta.readyForQuit);
 
-    const showProtection = shouldShowStepFreezeControl(appData, prepMeta);
+    const currentShiftAdh = computeCurrentShiftAdherence(appData, prepMeta);
+    const showProtection = shouldShowStepFreezeControl(appData, prepMeta, currentShiftAdh);
     if (dom.stepProtectionBanner && dom.stepFreezeToggleBtn && dom.stepProtectionText) {
       dom.stepProtectionBanner.classList.toggle("hidden", !showProtection);
       if (showProtection) {
-        const copyMeta = buildStepProtectionCopy(prepMeta);
+        const copyMeta = buildStepProtectionCopy(prepMeta, currentShiftAdh);
         dom.stepProtectionBanner.classList.toggle("is-frozen", copyMeta.tone === "is-frozen");
         dom.stepProtectionText.textContent = copyMeta.text;
         dom.stepFreezeToggleBtn.textContent = copyMeta.btnLabel;
@@ -3813,7 +3822,7 @@ function isRunningStandalonePwa() {
   );
 }
 
-const APP_BUILD_VERSION = "v6.6.45";
+const APP_BUILD_VERSION = "v6.6.46";
 
 function updateVaultSyncMetaUI() {
   if (dom.vaultSticksCountMeta) {

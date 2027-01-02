@@ -814,9 +814,9 @@ test("HeaTPAQ 13-item profile scoring and IQOS7 binary extension round-trip clea
   assert.deepEqual(restored.wakeDelayHistory, base.wakeDelayHistory);
 });
 
-test("shouldShowStepFreezeControl hides button on clean shifts and surfaces it only on plateau, rollback, mid-shift breakdown, or active freeze/grace", () => {
+test("shouldShowStepFreezeControl hides banner on 1st plateau and green shifts, and surfaces it only when a pause drop truly threatens next shift or hold is active", () => {
   const t0 = Date.UTC(2026, 11, 1, 8, 0, 0);
-  // Clean Day 1 (2 on-schedule sticks) -> hidden!
+  // Day 1 passed (>=60%) -> climbs to Step 2 on Day 2 (prevStepInterval < intervalMinutes)
   let state = sanitizeAppData({
     onboarded: true,
     phase: "prep",
@@ -830,55 +830,68 @@ test("shouldShowStepFreezeControl hides button on clean shifts and surfaces it o
   let meta = getPrepStepMeta(state, t0 + 160 * 60000);
   assert.equal(shouldShowStepFreezeControl(state, meta), false, "Must stay hidden during clean shift");
 
-  // Clean Day 2 morning after Day 1 passed (>=60%) -> still hidden!
+  // Day 2 fails (<60%: 1 wake + 3 early) -> consecutiveFails will become 1 on Day 3 (1st Plateau: NO drop threat yet!)
   const day2Start = t0 + 86400000;
   state.smokeHistory.push(
     { timestamp: day2Start, type: "regular", trigger: "wake" },
-    { timestamp: day2Start + 70 * 60000, type: "regular", trigger: "craving" }
+    { timestamp: day2Start + 15 * 60000, type: "emergency", trigger: "habit" },
+    { timestamp: day2Start + 30 * 60000, type: "emergency", trigger: "habit" },
+    { timestamp: day2Start + 45 * 60000, type: "emergency", trigger: "habit" }
   );
-  meta = getPrepStepMeta(state, day2Start + 80 * 60000);
-  assert.equal(shouldShowStepFreezeControl(state, meta), false, "Must stay hidden after a passed shift");
+  meta = getPrepStepMeta(state, day2Start + 50 * 60000);
+  assert.equal(shouldShowStepFreezeControl(state, meta), false, "Must NOT scare user with drop banner when consecutiveFails < 2");
 
-  // Mid-shift breakdown on Day 2: user logs 2 early emergency sticks (now 4 sticks in shift: 1 reg / 3 ev = 33% < 60%) -> appears!
-  state.smokeHistory.push(
-    { timestamp: day2Start + 90 * 60000, type: "emergency", trigger: "habit" },
-    { timestamp: day2Start + 105 * 60000, type: "emergency", trigger: "habit" }
-  );
-  meta = getPrepStepMeta(state, day2Start + 110 * 60000);
-  assert.equal(meta.isStrugglingCurrentShift, true);
-  assert.equal(shouldShowStepFreezeControl(state, meta), true, "Must appear when current shift drops <60% after 3+ sticks");
-
-  // Day 3 opens in Plateau (because Day 2 finished <60%) -> visible right at start of Day 3!
+  // Day 3 opens on 1st Plateau (consecutiveFails === 1) -> STILL hidden (next shift cannot drop even if Day 3 fails)!
   const day3Start = t0 + 2 * 86400000;
   meta = getPrepStepMeta(state, day3Start);
   assert.equal(meta.isPlateauToday, true);
-  assert.equal(shouldShowStepFreezeControl(state, meta), true, "Must appear during Plateau");
+  assert.equal(meta.consecutiveFails, 1);
+  assert.equal(shouldShowStepFreezeControl(state, meta), false, "Must stay hidden on 1st Plateau");
 
-  // User locks step ("freeze") -> stays visible so user can unfreeze; then wins Day 3 (>=60%) and unfreezes -> visible during Day-Chance, then disappears once Day-Chance passes!
-  state.stepControlEvents.push({ timestamp: day3Start - 60000, action: "freeze" });
+  // Day 3 also fails (<60%) -> Day 4 opens with consecutiveFails === 2 (REAL drop threat on 3rd shift!) -> visible at wake!
   state.smokeHistory.push(
     { timestamp: day3Start, type: "regular", trigger: "wake" },
-    { timestamp: day3Start + 80 * 60000, type: "regular", trigger: "craving" },
-    { timestamp: day3Start + 160 * 60000, type: "regular", trigger: "craving" }
+    { timestamp: day3Start + 15 * 60000, type: "emergency", trigger: "habit" },
+    { timestamp: day3Start + 30 * 60000, type: "emergency", trigger: "habit" }
   );
   const day4Start = t0 + 3 * 86400000;
-  state.stepControlEvents.push({ timestamp: day4Start - 60000, action: "unfreeze" });
   meta = getPrepStepMeta(state, day4Start);
-  assert.equal(meta.isGraceShiftNow, true);
-  assert.equal(shouldShowStepFreezeControl(state, meta), true, "Must stay visible during Grace Shift");
+  assert.equal(meta.consecutiveFails, 2);
+  assert.equal(shouldShowStepFreezeControl(state, meta), true, "Must appear at wake-up of 3rd decisive shift");
 
-  // User wins Day 4 Grace Shift (>=60%) -> Day 5 opens clean on higher step -> button vanishes again!
+  // User starts Day 4 green (1st stick on time = 100% >= 60%) -> hides while green!
+  state.smokeHistory.push({ timestamp: day4Start, type: "regular", trigger: "wake" });
+  meta = getPrepStepMeta(state, day4Start + 10 * 60000);
+  assert.equal(shouldShowStepFreezeControl(state, meta), false, "Must hide while current shift is green >=60%");
+
+  // User logs 1 early stick on Day 4 (now 1 з 2 = 50% < 60% with consecutiveFails === 2) -> immediately surfaces real drop warning!
+  state.smokeHistory.push({ timestamp: day4Start + 15 * 60000, type: "emergency", trigger: "habit" });
+  meta = getPrepStepMeta(state, day4Start + 20 * 60000);
+  assert.equal(shouldShowStepFreezeControl(state, meta), true, "Must appear when 3rd shift drops <60%");
+
+  // User enables Hold ("freeze") -> stays visible even when shift turns green so user can click "Зняти утримання"!
+  state.stepControlEvents.push({ timestamp: day4Start + 21 * 60000, action: "freeze" });
   state.smokeHistory.push(
-    { timestamp: day4Start, type: "regular", trigger: "wake" },
     { timestamp: day4Start + 90 * 60000, type: "regular", trigger: "craving" },
-    { timestamp: day4Start + 180 * 60000, type: "regular", trigger: "craving" }
+    { timestamp: day4Start + 170 * 60000, type: "regular", trigger: "craving" }
   );
+  meta = getPrepStepMeta(state, day4Start + 180 * 60000);
+  assert.equal(meta.isFrozenNow, true);
+  assert.equal(shouldShowStepFreezeControl(state, meta), true, "Active Hold must remain visible to allow unfreezing");
+
+  // Unfreezing before Day 5 arms Grace Shift -> visible at Day 5 wake-up, then vanishes once Day 5 is green!
   const day5Start = t0 + 4 * 86400000;
+  state.stepControlEvents.push({ timestamp: day5Start - 60000, action: "unfreeze" });
   meta = getPrepStepMeta(state, day5Start);
-  assert.equal(meta.isGraceShiftNow, false);
-  assert.equal(meta.isPlateauToday, false);
-  assert.equal(meta.isRollbackToday, false);
-  assert.equal(shouldShowStepFreezeControl(state, meta), false, "Must hide again once Grace Shift is won and user is cruising cleanly");
+  assert.equal(meta.isGraceShiftNow, true);
+  assert.equal(shouldShowStepFreezeControl(state, meta), true, "Must appear at wake-up of Grace Shift");
+
+  state.smokeHistory.push(
+    { timestamp: day5Start, type: "regular", trigger: "wake" },
+    { timestamp: day5Start + 90 * 60000, type: "regular", trigger: "craving" }
+  );
+  meta = getPrepStepMeta(state, day5Start + 100 * 60000);
+  assert.equal(shouldShowStepFreezeControl(state, meta), false, "Must hide once Grace Shift is green >=60%");
 });
 
 test("Journal timeline computes real pause deltas (+XX хв, після сну), day summaries, and filters (all / early / untagged) preserving original indices", () => {
@@ -1275,12 +1288,14 @@ test("Option A redesign: live pause progress ring, self-explanatory pause hold c
     settings: { oldHabit: 30, prepDurationDays: 21, autoStepProtocol: true },
   });
 
-  // 1st stick of Day 2 shift: 0 evaluated intervals yet -> "Ціль ≥60%"
+  // 1st stick of Day 2 shift (after 24h sleep): counted immediately as 1 з 1 стіка = 100%!
   let meta = getPrepStepMeta(state, day2 + 20 * 60000);
   let adh = computeCurrentShiftAdherence(state, meta);
-  assert.equal(adh.hasEvaluated, false);
-  assert.equal(adh.valueText, "Ціль ≥60%");
-  assert.equal(adh.tone, "val-cyan");
+  assert.equal(adh.hasEvaluated, true);
+  assert.equal(adh.pct, 100);
+  assert.equal(adh.valueText, "100%");
+  assert.equal(adh.tone, "val-good");
+  assert.equal(adh.subText, "1 з 1 стіка · ≥60%");
 
   // Live pause ring halfway through target interval -> amber ~50%
   const halfMs = (meta.intervalMinutes * 60000) / 2;
@@ -1293,40 +1308,57 @@ test("Option A redesign: live pause progress ring, self-explanatory pause hold c
   assert.equal(ringDone.ringTone, "emerald");
   assert.equal(ringDone.ringPct, 100);
 
-  // Add 3 sticks in Day 2 shift: 2 regular, 1 emergency -> 2/3 = 67% (>=60% -> val-good)
+  // Add 3 more sticks in Day 2 shift (total 4 sticks: 3 regular, 1 emergency) -> 3/4 = 75% ("3 з 4 стіків · ≥60%")
   state.smokeHistory.push(
-    { timestamp: day2 + 60 * 60000, type: "regular", trigger: "craving" },
-    { timestamp: day2 + 125 * 60000, type: "regular", trigger: "meal" },
-    { timestamp: day2 + 140 * 60000, type: "emergency", trigger: "habit" }
+    { timestamp: day2 + 35 * 60000, type: "emergency", trigger: "habit" },
+    { timestamp: day2 + 110 * 60000, type: "regular", trigger: "craving" },
+    { timestamp: day2 + 190 * 60000, type: "regular", trigger: "meal" }
   );
-  meta = getPrepStepMeta(state, day2 + 145 * 60000);
+  meta = getPrepStepMeta(state, day2 + 195 * 60000);
   adh = computeCurrentShiftAdherence(state, meta);
   assert.equal(adh.hasEvaluated, true);
-  assert.equal(adh.pct, 67);
+  assert.equal(adh.pct, 75);
   assert.equal(adh.passed, true);
   assert.equal(adh.tone, "val-good");
-  assert.equal(adh.subText, "Вчасно: 2 із 3 · ≥60%");
+  assert.equal(adh.subText, "3 з 4 стіків · ≥60%");
+  assert.equal(shouldShowStepFreezeControl(state, meta, adh), false, "No banner on green shift");
 
-  // Add 2 more emergency sticks -> 2/5 = 40% (<60% -> val-warn & struggling shift protection banner!)
+  // Fail Day 2 and Day 3 so Day 4 has consecutiveFails === 2, then drop <60% on Day 4 (1 wake + 2 early = 1/3 = 33%)
   state.smokeHistory.push(
-    { timestamp: day2 + 155 * 60000, type: "emergency", trigger: "habit" },
-    { timestamp: day2 + 170 * 60000, type: "emergency", trigger: "stress" }
+    { timestamp: day2 + 205 * 60000, type: "emergency", trigger: "habit" },
+    { timestamp: day2 + 215 * 60000, type: "emergency", trigger: "stress" },
+    { timestamp: day2 + 225 * 60000, type: "emergency", trigger: "habit" },
+    { timestamp: day2 + 235 * 60000, type: "emergency", trigger: "habit" }
   );
-  meta = getPrepStepMeta(state, day2 + 175 * 60000);
+  const day3 = day2 + 86400000;
+  state.smokeHistory.push(
+    { timestamp: day3, type: "regular", trigger: "wake" },
+    { timestamp: day3 + 15 * 60000, type: "emergency", trigger: "habit" },
+    { timestamp: day3 + 30 * 60000, type: "emergency", trigger: "habit" }
+  );
+  const day4 = day3 + 86400000;
+  state.smokeHistory.push(
+    { timestamp: day4, type: "regular", trigger: "wake" },
+    { timestamp: day4 + 15 * 60000, type: "emergency", trigger: "habit" },
+    { timestamp: day4 + 30 * 60000, type: "emergency", trigger: "stress" }
+  );
+  meta = getPrepStepMeta(state, day4 + 35 * 60000);
   adh = computeCurrentShiftAdherence(state, meta);
-  assert.equal(adh.pct, 40);
+  assert.equal(adh.pct, 33);
   assert.equal(adh.passed, false);
   assert.equal(adh.tone, "val-warn");
-  assert.equal(shouldShowStepFreezeControl(state, meta), true);
+  assert.equal(adh.subText, "1 з 3 стіків · ≥60%");
+  assert.equal(shouldShowStepFreezeControl(state, meta, adh), true);
 
-  const warnCopy = buildStepProtectionCopy(meta);
+  const warnCopy = buildStepProtectionCopy(meta, adh);
   assert.equal(warnCopy.tone, "is-warn");
-  assert.match(warnCopy.text, /Важка зміна/);
+  assert.match(warnCopy.text, /3-тя зміна <60%/);
+  assert.doesNotMatch(warnCopy.text, /Важка зміна/);
   assert.equal(warnCopy.btnLabel, `Утримати ${meta.intervalMinutes} хв`);
 
-  state.stepControlEvents.push({ timestamp: day2 + 176 * 60000, action: "freeze" });
-  const frozenMeta = getPrepStepMeta(state, day2 + 180 * 60000);
-  const frozenCopy = buildStepProtectionCopy(frozenMeta);
+  state.stepControlEvents.push({ timestamp: day4 + 36 * 60000, action: "freeze" });
+  const frozenMeta = getPrepStepMeta(state, day4 + 40 * 60000);
+  const frozenCopy = buildStepProtectionCopy(frozenMeta, adh);
   assert.equal(frozenCopy.tone, "is-frozen");
   assert.match(frozenCopy.text, /утримується/);
   assert.equal(frozenCopy.btnLabel, "Зняти утримання");
